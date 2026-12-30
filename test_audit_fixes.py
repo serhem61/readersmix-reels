@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -69,6 +70,7 @@ class TestNarrationPresence(unittest.TestCase):
                     tts.synthesize_scenes(cfg, td)
         self.assertEqual(calls["n"], 2)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required to decode narration audio")
     def test_voice_file_problem_detects_missing_and_silent(self):
         with tempfile.TemporaryDirectory() as td:
             self.assertIsNotNone(tts.voice_file_problem(None))

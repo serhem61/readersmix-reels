@@ -1,4 +1,5 @@
 """Unit tests for Readers Mix visual style packs, auto-selection, randomness, validation, and writer integration."""
+import shutil
 import unittest
 
 import media
@@ -229,6 +230,7 @@ class TestStylePacks(unittest.TestCase):
 
 
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required to decode narration audio")
     def test_brand_signature_mascot_and_audio(self):
         import tempfile, wave
         from pathlib import Path

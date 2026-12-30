@@ -120,9 +120,6 @@ jobs:
         run: |
           pip install --no-cache-dir -q -r requirements.txt
 
-      - name: Run unit tests
-        run: python -m unittest discover -q
-
       - name: Install system dependencies & Playwright Chromium
         env:
           INPUT_MUSIC: ${{ inputs.music }}
@@ -181,6 +178,20 @@ jobs:
           fi
           # apt creates root-only partial/ and lock; make saved .deb files readable by the cache step
           sudo chmod -R a+rX "$HOME/apt-cache" || true
+
+      - name: Run unit tests
+        id: unit-tests
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          set +e
+          python -m unittest discover -q
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Unit tests failed or timed out (exit ${status}). Reel render continues. The required gate is .github/workflows/tests.yml on pull requests and pushes to main."
+            echo "WARNING: unit tests did not pass (exit ${status}). Continuing reel production."
+          fi
+          exit "$status"
 
       - name: Prepare, write (if topic mode) & validate reel config
         env:
