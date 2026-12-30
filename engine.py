@@ -110,7 +110,7 @@ def render(cfg, out):
         [
             "ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(cap_fps), "-i", "-",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
-            "-crf", "15", "-preset", "fast", str(raw),
+            "-crf", "15", "-preset", "veryfast", str(raw),
         ],
         stdin=subprocess.PIPE,
     )
