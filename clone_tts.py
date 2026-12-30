@@ -265,6 +265,26 @@ def _proportional_words(narr, t0, speech_dur):
     return out
 
 
+def _demo_generate_fn(ref_wav, ref_text, style):
+    print("clone backend: public VoxCPM demo", flush=True)
+    op = _vox.opener()
+    ref_remote = _vox.upload_ref(op, str(ref_wav))
+    return (lambda narr: _speak(op, ref_remote, ref_text, narr, style)), "demo_clone"
+
+
+def _pick_generate_fn(ref_wav, ref_text, style):
+    """Prefer local VoxCPM when installed; otherwise use the public demo."""
+    try:
+        import voxcpm_local
+        if voxcpm_local.local_available():
+            print("clone backend: local VoxCPM", flush=True)
+            return voxcpm_local.make_generate_fn(ref_wav, ref_text, style), "local_clone"
+    except Exception as e:
+        print(f"WARN: local VoxCPM unavailable ({e}); trying public demo.", flush=True)
+
+    return _demo_generate_fn(ref_wav, ref_text, style)
+
+
 def synthesize_scenes_clone(cfg, cache_root, generate_fn=None):
     scenes = cfg.get("scenes") or []
     if not scenes:
@@ -287,15 +307,15 @@ def synthesize_scenes_clone(cfg, cache_root, generate_fn=None):
         ref_wav.unlink(missing_ok=True)
         data = json.loads(meta_file.read_text(encoding="utf-8"))
         data["voice_path"] = str(wav_file)
+        data.setdefault("voice_engine", "demo_clone")
         return data
     cdir.mkdir(parents=True, exist_ok=True)
     print(f"clone voice style: {style_name} "
           f"({'ultimate cloning' if style['ultimate'] else 'controllable cloning'})", flush=True)
 
+    voice_engine = "demo_clone"
     if generate_fn is None:
-        op = _vox.opener()
-        ref_remote = _vox.upload_ref(op, str(ref_wav))
-        generate_fn = lambda narr: _speak(op, ref_remote, ref_text, narr, style)
+        generate_fn, voice_engine = _pick_generate_fn(ref_wav, ref_text, style)
     try:
         chunks, timings, t_cur = [], [], 0.0
         for idx, sc in enumerate(scenes):
@@ -307,7 +327,15 @@ def synthesize_scenes_clone(cfg, cache_root, generate_fn=None):
             min_dur = float(sc.get("min_dur", 2.6 if is_cta else 1.6))
             if narr:
                 spoken = shape_excited_text(narr) if style.get("shape") else narr
-                sig, _ = _tts._trim_silence(generate_fn(spoken), sr=SR)
+                try:
+                    raw_sig = generate_fn(spoken)
+                except Exception as gen_err:
+                    if voice_engine != "local_clone":
+                        raise
+                    print(f"WARN: local VoxCPM failed ({gen_err}); falling back to public demo.", flush=True)
+                    generate_fn, voice_engine = _demo_generate_fn(ref_wav, ref_text, style)
+                    raw_sig = generate_fn(spoken)
+                sig, _ = _tts._trim_silence(raw_sig, sr=SR)
                 sig = apply_style_fx(sig, style.get("fx"))
                 sig, _ = _tts._trim_silence(sig, sr=SR)
             else:
@@ -332,6 +360,6 @@ def synthesize_scenes_clone(cfg, cache_root, generate_fn=None):
     data = {"voice_path": str(wav_file), "voice": "clone", "scenes": timings,
             "captions": [ph for s in timings for ph in _tts.chunk_captions(s["words"])],
             "total_dur": round(len(full) / SR, 3), "mode": "voxcpm_clone",
-            "voice_style": style_name}
+            "voice_style": style_name, "voice_engine": voice_engine}
     meta_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data

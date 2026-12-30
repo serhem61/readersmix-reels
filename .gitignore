@@ -8,3 +8,8 @@ VOICE_REF_B64.txt
 VOICE_REF_TEXT.txt
 readersmix-voice-clone.zip
 rm-voice-clone-pack/
+.cache/
+*.safetensors
+*.ckpt
+*.pt
+*.bin

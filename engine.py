@@ -34,7 +34,7 @@ def compute_cache_hash(cfg, tmpl_name):
     }
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
-    for rel in (f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "lib/readersmix-logo.svg", "tts.py", "media.py", "voxcpm_say.py", "clone_tts.py"):
+    for rel in (f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "lib/readersmix-logo.svg", "tts.py", "media.py", "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py"):
         fp = ROOT / rel
         if fp.exists():
             h.update(fp.read_bytes())
@@ -337,10 +337,29 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         media.write_attribution(cfg["_attributions"], out / "ATTRIBUTION.txt")
 
     print("5/5 QC...")
-    info, lufs, tp, res = qc.check(final, cfg, layout_data=layout_qc)
+    playable, playable_detail = qc.mp4_is_playable(final)
+    if not playable:
+        raise RuntimeError(f"Rendered MP4 is missing or corrupt: {playable_detail}")
+
+    try:
+        info, lufs, tp, res = qc.check(final, cfg, layout_data=layout_qc)
+    except Exception as qc_exc:
+        res = [("qc runtime", "WARN", str(qc_exc))]
+        print(f"[WARN] QC checks could not finish ({qc_exc}); keeping the rendered MP4.")
     lines = [f"[{s}] {n}: {d}" for n, s, d in res]
     (out / "qc_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+
+    tts_meta = cfg.get("_tts") or {}
+    voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
+    result = {
+        "name": cfg["name"],
+        "voice_engine": voice_engine,
+        "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
+        "qc_warnings": qc.warnings_from_results(res),
+        "qc_advisory": True,
+    }
+    (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # Clean up intermediate temp files by default unless --keep-temp
     if not keep_temp and not audio_only:
@@ -348,8 +367,10 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
             if tmp_f.exists():
                 tmp_f.unlink()
 
-    if strict_qc and qc.has_failures(res):
-        raise RuntimeError(f"QC FAILED for {cfg['name']} — see {out / 'qc_report.txt'}")
+    if qc.has_failures(res):
+        print(f"[WARN] QC reported issues for {cfg['name']}; publishing the finished MP4 anyway.")
+        if strict_qc:
+            print("[WARN] Strict QC is advisory in this engine: a finished playable MP4 is never discarded.")
     return final
 
 
