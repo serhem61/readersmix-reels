@@ -119,109 +119,405 @@ class _MidiTrack:
         return buf
 
 
-def _render_fluidsynth_bed(pack_cfg, dur, bpm, n_samples):
-    """Render a rich multi-instrument GM music bed via FluidSynth + FluidR3_GM.sf2."""
-    sf2 = _find_soundfont()
-    if not sf2 or not shutil.which("fluidsynth"):
-        return None
-    beat = 60.0 / bpm
-    bar = beat * 4.0
-    prog = MIDI_PROG[pack_cfg["mode"]]
+LAST_MIX_STATS = {}
 
-    tr_keys = _MidiTrack(0, pack_cfg["gm_keys"], pan=58, vol=96)
-    tr_pad = _MidiTrack(1, pack_cfg["gm_pad"], pan=70, vol=82)
-    tr_bass = _MidiTrack(2, pack_cfg["gm_bass"], pan=64, vol=104)
-    tr_lead = _MidiTrack(3, pack_cfg["gm_lead"], pan=76, vol=74)
-    tr_drum = _MidiTrack(9, 0, pan=64, vol=88)
+
+def _rms_db(x, mask=None):
+    """Return RMS level in dBFS for mono or stereo float array."""
+    arr = np.asarray(x, dtype=np.float64)
+    if arr.ndim == 2:
+        arr = arr.mean(axis=1)
+    if mask is not None:
+        arr = arr[mask]
+    if len(arr) == 0:
+        return -90.0
+    rms = float(np.sqrt(np.mean(arr * arr)))
+    return round(20.0 * np.log10(max(rms, 1e-6)), 2)
+
+
+def _write_wav_stereo_f32(path, stereo, sr=SR):
+    arr = np.clip(np.asarray(stereo, dtype=np.float64), -1.0, 1.0)
+    if arr.ndim == 1:
+        arr = np.stack([arr, arr], axis=1)
+    pcm = (arr * 32767.0).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+
+def _read_wav_stereo_f32(path, expected_n=None):
+    with wave.open(str(path), "rb") as w:
+        ch = w.getnchannels()
+        raw = w.readframes(w.getnframes())
+    data = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    if ch == 1:
+        stereo = np.stack([data, data], axis=1)
+    else:
+        stereo = data.reshape(-1, ch)[:, :2]
+    if expected_n is not None:
+        if len(stereo) < expected_n:
+            pad = np.zeros((expected_n - len(stereo), 2), dtype=np.float64)
+            stereo = np.vstack([stereo, pad])
+        else:
+            stereo = stereo[:expected_n]
+    return stereo
+
+
+def _biquad_peaking(stereo, freq_hz, gain_db, q=1.0, sr=SR):
+    """Apply a gentle biquad peaking EQ filter to stereo audio."""
+    A = 10.0 ** (gain_db / 40.0)
+    w0 = 2.0 * np.pi * freq_hz / sr
+    alpha = np.sin(w0) / (2.0 * q)
+    cosw = np.cos(w0)
+    b0 = 1.0 + alpha * A
+    b1 = -2.0 * cosw
+    b2 = 1.0 - alpha * A
+    a0 = 1.0 + alpha / A
+    a1 = -2.0 * cosw
+    a2 = 1.0 - alpha / A
+    b = np.array([b0 / a0, b1 / a0, b2 / a0], dtype=np.float64)
+    a = np.array([1.0, a1 / a0, a2 / a0], dtype=np.float64)
+    return signal.lfilter(b, a, stereo, axis=0)
+
+
+def _warm_vocal_pocket_eq(stereo, sr=SR, lpf_hz=2400.0, fade_in_s=0.65, fade_out_s=1.25):
+    """Shape any music bed to be warm, lush, free of harsh highs, with a vocal pocket around 2.2 kHz."""
+    arr = np.asarray(stereo, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = np.stack([arr, arr], axis=1)
+    n = len(arr)
+    if n == 0:
+        return arr
+    # High-pass rumble at 45 Hz + warm low-pass removing harsh highs
+    hpf = signal.butter(2, 45.0, "high", fs=sr, output="sos")
+    lpf = signal.butter(3, min(lpf_hz, sr * 0.42), "low", fs=sr, output="sos")
+    arr = signal.sosfilt(hpf, arr, axis=0)
+    arr = signal.sosfilt(lpf, arr, axis=0)
+    # Carve a gentle -4.5 dB vocal presence pocket at 2.2 kHz so narration sits effortlessly in front
+    arr = _biquad_peaking(arr, 2200.0, -4.5, q=0.9, sr=sr)
+    # Gentle warm low-mid body (+1.5 dB at 220 Hz)
+    arr = _biquad_peaking(arr, 220.0, 1.5, q=0.8, sr=sr)
+    # Normalize to a controlled base RMS (~0.10) before final voice-relative scaling
+    rms = float(np.sqrt(np.mean(arr * arr))) + 1e-9
+    arr = arr * (0.10 / rms)
+    # Smooth fade-in and fade-out
+    fi = min(n, int(fade_in_s * sr))
+    fo = min(n, int(fade_out_s * sr))
+    if fi > 1:
+        arr[:fi] *= np.linspace(0.0, 1.0, fi)[:, None] ** 1.5
+    if fo > 1:
+        arr[-fo:] *= np.linspace(1.0, 0.0, fo)[:, None] ** 1.5
+    return arr
+
+
+def _generate_warm_pad_bed(mood, pack_cfg, dur, bpm, n_samples):
+    """Synthesize a warm, cinematic, velvety stereo ambient/lo-fi/pad bed with zero harsh highs."""
+    t = np.arange(n_samples, dtype=np.float64) / SR
+    mode_key = pack_cfg.get("mode", "minor")
+    if mood in ("cinematic", "ambient", "pad", "tension"):
+        mode_key = "minor"
+    elif mood == "upbeat":
+        mode_key = "major"
+    prog = PROG[mode_key]
+    eff_bpm = {
+        "ambient": 72,
+        "pad": 74,
+        "lofi": 78,
+        "cinematic": 80,
+        "tension": 84,
+        "upbeat": 94,
+    }.get(mood, bpm or 80)
+    beat = 60.0 / eff_bpm
+    bar = beat * 4.0
+
+    left = np.zeros(n_samples, dtype=np.float64)
+    right = np.zeros(n_samples, dtype=np.float64)
+
+    def put_st(sig_l, sig_r, t0, g):
+        i = int(t0 * SR)
+        k = min(len(sig_l), n_samples - i)
+        if k > 0 and i >= 0:
+            left[i:i + k] += sig_l[:k] * g
+            right[i:i + k] += sig_r[:k] * g
 
     n_bars = int(dur / bar) + 2
     for bi in range(n_bars):
-        chord, bass_n, arp = prog[bi % len(prog)]
+        chord, root = prog[bi % len(prog)]
         t0 = bi * bar
-        if t0 > dur + 0.5:
-            break
-        # Warm string pad
-        for p in chord:
-            tr_pad.note(p, t0, bar * 0.98, vel=64)
-        # Electric/acoustic piano chords on beats 1 and 3
-        for b_off, vel in ((0.0, 78), (2.0, 68)):
-            for idx, p in enumerate(chord):
-                tr_keys.note(p, t0 + b_off * beat + idx * 0.018, beat * 1.85, vel=vel)
-        # Driving bass on beats 1, 2.5, 3
-        tr_bass.note(bass_n, t0, beat * 1.3, vel=92)
-        tr_bass.note(bass_n, t0 + 1.5 * beat, beat * 0.45, vel=76)
-        tr_bass.note(bass_n, t0 + 2.0 * beat, beat * 1.3, vel=88)
-        tr_bass.note(bass_n + 7, t0 + 3.5 * beat, beat * 0.45, vel=72)
-        # Subtle melodic pluck/arp
-        for step in range(4):
-            tr_lead.note(arp[step % len(arp)], t0 + (step + 0.5) * beat, beat * 0.65, vel=58 + (step % 2) * 8)
-        # Clean modern percussion (kick 36, soft rim/snare 37/38, closed hi-hat 42)
-        for step in range(8):
-            ts = t0 + step * (beat / 2.0)
-            if step in (0, 4):
-                tr_drum.note(36, ts, 0.15, vel=82)
-            if step in (2, 6):
-                tr_drum.note(37, ts, 0.12, vel=58)
-            tr_drum.note(42, ts, 0.08, vel=44 if step % 2 == 0 else 30)
+        seg_d = bar + 1.4
+        nn = int(seg_d * SR)
+        tt = np.arange(nn, dtype=np.float64) / SR
+        # Ultra-smooth overlapping pad envelope
+        env = (1.0 - np.exp(-tt / 0.85)) * np.exp(-np.maximum(tt - bar, 0.0) / 0.55)
+        # Subtle slow stereo chorus detune for lush cinematic width
+        pad_l = np.zeros(nn, dtype=np.float64)
+        pad_r = np.zeros(nn, dtype=np.float64)
+        for idx_f, f in enumerate(chord):
+            # Octave down warmth + fundamental + soft 2nd harmonic
+            f_warm = f * (0.5 if idx_f == 0 else 1.0)
+            det = 1.0 + 0.0022 * (1 if idx_f % 2 == 0 else -1)
+            pad_l += (
+                0.70 * np.sin(2.0 * np.pi * f_warm * tt)
+                + 0.22 * np.sin(2.0 * np.pi * f_warm * 2.0 * tt)
+                + 0.35 * np.sin(2.0 * np.pi * f_warm * det * tt)
+            )
+            pad_r += (
+                0.70 * np.sin(2.0 * np.pi * f_warm * det * tt)
+                + 0.22 * np.sin(2.0 * np.pi * f_warm * 2.0 * tt)
+                + 0.35 * np.sin(2.0 * np.pi * f_warm * tt)
+            )
+        # Slow breathing LFO
+        lfo = 0.86 + 0.14 * np.sin(2.0 * np.pi * 0.18 * tt + bi * 0.9)
+        put_st(pad_l * env * lfo, pad_r * env * lfo, t0, 0.11)
 
-    tracks = [tr_keys, tr_pad, tr_bass, tr_lead, tr_drum]
-    with tempfile.TemporaryDirectory() as tmp:
-        mid = os.path.join(tmp, "bed.mid")
-        wav = os.path.join(tmp, "bed.wav")
-        with open(mid, "wb") as f:
-            f.write(b"MThd" + struct.pack(">IHHH", 6, 1, len(tracks), _MidiTrack.TPQ))
-            for tr in tracks:
-                tb = tr.write_bytes(dur)
-                f.write(b"MTrk" + struct.pack(">I", len(tb)) + tb)
-        r = subprocess.run(
-            ["fluidsynth", "-ni", "-q", "-R", "1", "-C", "0", "-g", "0.65",
-             "-r", str(SR), "-O", "float", "-T", "wav", "-F", wav, sf2, mid],
-            capture_output=True,
-        )
-        if r.returncode != 0 or not os.path.exists(wav):
-            return None
-        raw = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", wav, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
-            check=True, capture_output=True,
-        ).stdout
-    x = np.frombuffer(raw, np.float32).reshape(-1, 2).astype(np.float64)
-    out = np.zeros((n_samples, 2), dtype=np.float64)
-    k = min(n_samples, len(x))
-    out[:k] = x[:k]
-    # Normalize gently to bed level (~0.24 RMS) with smooth fade-in
-    rms = float(np.sqrt(np.mean(out ** 2))) + 1e-9
-    out = out * (0.20 / rms)
-    fi = min(n_samples, int(0.35 * SR))
-    out[:fi] *= np.linspace(0, 1, fi)[:, None]
-    return out
+        # Warm deep sub-bass foundation (sine only, no buzz)
+        sub_env = (1.0 - np.exp(-tt / 0.25)) * np.exp(-np.maximum(tt - bar * 0.92, 0.0) / 0.35)
+        sub = np.sin(2.0 * np.pi * (root * 0.5 if root > 105 else root) * tt) * sub_env
+        put_st(sub, sub, t0, 0.14)
 
+        # Gentle mood-specific texture (soft Rhodes bell pulse for lofi/upbeat, deep pulse for tension/cinematic)
+        if mood in ("lofi", "upbeat"):
+            for b in (0, 2):
+                tb = t0 + b * beat
+                nb = int(min(beat * 1.8, seg_d) * SR)
+                ttb = np.arange(nb, dtype=np.float64) / SR
+                f_note = chord[(bi + b) % len(chord)]
+                rhodes = (
+                    np.sin(2.0 * np.pi * f_note * ttb)
+                    + 0.18 * np.sin(2.0 * np.pi * f_note * 2.0 * ttb) * np.exp(-ttb / 0.18)
+                ) * np.exp(-ttb / 0.65)
+                pan_l = 0.85 if b == 0 else 1.15
+                pan_r = 1.15 if b == 0 else 0.85
+                put_st(rhodes * pan_l, rhodes * pan_r, tb, 0.065)
+        elif mood == "tension":
+            for b in range(4):
+                tb = t0 + b * beat
+                nb = int(beat * 0.75 * SR)
+                ttb = np.arange(nb, dtype=np.float64) / SR
+                pulse = np.sin(2.0 * np.pi * root * ttb) * np.exp(-ttb / 0.22)
+                put_st(pulse, pulse, tb, 0.07 if b == 0 else 0.04)
+
+    stereo = np.stack([left, right], axis=1)
+    lpf_hz = {
+        "ambient": 1800.0,
+        "pad": 1900.0,
+        "lofi": 2100.0,
+        "cinematic": 2200.0,
+        "tension": 2000.0,
+        "upbeat": 2500.0,
+    }.get(mood, 2200.0)
+    return _warm_vocal_pocket_eq(stereo, sr=SR, lpf_hz=lpf_hz)
+
+
+def _render_fluidsynth_bed(pack_cfg, dur, bpm, n_samples):
+    """Render a warm FluidSynth pad + Rhodes bed, then apply vocal-pocket EQ."""
+    return _render_fluidsynth_mood("cinematic", pack_cfg, dur, bpm, n_samples)
 
 
 def _render_fluidsynth_mood(mood, pack_cfg, dur, bpm, n_samples):
-    """Render mood-specific FluidSynth bed: cinematic, upbeat (lo-fi/plucky), or tension."""
-    if mood == "upbeat":
-        cfg = dict(pack_cfg, mode="major", gm_keys=4, gm_pad=89, gm_bass=33, gm_lead=11)
-        return _render_fluidsynth_bed(cfg, dur, max(98, bpm), n_samples)
-    if mood == "tension":
-        cfg = dict(pack_cfg, mode="minor", gm_keys=0, gm_pad=48, gm_bass=38, gm_lead=46)
-        return _render_fluidsynth_bed(cfg, dur, min(84, bpm), n_samples)
-    return _render_fluidsynth_bed(pack_cfg, dur, bpm, n_samples)
+    """Render a warm, non-intrusive music bed for the chosen mood.
+    Uses warm analog pad synthesis for ambient/lofi/pad/cinematic (velvety, zero harsh percussion),
+    and FluidSynth warm strings/pad + vocal-pocket EQ when requested for upbeat/tension."""
+    # For ambient, pad, lofi, cinematic: our warm stereo pad synthesizer is cleaner, warmer,
+    # and guaranteed free of harsh GM percussion/bright piano transients that fight speech.
+    if mood in ("ambient", "pad", "lofi", "cinematic"):
+        return _generate_warm_pad_bed(mood, pack_cfg, dur, bpm, n_samples)
+
+    fs = shutil.which("fluidsynth")
+    sf2 = _find_soundfont()
+    if not fs or not sf2:
+        return _generate_warm_pad_bed(mood, pack_cfg, dur, bpm, n_samples)
+
+    m = (mood or "cinematic").lower()
+    if m == "upbeat":
+        mode_key, bpm_eff = "major", 96
+        tr_pad = _MidiTrack(0, program=89, pan=64, vol=82)    # Warm Pad
+        tr_keys = _MidiTrack(1, program=4, pan=56, vol=72)    # Electric Piano 1 (Rhodes)
+        tr_bass = _MidiTrack(2, program=32, pan=64, vol=78)   # Acoustic Bass
+        tracks = [tr_pad, tr_keys, tr_bass]
+    elif m == "tension":
+        mode_key, bpm_eff = "minor", 86
+        tr_pad = _MidiTrack(0, program=49, pan=64, vol=86)    # Slow Strings
+        tr_keys = _MidiTrack(1, program=89, pan=60, vol=68)   # Warm Pad layer
+        tr_bass = _MidiTrack(2, program=42, pan=64, vol=80)   # Cello bass
+        tracks = [tr_pad, tr_keys, tr_bass]
+    else:
+        return _generate_warm_pad_bed(m, pack_cfg, dur, bpm, n_samples)
+
+    prog = MIDI_PROG[mode_key]
+    beat = 60.0 / bpm_eff
+    bar = beat * 4.0
+    n_bars = int(dur / bar) + 2
+
+    for bi in range(n_bars):
+        chord, bass, _arp = prog[bi % len(prog)]
+        t0 = bi * bar
+        for p in chord:
+            tr_pad.note(p, t0, bar * 0.99, vel=52)
+        tr_bass.note(bass, t0, bar * 0.95, vel=64)
+        for b in (0, 2):
+            tr_keys.note(chord[b % len(chord)], t0 + b * beat, beat * 1.6, vel=46)
+
+    chunks = [tr.write_bytes(dur + 2.0) for tr in tracks]
+    hdr = b"MThd" + struct.pack(">IHHH", 6, 1, len(chunks), _MidiTrack.TPQ)
+    mid = hdr + b"".join(b"MTrk" + struct.pack(">I", len(c)) + c for c in chunks)
+
+    with tempfile.TemporaryDirectory() as td:
+        mp, wp = Path(td) / "b.mid", Path(td) / "b.wav"
+        mp.write_bytes(mid)
+        r = subprocess.run(
+            [fs, "-ni", "-g", "0.65", "-F", str(wp), "-r", str(SR), sf2, str(mp)],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0 or not wp.exists():
+            return _generate_warm_pad_bed(m, pack_cfg, dur, bpm, n_samples)
+        data = _read_wav_stereo_f32(wp, expected_n=n_samples)
+
+    lpf_hz = 2500.0 if m == "upbeat" else 2100.0
+    return _warm_vocal_pocket_eq(data, sr=SR, lpf_hz=lpf_hz)
 
 
 def _load_user_music(music_path, n_samples):
-    """Decode a user-supplied music file, loop or trim to n_samples, normalize to bed level."""
-    import voice as V
-    x = V.decode(music_path, SR, ch=2).astype(np.float64)
-    if len(x) < n_samples:
-        reps = (n_samples // len(x)) + 1
-        x = np.tile(x, (reps, 1))[:n_samples]
-    else:
-        x = x[:n_samples]
-    rms = float(np.sqrt(np.mean(x ** 2))) + 1e-9
-    x = x * (0.21 / rms)
-    fi = min(n_samples, int(0.35 * SR))
-    x[:fi] *= np.linspace(0, 1, fi)[:, None]
-    return x
+    """Decode any user-supplied MP3/WAV/M4A via ffmpeg, loop/trim to n_samples, and apply vocal-pocket EQ."""
+    with tempfile.TemporaryDirectory() as td:
+        wp = Path(td) / "u.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(music_path), "-ar", str(SR), "-ac", "2", "-f", "wav", str(wp)],
+            check=True,
+        )
+        data = _read_wav_stereo_f32(wp)
+    if len(data) == 0:
+        return np.zeros((n_samples, 2))
+    if len(data) < n_samples:
+        reps = int(np.ceil(n_samples / len(data)))
+        data = np.tile(data, (reps, 1))
+    data = data[:n_samples]
+    return _warm_vocal_pocket_eq(data, sr=SR, lpf_hz=2800.0)
+
+
+def _process_voice_stem(voice, sr=SR):
+    """Clean vocal stem: HPF 80 Hz, light warmth + clarity EQ, gentle de-ess, light vocal compression."""
+    n = len(voice)
+    if n == 0 or float(np.abs(voice).max()) < 1e-6:
+        return voice
+    ff = shutil.which("ffmpeg")
+    if ff:
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                vin = Path(td) / "vin.wav"
+                vout = Path(td) / "vout.wav"
+                _write_wav_stereo_f32(vin, voice, sr=sr)
+                # Warmth (+1.5dB @ 180Hz), presence clarity (+2.5dB @ 3.2kHz), de-ess (-2dB @ 7kHz), light compression
+                af = (
+                    "highpass=f=80,"
+                    "equalizer=f=180:t=q:w=1.0:g=1.5,"
+                    "equalizer=f=3200:t=q:w=1.2:g=2.5,"
+                    "equalizer=f=7000:t=q:w=1.5:g=-2.0,"
+                    "acompressor=threshold=-18dB:ratio=2.4:attack=6:release=85:makeup=1.5"
+                )
+                r = subprocess.run(
+                    [ff, "-y", "-v", "error", "-i", str(vin), "-af", af, "-ar", str(sr), "-ac", "2", str(vout)],
+                    capture_output=True, text=True,
+                )
+                if r.returncode == 0 and vout.exists():
+                    out = _read_wav_stereo_f32(vout, expected_n=n)
+                    # Normalize voice stem cleanly to active-speech RMS ~0.20 (-14 dBFS) with peak ceiling <= 0.85
+                    mono = np.abs(out.mean(axis=1))
+                    active = mono > 0.015
+                    if np.any(active):
+                        cur_rms = float(np.sqrt(np.mean(out[active] ** 2))) + 1e-9
+                        gain = min(0.20 / cur_rms, 0.85 / (float(np.abs(out).max()) + 1e-9))
+                        out = out * gain
+                    return out
+        except Exception:
+            pass
+    # Pure scipy fallback
+    hpf = signal.butter(2, 80.0, "high", fs=sr, output="sos")
+    out = signal.sosfilt(hpf, voice, axis=0)
+    out = _biquad_peaking(out, 3200.0, 2.2, q=1.2, sr=sr)
+    out = _biquad_peaking(out, 7000.0, -2.0, q=1.5, sr=sr)
+    peak = float(np.abs(out).max()) + 1e-9
+    return out * (0.82 / peak)
+
+
+def _sidechain_duck_music(mus, voice, sr=SR):
+    """Duck music bed cleanly 18-22 dB below speech using FFmpeg sidechaincompress (scipy fallback).
+    Returns (ducked_music, stats_dict)."""
+    n = len(mus)
+    v_mono = np.abs(voice.mean(axis=1))
+    # Smooth speech activity mask for exact RMS calibration & reporting
+    b_m, a_m = signal.butter(1, 5.0, "low", fs=sr)
+    v_env = signal.lfilter(b_m, a_m, v_mono)
+    speech_mask = v_env > 0.014
+    if not np.any(speech_mask):
+        speech_mask = np.ones(n, dtype=bool)
+
+    voice_rms = float(np.sqrt(np.mean(voice[speech_mask] ** 2))) + 1e-9
+    voice_rms_db = round(20.0 * np.log10(max(voice_rms, 1e-6)), 2)
+
+    # Set unducked music bed ~16.5 dB below speech RMS (warm & subtle in pauses)
+    target_unducked_rms = voice_rms * (10.0 ** (-16.5 / 20.0))
+    cur_mus_rms = float(np.sqrt(np.mean(mus ** 2))) + 1e-9
+    mus_scaled = mus * (target_unducked_rms / cur_mus_rms)
+    unducked_db = _rms_db(mus_scaled)
+
+    ff = shutil.which("ffmpeg")
+    method = "scipy_envelope"
+    ducked = None
+
+    if ff:
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                mp = Path(td) / "mus.wav"
+                vp = Path(td) / "vox.wav"
+                op = Path(td) / "duck.wav"
+                _write_wav_stereo_f32(mp, mus_scaled, sr=sr)
+                _write_wav_stereo_f32(vp, voice, sr=sr)
+                # Real FFmpeg sidechaincompress: fast 25ms attack, smooth 380ms release, ~4-5dB duck during speech
+                fc = "[0:a][1:a]sidechaincompress=threshold=0.05:ratio=2.4:attack=25:release=380:knee=4:makeup=1[out]"
+                r = subprocess.run(
+                    [
+                        ff, "-y", "-v", "error",
+                        "-i", str(mp), "-i", str(vp),
+                        "-filter_complex", fc, "-map", "[out]",
+                        "-ar", str(sr), "-ac", "2", str(op),
+                    ],
+                    capture_output=True, text=True,
+                )
+                if r.returncode == 0 and op.exists():
+                    ducked = _read_wav_stereo_f32(op, expected_n=n)
+                    method = "ffmpeg_sidechaincompress"
+        except Exception:
+            ducked = None
+
+    if ducked is None:
+        # Smooth attack/release envelope fallback
+        b_s, a_s = signal.butter(1, 3.5, "low", fs=sr)
+        venv = np.clip(signal.lfilter(b_s, a_s, v_mono) / 0.045, 0.0, 1.0)
+        duck_gain = 1.0 - 0.45 * venv
+        ducked = mus_scaled * duck_gain[:, None]
+
+    # Verify music-during-speech sits comfortably 18-22 dB below speech (cap if needed)
+    mus_speech_rms = float(np.sqrt(np.mean(ducked[speech_mask] ** 2))) + 1e-9
+    gap_db = 20.0 * np.log10(max(voice_rms, 1e-6) / max(mus_speech_rms, 1e-6))
+    if gap_db < 18.5 or gap_db > 22.5:
+        # Calibrate cleanly into the 18.5-22.5 dB sweet spot under active speech (target ~20.5 dB)
+        trim = 10.0 ** ((gap_db - 20.5) / 20.0)
+        ducked = ducked * trim
+        mus_speech_rms = float(np.sqrt(np.mean(ducked[speech_mask] ** 2))) + 1e-9
+        gap_db = 20.0 * np.log10(max(voice_rms, 1e-6) / max(mus_speech_rms, 1e-6))
+
+    stats = {
+        "voice_active_rms_db": voice_rms_db,
+        "music_unducked_rms_db": unducked_db,
+        "music_ducked_rms_db": _rms_db(ducked),
+        "music_during_speech_rms_db": round(20.0 * np.log10(max(mus_speech_rms, 1e-6)), 2),
+        "voice_to_music_gap_db": round(gap_db, 2),
+        "sidechain_method": method,
+    }
+    return ducked, stats
 
 
 class Mixer:
@@ -489,98 +785,114 @@ class Mixer:
 
 
     def pro(self, ev, endT):
-        """High-retention short-form sound design: bass hits, whooshes, risers, impacts, pops, ticks."""
+        """Tasteful, subtle short-form sound design: warm risers, silky whooshes, soft pops, low stat booms."""
         for e in ev:
             k, t = e["k"], float(e["t"])
-            if k == "bass_hit":
-                self.add(self.thud(115, 36, 0.72, 0.24), t, 0, 1.05)
-                n = int(0.16 * SR)
-                sub = self.lp(self.noise(0.16), 1800) * np.exp(-self.tt(n) / 0.045)
-                self.add(self.nrm(sub), t, 0, 0.42)
+            if k in ("bass_hit", "stat_boom"):
+                # Warm cinematic low sub-boom (88 Hz -> 36 Hz)
+                self.add(self.thud(88, 36, 0.55, 0.19), t, 0, 0.72)
+                n = int(0.12 * SR)
+                sub = self.lp(self.noise(0.12), 900) * np.exp(-self.tt(n) / 0.035)
+                self.add(self.nrm(sub), t, 0, 0.20)
             elif k == "whoosh":
+                # Silky filtered air whoosh on transitions (never harsh)
                 d = float(e.get("dir", 1))
-                w, pn = self.whoosh(0.32, 340, 3400, -0.65 * d, 0.65 * d)
-                self.add(w, t, pn, 0.46)
-            elif k == "riser":
-                dur_r = 0.72
+                w, pn = self.whoosh(0.28, 240, 2200, -0.55 * d, 0.55 * d)
+                self.add(w, t, pn, 0.30)
+            elif k in ("riser", "hook_riser"):
+                dur_r = float(e.get("d", 0.55))
                 n = int(dur_r * SR)
                 tt = self.tt(n)
-                env = (tt / dur_r) ** 2.2
-                sweep = self.bp(self.noise(dur_r), 600, 4800) * env
-                tone = np.sin(2 * np.pi * (220 + 660 * (tt / dur_r) ** 2) * tt) * env * 0.35
-                self.add(self.nrm(sweep + tone), t, 0, 0.38)
+                env = (tt / dur_r) ** 2.0 * np.exp(-np.maximum(tt - dur_r * 0.9, 0.0) / 0.03)
+                sweep = self.bp(self.noise(dur_r), 380, 2800) * env
+                tone = np.sin(2 * np.pi * (160 + 380 * (tt / dur_r) ** 2) * tt) * env * 0.25
+                self.add(self.nrm(sweep + tone), t, 0, 0.24)
             elif k == "impact":
-                self.add(self.thud(135, 44, 0.42, 0.12), t, 0, 0.85)
-                n = int(0.08 * SR)
-                cr = self.bp(self.noise(0.08), 900, 4200) * np.exp(-self.tt(n) / 0.018)
-                self.add(self.nrm(cr), t, 0, 0.42)
+                self.add(self.thud(110, 42, 0.34, 0.10), t, 0, 0.60)
+                n = int(0.06 * SR)
+                cr = self.bp(self.noise(0.06), 600, 2400) * np.exp(-self.tt(n) / 0.015)
+                self.add(self.nrm(cr), t, 0, 0.22)
             elif k == "pop":
+                # Soft organic bubble/wood pop for sequential reveals
+                n = int(0.042 * SR)
+                tt = self.tt(n)
+                p = np.sin(2 * np.pi * (460 * np.exp(-tt / 0.018)) * tt) * np.exp(-tt / 0.011)
+                self.add(self.nrm(p), t, float(e.get("pan", 0.0)), 0.18)
+            elif k == "tick":
                 n = int(0.045 * SR)
                 tt = self.tt(n)
-                p = np.sin(2 * np.pi * (520 * np.exp(-tt / 0.016)) * tt) * np.exp(-tt / 0.012)
-                self.add(self.nrm(p), t, 0, 0.22)
-            elif k == "tick":
-                n = int(0.055 * SR)
-                tt = self.tt(n)
-                tk = np.sin(2 * np.pi * 1380 * tt) * np.exp(-tt / 0.012) + 0.5 * np.sin(2 * np.pi * 2070 * tt) * np.exp(-tt / 0.010)
-                self.add(self.nrm(tk), t, 0.15, 0.34)
+                tk = np.sin(2 * np.pi * 1120 * tt) * np.exp(-tt / 0.011) + 0.35 * np.sin(2 * np.pi * 1680 * tt) * np.exp(-tt / 0.009)
+                self.add(self.nrm(tk), t, 0.10, 0.22)
             elif k == "glitch":
-                n = int(0.11 * SR)
+                n = int(0.09 * SR)
                 tt = self.tt(n)
-                gl = self.bp(self.noise(0.11), 1600, 7500) * (np.sin(2 * np.pi * 65 * tt) > 0) * np.exp(-tt / 0.045)
-                self.add(self.nrm(gl), t, 0, 0.34)
+                gl = self.bp(self.noise(0.09), 1100, 4200) * (np.sin(2 * np.pi * 55 * tt) > 0) * np.exp(-tt / 0.035)
+                self.add(self.nrm(gl), t, 0, 0.20)
             elif k == "flash":
-                w, pn = self.whoosh(0.24, 1400, 5600, -0.2, 0.2)
-                self.add(w, t, pn, 0.30)
+                w, pn = self.whoosh(0.22, 900, 3200, -0.2, 0.2)
+                self.add(w, t, pn, 0.22)
             elif k == "cta":
-                self.add(self.thud(95, 38, 0.65, 0.22), t, 0, 0.72)
-                self.add(self.bell(523.25, 1.3, 0.45, [(1, 1), (2, 0.35), (3, 0.15)]), t + 0.04, 0, 0.36)
-                self.add(self.bell(659.25, 1.4, 0.5, [(1, 1), (2, 0.3)]), t + 0.16, 0, 0.34)
-        self.sting(endT + 0.05)
+                # Subtle warm resolving chime on end card
+                self.add(self.thud(82, 36, 0.48, 0.18), t, 0, 0.50)
+                self.add(self.bell(440.0, 1.1, 0.38, [(1, 1), (2, 0.22)]), t + 0.03, 0, 0.22)
+                self.add(self.bell(554.37, 1.2, 0.42, [(1, 1), (2, 0.18)]), t + 0.13, 0, 0.20)
 
     def build_music(self, music_opt, bpm):
         n = self.out.shape[0]
         if music_opt is False or (isinstance(music_opt, str) and music_opt.lower() == "off"):
             return None
-        if isinstance(music_opt, str) and music_opt.lower() not in ("cinematic", "upbeat", "tension", "synth"):
+        known_moods = ("cinematic", "upbeat", "tension", "ambient", "lofi", "pad")
+        if isinstance(music_opt, str) and music_opt.lower() not in (*known_moods, "synth"):
             return _load_user_music(music_opt, n)
-        if music_opt is True or (isinstance(music_opt, str) and music_opt.lower() in ("cinematic", "upbeat", "tension")):
+        if music_opt is True or (isinstance(music_opt, str) and music_opt.lower() in known_moods):
             mood = "cinematic" if music_opt is True else music_opt.lower()
             bed = _render_fluidsynth_mood(mood, self.P, self.dur, bpm, n)
             if bed is not None:
                 return bed
-        return self.music_synth(bpm)
+        return _warm_vocal_pocket_eq(self.music_synth(bpm), sr=SR, lpf_hz=2400.0)
 
     def finish(self, music=True, bpm=None, sfx="soft", voice=None):
-        g = {"soft": .46, "minimal": .32, "off": 0.0}[sfx]
-        # Brighter SFX bus: raised low-pass from 3.8 kHz -> 12 kHz!
-        lpf = signal.butter(3, 12000, "low", fs=SR, output="sos")
-        hpf = signal.butter(2, 65, "high", fs=SR, output="sos")
+        global LAST_MIX_STATS
+        LAST_MIX_STATS = {}
+        g = {"soft": .30, "minimal": .20, "off": 0.0}[sfx]
+        # Warm, non-harsh SFX bus (6.5 kHz LPF so SFX accent without piercing)
+        lpf = signal.butter(3, 6500, "low", fs=SR, output="sos")
+        hpf = signal.butter(2, 55, "high", fs=SR, output="sos")
         self.out = signal.sosfilt(hpf, signal.sosfilt(lpf, self.out, axis=0), axis=0) * g
-        venv = None
+
+        proc_voice = None
         if voice is not None:
-            voice = voice / (np.abs(voice).max() + 1e-9) * .88
-            b, a = signal.butter(1, 6, "low", fs=SR)
-            venv = np.clip(signal.lfilter(b, a, np.abs(voice.mean(1))) / .05, 0, 1)
-            self.out = self.out * .65
+            proc_voice = _process_voice_stem(voice, sr=SR)
+            # Keep SFX subtle underneath speech
+            self.out = self.out * 0.62
+
         mus = self.build_music(music, bpm or self.P["bpm"])
         if mus is not None:
-            sfxe = np.abs(self.out.mean(1))
-            b, a = signal.butter(1, 7, "low", fs=SR)
-            env = np.clip(signal.lfilter(b, a, sfxe) / .22, 0, 1)
-            duck = 1.0 - 0.48 * env
-            if venv is not None:
-                duck = duck * (1.0 - 0.72 * venv)
-            self.out = self.out + mus * duck[:, None] * 1.0
-        if voice is not None:
-            self.out = self.out + voice
+            if proc_voice is not None:
+                ducked_mus, stats = _sidechain_duck_music(mus, proc_voice, sr=SR)
+                LAST_MIX_STATS = stats
+                self.out = self.out + ducked_mus
+            else:
+                sfxe = np.abs(self.out.mean(1))
+                b, a = signal.butter(1, 7, "low", fs=SR)
+                env = np.clip(signal.lfilter(b, a, sfxe) / .22, 0, 1)
+                duck = 1.0 - 0.35 * env
+                self.out = self.out + mus * duck[:, None] * 0.85
+
+        if proc_voice is not None:
+            self.out = self.out + proc_voice
+
         peak = float(np.abs(self.out).max())
-        if peak > 1e-9:
-            self.out = np.tanh(self.out * 1.08) / np.tanh(1.08)
+        if peak > 0.92:
+            self.out = np.tanh(self.out * 1.02) / np.tanh(1.02)
             self.out *= 0.89 / (float(np.abs(self.out).max()) + 1e-9)
-        k = min(len(self.out), int(.25 * SR))
-        fade = np.ones(len(self.out)); fade[-k:] = np.linspace(1, 0, k)
-        self.out *= fade[:, None]
+
+        # Gentle fade-out at very end
+        k = min(len(self.out), int(.30 * SR))
+        if k > 1:
+            fade = np.ones(len(self.out))
+            fade[-k:] = np.linspace(1, 0, k)
+            self.out *= fade[:, None]
 
     def save(self, path):
         with wave.open(str(path), "wb") as w:

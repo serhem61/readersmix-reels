@@ -128,7 +128,7 @@ def render(cfg, out):
             pg.evaluate(f"setT({t:.6f})")
             ff.stdin.write(pg.screenshot(type="jpeg", quality=93))
             if i in sample_frames:
-                boxes = pg.evaluate("window.__LAYOUT_BOXES__ || []")
+                boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
                 samples.append({"t": round(t, 2), "boxes": boxes})
         events = pg.evaluate("window.EVENTS || []")
         b.close()
@@ -175,7 +175,7 @@ def preview(cfg, out):
             pg.evaluate(f"setT({t:.6f})")
             png = pdir / f"p{idx}_{t:.2f}s.png"
             pg.screenshot(path=str(png), type="png")
-            boxes = pg.evaluate("window.__LAYOUT_BOXES__ || []")
+            boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
             samples.append({"t": t, "boxes": boxes})
             saved.append(png)
         b.close()
@@ -189,23 +189,25 @@ def preview(cfg, out):
 
 
 def _two_pass_loudnorm_filter(wav):
-    """Run pass 1 of ffmpeg loudnorm targeting -14 LUFS / -1.5 dBTP, returning pass 2 filter string."""
-    pre = "highpass=f=30,acompressor=threshold=-20dB:ratio=2.2:attack=8:release=120"
+    """Run pass 1 of ffmpeg loudnorm targeting -14 LUFS / -1.5 dBTP, returning pass 2 filter string.
+    Note: voice is already compressed on its own stem before mixing so we do NOT squash the master
+    (master compression would pump the quiet music bed up during speech pauses)."""
+    pre = "highpass=f=30"
     p1 = subprocess.run(
         [
             "ffmpeg", "-v", "info", "-i", str(wav),
-            "-af", f"{pre},loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json",
+            "-af", f"{pre},loudnorm=I=-14:TP=-1.5:LRA=7:print_format=json",
             "-f", "null", "-",
         ],
         capture_output=True, text=True,
     )
     m = re.search(r'\{\s*"input_i"[\s\S]*?\}', p1.stderr)
     if not m:
-        return f"{pre},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
+        return f"{pre},loudnorm=I=-14:TP=-1.5:LRA=7,aresample=48000"
     stats = json.loads(m.group(0))
     return (
         f"{pre},"
-        f"loudnorm=I=-14:TP=-1.5:LRA=11:"
+        f"loudnorm=I=-14:TP=-1.5:LRA=7:"
         f"measured_I={stats['input_i']}:"
         f"measured_LRA={stats['input_lra']}:"
         f"measured_TP={stats['input_tp']}:"
@@ -354,6 +356,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
     result = {
         "name": cfg["name"],
+        "audio_mix": getattr(audio, "LAST_MIX_STATS", None),
         "voice_engine": voice_engine,
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),

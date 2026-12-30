@@ -74,7 +74,7 @@ def evaluate_layout_qc(layout_data):
         boxes = sample.get("boxes", [])
         for b in boxes:
             txt = b.get("text", "")
-            lbl = b.get("label", "?")
+            lbl = b.get("label") or b.get("id") or "?"
             if not txt.strip() or "undefined" in txt or "NaN" in txt:
                 bad_strings.append(f"t={t:.1f}s {lbl}={txt!r}")
             x, y, w, h = b["x"], b["y"], b["w"], b["h"]
@@ -100,7 +100,7 @@ def evaluate_layout_qc(layout_data):
                     inter = (ix1 - ix0) * (iy1 - iy0)
                     min_area = max(1.0, min(a["w"] * a["h"], b["w"] * b["h"]))
                     if inter / min_area > 0.12:
-                        overlaps.append(f"t={t:.1f}s {a['label']}<->{b['label']} ({inter/min_area*100:.0f}%)")
+                        overlaps.append(f"t={t:.1f}s {a.get('label') or a.get('id')}<->{b.get('label') or b.get('id')} ({inter/min_area*100:.0f}%)")
 
     res.append((
         "no undefined/NaN/empty text",
@@ -124,7 +124,7 @@ def evaluate_layout_qc(layout_data):
     ))
 
     cap_bad = [s for s in out_of_safe if " caption " in s]
-    if any(b.get("label") == "caption" for s in layout_data.get("samples", []) for b in s.get("boxes", [])):
+    if any((b.get("label") or b.get("id")) == "caption" for s in layout_data.get("samples", []) for b in s.get("boxes", [])):
         res.append((
             "captions inside safe area",
             "PASS" if not cap_bad else "FAIL",

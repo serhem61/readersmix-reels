@@ -12,6 +12,9 @@ import numpy as np
 
 SR = 44100
 DEFAULT_EDGE_VOICE = "ar-SA-HamedNeural"
+DEFAULT_EDGE_RATE = "+11%"
+DEFAULT_EDGE_PITCH = "+2Hz"
+CTA_MAX_DUR_S = 3.1
 CLONE_TIMEOUT_S = 1800  # 30 minutes for patient demo retries, then edge-tts fallback
 
 RECOMMENDED_VOICES = {
@@ -32,20 +35,20 @@ def _parse_tts_cfg(cfg):
     if not raw:
         return None
     if raw is True:
-        return {"voice": DEFAULT_EDGE_VOICE, "rate": "+5%", "pitch": "+0Hz"}
+        return {"voice": DEFAULT_EDGE_VOICE, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
     if isinstance(raw, str):
         voice = raw.strip()
         if voice.lower() == "clone":
-            return {"voice": "clone", "rate": "+5%", "pitch": "+0Hz"}
-        return {"voice": voice, "rate": "+5%", "pitch": "+0Hz"}
+            return {"voice": "clone", "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
+        return {"voice": voice, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
     if isinstance(raw, dict):
         voice = str(raw.get("voice", DEFAULT_EDGE_VOICE)).strip()
         if voice.lower() == "clone":
             voice = "clone"
         return {
             "voice": voice or DEFAULT_EDGE_VOICE,
-            "rate": str(raw.get("rate", "+5%")),
-            "pitch": str(raw.get("pitch", "+0Hz")),
+            "rate": str(raw.get("rate", DEFAULT_EDGE_RATE)),
+            "pitch": str(raw.get("pitch", DEFAULT_EDGE_PITCH)),
         }
     return None
 
@@ -222,7 +225,7 @@ def synthesize_scenes(cfg, cache_root):
         except Exception as e:
             _clone_fallback_warning(e)
         cfg = dict(cfg)
-        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": "+5%", "pitch": "+0Hz"}
+        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
         cfg["_requested_voice"] = "clone"
 
     tcfg = _parse_tts_cfg(cfg)
@@ -233,7 +236,7 @@ def synthesize_scenes(cfg, cache_root):
         return None
 
     key_payload = {
-        "v": 3,
+        "v": 4,
         "tts": tcfg,
         "scenes": [
             {
@@ -286,20 +289,41 @@ def synthesize_scenes(cfg, cache_root):
     for idx, (sc, (mp3, words)) in enumerate(zip(scenes, raw_results)):
         is_cta = sc.get("type") == "cta"
         is_hook = idx == 0 or sc.get("type") == "hook"
-        lead_s = 0.06 if is_hook else 0.10
-        pause_s = float(sc.get("pause", 0.55 if is_cta else 0.22))
-        min_dur = float(sc.get("min_dur", 2.6 if is_cta else 1.6))
+        lead_s = 0.05 if is_hook else 0.08
+        pause_s = float(sc.get("pause", 0.28 if is_cta else (0.14 if is_hook else 0.18)))
+        min_dur = float(sc.get("min_dur", 2.3 if is_cta else 1.5))
 
+        tempo_scale = 1.0
         if mp3 and mp3.exists():
             sig = _decode_mp3_to_float(mp3, sr=SR)
             sig, trim_off = _trim_silence(sig, sr=SR)
             speech_dur = len(sig) / SR
+            # Keep CTA outro punchy (~2.5-3.1 s): lightly speed up if CTA narration runs slightly long
+            if is_cta and (lead_s + speech_dur + pause_s) > CTA_MAX_DUR_S and speech_dur > 0.5:
+                target_speech = max(1.6, CTA_MAX_DUR_S - lead_s - pause_s)
+                tempo_scale = min(1.38, speech_dur / target_speech)
+                if tempo_scale > 1.03:
+                    fast_wav = cdir / f"s{idx:02d}_fast.wav"
+                    _write_wav_mono(fast_wav, sig, sr=SR)
+                    r_sp = subprocess.run(
+                        [
+                            "ffmpeg", "-y", "-v", "error", "-i", str(fast_wav),
+                            "-af", f"atempo={tempo_scale:.4f}",
+                            "-f", "f32le", "-ac", "1", "-ar", str(SR), "-",
+                        ],
+                        capture_output=True,
+                    )
+                    if r_sp.returncode == 0 and r_sp.stdout:
+                        sig = np.frombuffer(r_sp.stdout, np.float32).copy()
+                        speech_dur = len(sig) / SR
         else:
             sig = np.zeros(0, dtype=np.float32)
             trim_off = 0.0
             speech_dur = float(sc.get("dur", 2.2))
 
         scene_dur = max(min_dur, lead_s + speech_dur + pause_s)
+        if is_cta and scene_dur > CTA_MAX_DUR_S + 0.25:
+            scene_dur = min(scene_dur, CTA_MAX_DUR_S + 0.25)
         total_samples = int(round(scene_dur * SR))
         buf = np.zeros(total_samples, dtype=np.float32)
         lead_n = int(round(lead_s * SR))
@@ -309,8 +333,8 @@ def synthesize_scenes(cfg, cache_root):
 
         sc_words = []
         for w in words:
-            ws = max(0.0, w["start"] - trim_off) + lead_s + t_cur
-            we = max(ws + 0.08, w["end"] - trim_off + lead_s + t_cur)
+            ws = max(0.0, (w["start"] - trim_off) / tempo_scale) + lead_s + t_cur
+            we = max(ws + 0.08, (w["end"] - trim_off) / tempo_scale + lead_s + t_cur)
             wobj = {"text": w["text"], "start": round(ws, 3), "end": round(we, 3)}
             sc_words.append(wobj)
             all_words.append(wobj)

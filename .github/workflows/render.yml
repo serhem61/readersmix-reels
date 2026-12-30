@@ -39,7 +39,7 @@ on:
         default: "ar-SA-HamedNeural"
         type: string
       music:
-        description: "Background music mode (cinematic, upbeat, tension, off)"
+        description: "Background music mode (cinematic, ambient, lofi, pad, upbeat, tension, off)"
         required: false
         default: "cinematic"
         type: string
