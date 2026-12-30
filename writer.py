@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
@@ -407,9 +408,32 @@ def format_script_text(cfg: dict[str, Any]) -> str:
 # LLM HTTP Clients (stdlib only)
 # ---------------------------------------------------------------------------
 
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+# Current Flash models confirmed from Google AI Studio docs (Dec 2026), then 2.5 last-resort names.
+GEMINI_DEFAULT_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+)
+_GEMINI_SKIP_TOKENS = ("tts", "image", "live", "native-audio", "embedding", "imagen")
+_SUGGESTED_MODEL_RE = re.compile(r"use\s+models/([A-Za-z0-9._-]+)", re.I)
+_gemini_list_cache: dict[str, list[str]] = {}
+
+
+def _mask_secret(text: str, secret: str) -> str:
+    if secret:
+        return (text or "").replace(secret, "***")
+    return text or ""
+
+
 def _http_post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    secret = headers.get("x-goog-api-key") or ""
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8", errors="replace")
@@ -420,9 +444,95 @@ def _http_post_json(url: str, payload: dict[str, Any], headers: dict[str, str], 
             err_body = e.read().decode("utf-8", errors="replace")[:400]
         except Exception:
             pass
-        raise WriterError(f"HTTP {e.code} from {url}: {err_body}") from e
+        raise WriterError(_mask_secret(f"HTTP {e.code} from {url}: {err_body}", secret)) from e
     except urllib.error.URLError as e:
-        raise WriterError(f"Network error calling {url}: {e.reason}") from e
+        raise WriterError(_mask_secret(f"Network error calling {url}: {e.reason}", secret)) from e
+
+
+def _http_get_json(url: str, headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    secret = headers.get("x-goog-api-key") or ""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            return json.loads(body)
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="replace")[:400]
+        except Exception:
+            pass
+        raise WriterError(_mask_secret(f"HTTP {e.code} from {url}: {err_body}", secret)) from e
+    except urllib.error.URLError as e:
+        raise WriterError(_mask_secret(f"Network error calling {url}: {e.reason}", secret)) from e
+
+
+def _gemini_headers(api_key: str) -> dict[str, str]:
+    return {"Content-Type": "application/json", "x-goog-api-key": api_key}
+
+
+def _normalize_gemini_model(name: str) -> str:
+    name = (name or "").strip()
+    if name.startswith("models/"):
+        name = name[len("models/") :]
+    return name
+
+
+def _is_retired_gemini_error(err: Exception | str) -> bool:
+    text = str(err).lower()
+    return "http 404" in text or "no longer available" in text or "is not found" in text
+
+
+def _suggested_gemini_model(err: Exception | str) -> str:
+    match = _SUGGESTED_MODEL_RE.search(str(err))
+    return _normalize_gemini_model(match.group(1)) if match else ""
+
+
+def _gemini_model_sort_key(name: str) -> tuple:
+    nums = [int(x) for x in re.findall(r"\d+", name)]
+    while len(nums) < 3:
+        nums.append(0)
+    # Prefer non-lite, non-preview when versions tie.
+    lite = 0 if "lite" in name else 1
+    preview = 0 if "preview" in name else 1
+    return (nums[0], nums[1], nums[2], lite, preview, name)
+
+
+def _list_gemini_flash_models(api_key: str) -> list[str]:
+    """List newest generateContent Flash models once per process."""
+    cached = _gemini_list_cache.get("models")
+    if cached is not None:
+        return cached
+    models: list[str] = []
+    page_token = ""
+    headers = _gemini_headers(api_key)
+    try:
+        while True:
+            url = f"{GEMINI_API_BASE}/models?pageSize=100"
+            if page_token:
+                url += "&pageToken=" + urllib.parse.quote(page_token)
+            data = _http_get_json(url, headers)
+            for item in data.get("models") or []:
+                raw_name = _normalize_gemini_model(str(item.get("name") or item.get("baseModelId") or ""))
+                methods = [str(m) for m in (item.get("supportedGenerationMethods") or [])]
+                low = raw_name.lower()
+                if "flash" not in low:
+                    continue
+                if any(tok in low for tok in _GEMINI_SKIP_TOKENS):
+                    continue
+                if methods and "generateContent" not in methods:
+                    continue
+                if raw_name and raw_name not in models:
+                    models.append(raw_name)
+            page_token = str(data.get("nextPageToken") or "")
+            if not page_token:
+                break
+    except Exception as e:
+        print(f"WARN: Gemini ListModels failed ({_mask_secret(str(e), api_key)})")
+        models = []
+    models.sort(key=_gemini_model_sort_key, reverse=True)
+    _gemini_list_cache["models"] = models
+    return models
 
 
 def _call_gemini(messages: list[dict[str, str]], api_key: str, model: str) -> str:
@@ -444,12 +554,41 @@ def _call_gemini(messages: list[dict[str, str]], api_key: str, model: str) -> st
     if system_text:
         payload["systemInstruction"] = {"parts": [{"text": system_text}]}
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    resp = _http_post_json(url, payload, {"Content-Type": "application/json"})
+    model = _normalize_gemini_model(model)
+    url = f"{GEMINI_API_BASE}/models/{model}:generateContent"
+    resp = _http_post_json(url, payload, _gemini_headers(api_key))
     try:
         return resp["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError, TypeError) as e:
         raise WriterError(f"Unexpected Gemini response shape: {str(resp)[:300]}") from e
+
+
+def _call_gemini_resilient(messages: list[dict[str, str]], api_key: str, model: str) -> str:
+    """Call Gemini; on retirement/404 try the suggested model, then ListModels."""
+    tried: set[str] = set()
+    queue = [_normalize_gemini_model(model)]
+    last_err: Exception | None = None
+    listed = False
+    while queue:
+        current = queue.pop(0)
+        if not current or current in tried:
+            continue
+        tried.add(current)
+        try:
+            return _call_gemini(messages, api_key, current)
+        except WriterError as e:
+            last_err = e
+            if not _is_retired_gemini_error(e):
+                raise
+            suggested = _suggested_gemini_model(e)
+            if suggested and suggested not in tried:
+                queue.insert(0, suggested)
+            if not listed:
+                listed = True
+                for cand in _list_gemini_flash_models(api_key):
+                    if cand not in tried and cand not in queue:
+                        queue.append(cand)
+    raise last_err or WriterError("Gemini request failed")
 
 
 def _call_openai_compat(messages: list[dict[str, str]], api_key: str, url: str, model: str) -> str:
@@ -477,8 +616,12 @@ def build_default_providers() -> list[tuple[str, Callable[[list[dict[str, str]]]
 
     gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     if gemini_key:
-        for gm in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
-            providers.append((f"Gemini/{gm}", lambda msgs, k=gemini_key, m=gm: _call_gemini(msgs, k, m)))
+        models = list(GEMINI_DEFAULT_MODELS)
+        override = _normalize_gemini_model(os.environ.get("LLM_MODEL") or "")
+        if override:
+            models = [override] + [m for m in models if m != override]
+        for gm in models:
+            providers.append((f"Gemini/{gm}", lambda msgs, k=gemini_key, m=gm: _call_gemini_resilient(msgs, k, m)))
 
     groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
     if groq_key:
