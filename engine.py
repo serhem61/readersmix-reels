@@ -22,6 +22,7 @@ from playwright.sync_api import sync_playwright
 
 import audio
 import media
+import scene_engine
 import styles
 import qc
 import tts
@@ -49,7 +50,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
         f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/motifs.js", "templates/mascot.js",
-        "lib/readersmix-logo.svg", "styles.py", "tts.py", "gemini_tts.py", "media.py",
+        "lib/readersmix-logo.svg", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
         fp = ROOT / rel
@@ -121,6 +122,7 @@ def prepare_config(cfg_path, run_voice=True):
             )
 
     if cfg.get("template") == "pro":
+        scene_engine.sync_scene_timings(cfg)
         cfg.setdefault("fps", 30)
         cfg.setdefault("crf", 21)
         if cfg.get("voice") and not cfg.get("_voice_env"):

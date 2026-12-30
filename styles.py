@@ -7,6 +7,8 @@ import os
 import random
 import re
 import urllib.request
+
+import scene_engine
 from pathlib import Path
 from typing import Any
 
@@ -581,6 +583,8 @@ def resolve_style_runtime(
                 sc["animation"] = normalize_scene_animation(sc, idx)
     assign_scene_graphics(cfg)
     assign_scene_mascot(cfg)
+    scene_engine.plan_scenes(cfg)
+    scene_layout_plan = [str(sc.get("_layout") or "") for sc in scenes if isinstance(sc, dict)]
 
     font_css = ensure_style_fonts(pack, cache_root, root_dir) if download_fonts else ""
 
