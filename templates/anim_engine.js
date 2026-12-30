@@ -544,7 +544,9 @@
   }
 
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
-    const kind = String(ch.kind || "skeleton").toLowerCase();
+    let kind = String(ch.kind || "skeleton").toLowerCase();
+    // The headphones mascot is retired: draw a human character instead.
+    if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
     const scale = Number(ch.scale || 1.12);
     const baseX = ch.cx + pose.dx * facing;

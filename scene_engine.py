@@ -96,6 +96,17 @@ SCENE_TRANSITIONS = (
     "flash",
 )
 
+# Transitions that read clearly on a phone screen. Subtle fades / light leaks made
+# consecutive cuts look like the same slide, so the planner cycles strong, distinct types.
+STRONG_TRANSITIONS = (
+    "whip_left",
+    "zoom_blur",
+    "mask_wipe",
+    "flash",
+    "whip_right",
+    "zoom_punch",
+)
+
 PHOTO_FRIENDLY_LAYOUTS = {
     "hook_editorial_split",
     "hook_question_spotlight",
@@ -112,11 +123,19 @@ PROCEDURAL_PREFERRED_LAYOUTS = {
     "exp_numbered_points",
     "exp_visual_diagram",
     "exp_stat_dashboard",
-    "exp_keyword_spotlight",
-    "story_typographic_stage",
     "ending_signature_statement",
     "ending_editorial_seal",
     "ending_kinetic_takeaway",
+}
+
+# Layouts that draw their own rich procedural graphic (panels, rows, nodes, ring).
+GRAPHIC_LAYOUTS = {
+    "cmp_before_after",
+    "cmp_right_wrong",
+    "cmp_two_column",
+    "exp_numbered_points",
+    "exp_visual_diagram",
+    "exp_stat_dashboard",
 }
 
 _ROLE_ALIASES = {
@@ -497,22 +516,50 @@ def decide_visual_mode(
     layout: str,
     used_queries: set[str],
 ) -> str:
-    """Decide whether a scene uses a dark-graded photo or procedural graphics.
+    """Decide whether a scene uses a licensed photo or procedural graphics.
     Prevents excessive image reuse across scenes.
     """
-    if layout in PROCEDURAL_PREFERRED_LAYOUTS:
-        return "procedural"
     raw_q = str(sc.get("image_query") or "").strip().lower()
     has_local = isinstance(sc.get("image"), str) and bool(sc["image"].strip())
     if has_local:
         return "photo"
-    if raw_q and layout in PHOTO_FRIENDLY_LAYOUTS:
+    if layout in PROCEDURAL_PREFERRED_LAYOUTS:
+        return "procedural"
+    if raw_q and (layout in PHOTO_FRIENDLY_LAYOUTS or layout in ("story_typographic_stage", "exp_keyword_spotlight")):
         if raw_q in used_queries:
-            # Avoid reusing the exact same stock photo on another scene
             return "procedural"
         used_queries.add(raw_q)
         return "photo"
     return "procedural"
+
+
+def balance_visuals(scenes: list[Any], used_queries: set[str]) -> None:
+    """Avoid reels with a single photo: promote photo-capable scenes that carry their own
+    image_query (distinct from already used queries) until at least ~40% of scenes use a photo.
+    Never touches comparison/diagram/list/stat layouts, which already carry rich graphics,
+    and never the ending. media.py still applies the license filter to every download."""
+    dicts = [sc for sc in scenes if isinstance(sc, dict) and isinstance(sc.get("_scene_plan"), dict)]
+    total = len(dicts)
+    if total < 3:
+        return
+    target = max(2, (total * 2 + 4) // 5)
+    photos = sum(1 for sc in dicts if sc["_scene_plan"].get("visual_mode") == "photo")
+    if photos >= target:
+        return
+    for sc in dicts:
+        if photos >= target:
+            break
+        plan = sc["_scene_plan"]
+        if plan.get("visual_mode") == "photo":
+            continue
+        if plan.get("category") == "impact_ending" or plan.get("layout") in GRAPHIC_LAYOUTS:
+            continue
+        raw_q = str(sc.get("image_query") or "").strip().lower()
+        if not raw_q or raw_q in used_queries:
+            continue
+        used_queries.add(raw_q)
+        plan["visual_mode"] = "photo"
+        photos += 1
 
 
 def sync_emphasis_to_words(
@@ -578,9 +625,10 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     seed = _derive_seed(cfg)
     rng = random.Random(seed)
 
-    # Prefer style pack transitions when available, falling back to SCENE_TRANSITIONS
-    style_trs = (cfg.get("_style") or {}).get("transitions")
-    tr_pool = tuple(style_trs) if isinstance(style_trs, list) and len(style_trs) >= 2 else SCENE_TRANSITIONS
+    # Strong transitions only, in a seeded order, cycling so a reel uses >= 4 distinct types.
+    tr_order = list(STRONG_TRANSITIONS)
+    rng.shuffle(tr_order)
+    tr_cursor = 0
 
     prev_layout = ""
     prev_cam = ""
@@ -603,11 +651,11 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
         if idx == 0:
             transition = "none"
         else:
-            existing_tr = str(sc.get("transition") or "").strip()
-            if existing_tr and existing_tr in SCENE_TRANSITIONS and existing_tr != prev_tr:
-                transition = existing_tr
-            else:
-                transition = _pick_non_repeating(tr_pool, prev_tr, rng)
+            transition = tr_order[tr_cursor % len(tr_order)]
+            if transition == prev_tr:
+                tr_cursor += 1
+                transition = tr_order[tr_cursor % len(tr_order)]
+            tr_cursor += 1
 
         emphasis = extract_emphasis_words(sc)
         visual_mode = decide_visual_mode(sc, layout, used_queries)
@@ -667,6 +715,11 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "camera_motion": cam_motion,
             "visual_mode": visual_mode,
         })
+
+    balance_visuals(scenes, used_queries)
+    for plan_row, sc in zip(plans, [x for x in scenes if isinstance(x, dict)]):
+        plan_row["visual_mode"] = sc["_scene_plan"].get("visual_mode")
+        plan_row["transition"] = sc["_scene_plan"].get("transition")
 
     summary = {
         "version": 1,
