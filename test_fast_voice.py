@@ -12,6 +12,13 @@ from pathlib import Path
 from unittest import mock
 import numpy as np
 
+def _write_tone_wav(path, seconds=1.0, sr=24000):
+    t = np.arange(int(seconds * sr)) / sr
+    x = (0.3 * np.sin(2 * np.pi * 220 * t) * 32767).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(x.tobytes())
+
+
 import clone_tts
 import engine
 import gemini_tts
@@ -170,8 +177,10 @@ class TestGeminiTTS(unittest.TestCase):
                 {"type": "cta", "narr": "تابعنا الآن."},
             ],
         }
+        gem_wav = Path(tempfile.mkdtemp()) / "fake_gem.wav"
+        _write_tone_wav(gem_wav)
         fake_gem = {
-            "voice_path": "/tmp/fake_gem.wav",
+            "voice_path": str(gem_wav),
             "voice": "gemini:Charon",
             "scenes": [],
             "captions": [],

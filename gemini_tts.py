@@ -245,7 +245,31 @@ def _discover_tts_models(api_key, timeout=20):
     return found
 
 
-def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max_retries=None, timeout=120):
+# Whole-video time budget for ALL Gemini TTS HTTP calls of one reel (all models, retries and
+# per-scene calls together). When it runs out, Gemini TTS raises and tts.py falls back to
+# whole-video edge-tts, so a slow or rate-limited API cannot blow the ~3 minute target.
+_BUDGET = {"deadline": None}
+
+
+def _budget_s():
+    try:
+        return max(20.0, float(os.environ.get("GEMINI_TTS_BUDGET_S", "120")))
+    except ValueError:
+        return 120.0
+
+
+def _remaining_budget():
+    dl = _BUDGET.get("deadline")
+    if dl is None:
+        return None
+    return dl - time.monotonic()
+
+
+class GeminiTTSBudgetExceeded(RuntimeError):
+    pass
+
+
+def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max_retries=None, timeout=60):
     """Call Gemini TTS REST API with 429/503 retry+backoff and model fallback.
     Returns (float32_mono_44100, used_model)."""
     if not api_key:
@@ -277,6 +301,12 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
             retry_variant = False
 
             for attempt in range(max_retries + 1):
+                remaining = _remaining_budget()
+                if remaining is not None and remaining <= 2.0:
+                    raise GeminiTTSBudgetExceeded(
+                        f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
+                    )
+                req_timeout = timeout if remaining is None else max(5.0, min(float(timeout), remaining))
                 req = urllib.request.Request(
                     url,
                     data=body,
@@ -287,7 +317,7 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                     method="POST",
                 )
                 try:
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                         res_data = json.loads(resp.read().decode("utf-8"))
                     cands = res_data.get("candidates") or []
                     parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
@@ -326,13 +356,21 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                         print(f"[WARN] Gemini TTS {model} HTTP 400 on schema variant {variant_idx}; trying alternate REST fields...")
                         retry_variant = True
                         break
-                    if code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                    # 429 on a free-tier model: one short retry at most, then try the next model
+                    # (quotas are per model), instead of burning the budget on the same model.
+                    retry_limit = min(max_retries, 1) if code == 429 else max_retries
+                    if code in (429, 500, 502, 503, 504) and attempt < retry_limit:
                         retry_after = e.headers.get("Retry-After") if e.headers else None
                         try:
                             delay = float(retry_after) if retry_after else (2.0 * (2 ** attempt))
                         except ValueError:
                             delay = 2.0 * (2 ** attempt)
-                        delay = min(delay, 30.0)
+                        delay = min(delay, 8.0 if code == 429 else 15.0)
+                        remaining = _remaining_budget()
+                        if remaining is not None and delay >= remaining - 2.0:
+                            raise GeminiTTSBudgetExceeded(
+                                f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
+                            )
                         print(f"[WARN] Gemini TTS {model} HTTP {code}; retrying in {delay:.1f}s...")
                         time.sleep(delay)
                         continue
@@ -342,6 +380,11 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                     last_err = e
                     if attempt < max_retries:
                         delay = min(2.0 * (2 ** attempt), 15.0)
+                        remaining = _remaining_budget()
+                        if remaining is not None and delay >= remaining - 2.0:
+                            raise GeminiTTSBudgetExceeded(
+                                f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
+                            )
                         print(f"[WARN] Gemini TTS {model} error ({e}); retrying in {delay:.1f}s...")
                         time.sleep(delay)
                         continue
@@ -652,11 +695,14 @@ def synthesize_scenes(cfg, cache_root, api_key=None, fallback_from_clone=False):
     cdir.mkdir(parents=True, exist_ok=True)
 
     narr_list = [(sc.get("narr") or "").strip() for sc in scenes]
+    env_model = (os.environ.get("GEMINI_TTS_MODEL") or "").strip()
     sig_payload = json.dumps({
         "engine": "gemini_tts_v1",
         "voice": voice_name,
         "style": style_name,
         "narr": narr_list,
+        # Requested model preference, so changing GEMINI_TTS_MODEL never reuses another model's audio
+        "model_pref": env_model or DEFAULT_GEMINI_TTS_MODELS[0],
     }, ensure_ascii=False, sort_keys=True)
     key = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()[:16]
     wav_file = cdir / f"gemini_{key}.wav"
@@ -668,6 +714,19 @@ def synthesize_scenes(cfg, cache_root, api_key=None, fallback_from_clone=False):
         data["voice_engine"] = "gemini_fallback" if fallback_from_clone else "gemini_tts"
         return data
 
+    prev_deadline = _BUDGET.get("deadline")
+    _BUDGET["deadline"] = time.monotonic() + _budget_s()
+    try:
+        return _synthesize_uncached(
+            cfg, scenes, narr_list, style_name, voice_name, api_key,
+            wav_file, meta_file, fallback_from_clone,
+        )
+    finally:
+        _BUDGET["deadline"] = prev_deadline
+
+
+def _synthesize_uncached(cfg, scenes, narr_list, style_name, voice_name, api_key,
+                         wav_file, meta_file, fallback_from_clone):
     # Indices of scenes that actually have narration
     active_indices = [i for i, t in enumerate(narr_list) if t]
     active_texts = [narr_list[i] for i in active_indices]

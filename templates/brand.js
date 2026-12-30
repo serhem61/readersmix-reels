@@ -17,8 +17,8 @@
       cardBg: 'rgba(11,26,14,.93)',
       chalk: '#EAF3E6',
       ink: '#07140A',
-      neg: '#E8837B',
-      gold: '#F3C64B',
+      neg: '#AEB9AE',
+      gold: '#7FE35A',
       grey: '#AEB9AE',
       dim: '#C9D6C9',
     },
@@ -198,6 +198,8 @@
   BRAND.wrapLines = function (ctx, str, size, maxW, fontFamily, wt) {
     const clean = BRAND.safeText(str).trim();
     if (!clean) return [];
+    // Measure with the same RTL direction the templates use when drawing Arabic text.
+    ctx.direction = 'rtl';
     ctx.font = `${wt} ${size}px ${fontFamily}`;
     const paragraphs = clean.split('\n');
     const lines = [];
@@ -223,6 +225,7 @@
     const weight = wt || 700;
     const limitLines = maxLines || 4;
     let size = startSize;
+    ctx.direction = 'rtl';
     let lines = BRAND.wrapLines(ctx, str, size, maxW, fam, weight);
     while (size > minSize) {
       ctx.font = `${weight} ${size}px ${fam}`;

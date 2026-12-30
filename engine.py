@@ -109,6 +109,17 @@ def prepare_config(cfg_path, run_voice=True):
         if need_media:
             cfg["_attributions"] = media.resolve_scene_media(cfg, cfg_dir, ROOT, ROOT / ".cache")
 
+    # Narration presence guard: a reel that asks for TTS must end up with real, audible narration.
+    # (Legacy templates without voice_tts and without a voice file stay music-only by design.)
+    if need_tts or (cfg.get("voice_tts") and cfg.get("voice")):
+        problem = tts.voice_file_problem(cfg.get("voice"))
+        if problem:
+            raise tts.NarrationError(
+                "فشل توليد التعليق الصوتي: لا يوجد سرد صوتي صالح لهذا الفيديو (" + problem + "). "
+                "لم يتم نشر فيديو بدون صوت. / Narration missing: " + problem + ". "
+                "Refusing to publish a reel without narration."
+            )
+
     if cfg.get("template") == "pro":
         cfg.setdefault("fps", 30)
         cfg.setdefault("crf", 21)

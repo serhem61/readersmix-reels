@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -538,23 +539,42 @@ def _mask_secret(text: str, secret: str) -> str:
     return text or ""
 
 
+def _retry_after_s(err: urllib.error.HTTPError, attempt: int) -> float:
+    ra = err.headers.get("Retry-After") if err.headers else None
+    try:
+        delay = float(ra) if ra else 2.0 * (2 ** attempt)
+    except ValueError:
+        delay = 2.0 * (2 ** attempt)
+    return min(delay, 10.0)
+
+
 def _http_post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     secret = headers.get("x-goog-api-key") or ""
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
-            return json.loads(body)
-    except urllib.error.HTTPError as e:
-        err_body = ""
+    # Short bounded retries for transient rate limits / overload (429, 500, 502, 503, 504).
+    transient_retries = max(0, int(os.environ.get("WRITER_TRANSIENT_RETRIES", "2")))
+    attempt = 0
+    while True:
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         try:
-            err_body = e.read().decode("utf-8", errors="replace")[:400]
-        except Exception:
-            pass
-        raise WriterError(_mask_secret(f"HTTP {e.code} from {url}: {err_body}", secret)) from e
-    except urllib.error.URLError as e:
-        raise WriterError(_mask_secret(f"Network error calling {url}: {e.reason}", secret)) from e
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+                return json.loads(body)
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 504) and attempt < transient_retries:
+                delay = _retry_after_s(e, attempt)
+                print(f"[WARN] Writer HTTP {e.code}; retrying in {delay:.1f}s ({attempt + 1}/{transient_retries})...")
+                time.sleep(delay)
+                attempt += 1
+                continue
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            raise WriterError(_mask_secret(f"HTTP {e.code} from {url}: {err_body}", secret)) from e
+        except urllib.error.URLError as e:
+            raise WriterError(_mask_secret(f"Network error calling {url}: {e.reason}", secret)) from e
 
 
 def _http_get_json(url: str, headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
