@@ -173,10 +173,10 @@ def download(op, url):
     return bytes(buf)
 
 
-def generate_once(op, text, control, ref_path, use_prompt, prompt_text):
+def generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0):
     payload = {"data": [text, control,
                         {"path": ref_path, "meta": {"_type": "gradio.FileData"}},
-                        use_prompt, prompt_text if use_prompt else "", 2.0, False, True]}
+                        use_prompt, prompt_text if use_prompt else "", float(cfg_value), False, True]}
     req = urllib.request.Request(
         BASE + "/gradio_api/call/generate",
         data=json.dumps(payload).encode(),
@@ -208,11 +208,11 @@ def generate_once(op, text, control, ref_path, use_prompt, prompt_text):
     return download(op, url)
 
 
-def generate(op, text, control, ref_path, use_prompt, prompt_text):
+def generate(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0):
     last = None
     for attempt in (1, 2):
         try:
-            return generate_once(op, text, control, ref_path, use_prompt, prompt_text)
+            return generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_value)
         except Exception as e:
             last = e
             if attempt == 1:

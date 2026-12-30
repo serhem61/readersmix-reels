@@ -59,6 +59,7 @@
 2. في التطبيق اختر **صوتي (مستنسخ)** حتى يُرسل المحرك القيمة `clone`.
 3. أو من **Actions → Render Readers Mix Reel → Run workflow** اكتب في خانة `voice` القيمة `clone`.
 4. إذا تعذّر ديمو الاستنساخ يرجع المحرك تلقائيًا لصوت `ar-SA-HamedNeural` حتى لا يفشل الفيديو.
+5. أسلوب الصوت المستنسخ الافتراضي هو `excited` (متحمس). يمكن تغييره في ملف الإعداد عبر `"voice_style": "excited"` أو `"calm"` أو `"neutral"`، أو عبر `"style"` داخل كائن `voice_tts`.
 
 تفاصيل الدمج في [`docs/VOICE_CLONE.md`](docs/VOICE_CLONE.md).
 

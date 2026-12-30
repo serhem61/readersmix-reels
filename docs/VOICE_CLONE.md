@@ -15,6 +15,17 @@
 3. في وضع `topic` يكتب `writer.py` القيمة `"voice_tts": "clone"` عندما يكون خيار الصوت `clone`.
 4. في وضع `config` إذا كان input `voice` يساوي `clone` يضبط المسار الكونفيج على `"voice_tts": "clone"`.
 
+## أسلوب الصوت `voice_style`
+عند اختيار الصوت المستنسخ يمكن تحديد الأسلوب في ملف الإعداد:
+- `"voice_style": "excited"` — الافتراضي. أداء حماسي وسريع مناسب للريلز (Controllable Cloning + تعليمة إنجليزية + تشكيل ترقيم خفيف + معالجة ffmpeg).
+- `"voice_style": "calm"` — أهدأ وأدفأ وأبطأ.
+- `"voice_style": "neutral"` — السلوك الأصلي: Ultimate Cloning مع نص العيّنة، بلا تعليمة وبلا معالجة لاحقة.
+
+يمكن أيضًا وضع `"style"` داخل كائن `voice_tts` مثل `{"voice": "clone", "style": "calm"}`.  
+`"voice_control"` يستبدل نص التعليمة، و`"voice_cfg"` يضبط قيمة CFG بين 1 و 3.
+
+إذا لم يتوفر فلتر `rubberband` في ffmpeg على runner، ترجع المعالجة إلى `atempo` مع `asetrate`/`aresample` أو تتخطى رفع الطبقة بدل إفشال الفيديو.
+
 ## GitHub Secrets
 من الهاتف أو المتصفح:
 1. افتح المستودع → **Settings → Secrets and variables → Actions**.
