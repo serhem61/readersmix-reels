@@ -220,9 +220,11 @@ def normalize_config(
     if pack not in validate.VALID_PACKS:
         pack = "mind"
     music_val = music if music in VALID_MUSIC else "cinematic"
-    voice_clean = (voice or "ar-SA-HamedNeural").strip()
+    voice_clean = (voice or "pro").strip()
     if voice_clean.lower() == "clone":
         voice_tts = "clone"
+    elif voice_clean.lower() in ("pro", "gemini", "gemini-pro", "gemini-tts", "natural", "احترافي"):
+        voice_tts = "pro"
     else:
         voice_tts = {
             "voice": voice_clean or "ar-SA-HamedNeural",
@@ -696,7 +698,7 @@ def generate_reel_config(
     topic: str,
     goal: str = "auto",
     duration: str = "medium",
-    voice: str = "ar-SA-HamedNeural",
+    voice: str = "pro",
     music: str = "cinematic",
     job_id: str = "reel",
     llm_call: Callable[[list[dict[str, str]]], str] | None = None,
@@ -780,7 +782,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--topic", required=True, help="Arabic topic title")
     ap.add_argument("--goal", default="auto", help="Optional goal/tone")
     ap.add_argument("--duration", default="medium", help="Duration target: short, medium, long, or seconds")
-    ap.add_argument("--voice", default="ar-SA-HamedNeural", help="Edge-TTS Arabic voice ID, or clone for the owner's cloned voice")
+    ap.add_argument("--voice", default="pro", help="Voice: pro (natural Gemini Arabic), clone (owner voice), or Edge-TTS voice ID")
     ap.add_argument("--music", default="cinematic", help="Music mode")
     ap.add_argument("--job-id", default="reel", help="Job ID / config name")
     ap.add_argument("--out-config", required=True, help="Output path for validated config.json")

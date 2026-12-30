@@ -1,9 +1,14 @@
-"""Readers Mix engine v3 — Arabic neural TTS via edge-tts with WordBoundary timestamps.
-Generates per-scene narration, concatenates into one WAV, and outputs exact word-level
-timestamps + chunked karaoke caption phrases. Falls back cleanly offline."""
+"""Readers Mix engine v5 — Arabic neural TTS with whole-video fallback chain:
+  1. clone (owner's VoxCPM cloned voice) -> Gemini Pro -> Edge-TTS
+  2. pro   (Google Gemini Native TTS, free tier) -> Edge-TTS
+  3. edge  (Edge-TTS Arabic neural voice, parallel per-scene + natural prosody)
+
+Never mixes two voices in the same video. Falls back cleanly offline."""
 import asyncio
 import hashlib
 import json
+import os
+import re
 import subprocess
 import threading
 import wave
@@ -11,60 +16,103 @@ from pathlib import Path
 import numpy as np
 
 SR = 44100
+DEFAULT_VOICE = "pro"
 DEFAULT_EDGE_VOICE = "ar-SA-HamedNeural"
-DEFAULT_EDGE_RATE = "+11%"
-DEFAULT_EDGE_PITCH = "+2Hz"
+DEFAULT_EDGE_RATE = "+7%"
+DEFAULT_EDGE_PITCH = "+1Hz"
 CTA_MAX_DUR_S = 3.1
-CLONE_TIMEOUT_S = 1800  # 30 minutes for patient demo retries, then edge-tts fallback
+# Reduced from 1800s (30m) to 540s (9m) default so a congested public demo never stalls a job for 25+ min.
+CLONE_TIMEOUT_S = int(os.environ.get("RMR_CLONE_TIMEOUT_S", "540"))
+
+EDGE_STYLE_PROSODY = {
+    "excited": ("+7%", "+1Hz"),
+    "calm": ("-2%", "-1Hz"),
+    "neutral": ("+3%", "+0Hz"),
+}
 
 RECOMMENDED_VOICES = {
-    "ar-SA-HamedNeural": "سعودي — رجالي عميق وواثق (ممتاز للمحتوى المعرفي والتحفيزي)",
+    "pro": "صوت احترافي طبيعي (Gemini) — نبرة بشرية طبيعية مجانية عبر مفتاح Gemini",
+    "clone": "صوتي (مستنسخ) — صوت صاحب القناة عبر VoxCPM",
+    "ar-SA-HamedNeural": "سعودي — رجالي عميق وواثق (احتياطي ممتاز للمحتوى المعرفي)",
+    "ar-AE-HamdanNeural": "إماراتي — رجالي فصيح ودافئ",
     "ar-SA-ZariyahNeural": "سعودي — نسائي واضح وهادئ",
     "ar-EG-ShakirNeural": "مصري — رجالي حيوي وواضح",
     "ar-EG-SalmaNeural": "مصري — نسائي دافئ وسلس",
     "ar-DZ-IsmaelNeural": "جزائري — رجالي",
     "ar-DZ-AminaNeural": "جزائري — نسائي",
-    "ar-AE-HamdanNeural": "إماراتي — رجالي فصيح",
     "ar-JO-TaimNeural": "أردني — رجالي متزن",
-    "clone": "صوتي (مستنسخ) — صوت صاحب القناة عبر VoxCPM",
 }
+
+_EDGE_ALIASES = {
+    "hamed": "ar-SA-HamedNeural",
+    "hamdan": "ar-AE-HamdanNeural",
+    "shakir": "ar-EG-ShakirNeural",
+}
+
+
+def _resolve_edge_prosody(cfg, explicit_rate=None, explicit_pitch=None):
+    import gemini_tts
+    style = gemini_tts.normalize_style(cfg)
+    s_rate, s_pitch = EDGE_STYLE_PROSODY.get(style, (DEFAULT_EDGE_RATE, DEFAULT_EDGE_PITCH))
+    return (explicit_rate or s_rate), (explicit_pitch or s_pitch)
+
+
+def _naturalize_arabic_text(text):
+    """Add subtle phrase breaks to long unpunctuated Arabic clauses so edge-tts breathes naturally."""
+    t = re.sub(r"\s+", " ", (text or "").strip())
+    if not t:
+        return t
+    # If a sentence has >10 words with no comma/punctuation, insert a light Arabic comma before connectors
+    if len(t.split()) >= 10 and not any(ch in t for ch in "،,؛;:"):
+        t = re.sub(r"\s+(لكن|ولكن|لأن|لذلك|بينما|حتى|ثم|وبعدها|عندها)\s+", r"، \1 ", t, count=2)
+    return t
 
 
 def _parse_tts_cfg(cfg):
     raw = cfg.get("voice_tts")
     if not raw:
         return None
+    rate_def, pitch_def = _resolve_edge_prosody(cfg)
     if raw is True:
-        return {"voice": DEFAULT_EDGE_VOICE, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
+        return {"voice": DEFAULT_EDGE_VOICE, "rate": rate_def, "pitch": pitch_def}
     if isinstance(raw, str):
         voice = raw.strip()
-        if voice.lower() == "clone":
-            return {"voice": "clone", "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
-        return {"voice": voice, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
+        vl = voice.lower()
+        if vl == "clone":
+            return {"voice": "clone", "rate": rate_def, "pitch": pitch_def}
+        if vl in _EDGE_ALIASES:
+            voice = _EDGE_ALIASES[vl]
+        return {"voice": voice, "rate": rate_def, "pitch": pitch_def}
     if isinstance(raw, dict):
         voice = str(raw.get("voice", DEFAULT_EDGE_VOICE)).strip()
-        if voice.lower() == "clone":
+        vl = voice.lower()
+        if vl == "clone":
             voice = "clone"
+        elif vl in _EDGE_ALIASES:
+            voice = _EDGE_ALIASES[vl]
+        rate, pitch = _resolve_edge_prosody(cfg, raw.get("rate"), raw.get("pitch"))
         return {
             "voice": voice or DEFAULT_EDGE_VOICE,
-            "rate": str(raw.get("rate", DEFAULT_EDGE_RATE)),
-            "pitch": str(raw.get("pitch", DEFAULT_EDGE_PITCH)),
+            "rate": str(rate),
+            "pitch": str(pitch),
         }
     return None
 
 
-def _clone_fallback_warning(reason):
+def _clone_fallback_warning(reason, target=DEFAULT_EDGE_VOICE):
     print(
-        "تحذير: تعذّر استخدام الصوت المستنسخ (%s)؛ سيتم الرجوع لصوت edge-tts الافتراضي %s حتى لا يفشل الفيديو. / "
-        "WARNING: cloned voice failed (%s); falling back to default edge-tts voice %s so the video can finish."
-        % (reason, DEFAULT_EDGE_VOICE, reason, DEFAULT_EDGE_VOICE)
+        "تحذير: تعذّر استخدام الصوت المستنسخ (%s)؛ سيتم الرجوع لصوت بديل (%s / %s) حتى لا يفشل الفيديو. / "
+        "WARNING: cloned voice failed (%s); falling back to %s (or %s) so the video can finish."
+        % (reason, target, DEFAULT_EDGE_VOICE, reason, target, DEFAULT_EDGE_VOICE)
     )
 
 
-def _run_clone_with_timeout(cfg, cache_root, timeout_s=CLONE_TIMEOUT_S):
+def _run_clone_with_timeout(cfg, cache_root, timeout_s=None):
     """Run clone_tts in a daemon thread so a hung demo cannot stall the whole job."""
     import clone_tts
 
+    if timeout_s is None:
+        timeout_s = CLONE_TIMEOUT_S
     box = {}
 
     def worker():
@@ -116,7 +164,8 @@ def _write_wav_mono(path, x, sr=SR):
 
 async def _synth_one(text, voice, rate, pitch, out_mp3):
     import edge_tts
-    comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch, boundary="WordBoundary")
+    spoken = _naturalize_arabic_text(text)
+    comm = edge_tts.Communicate(spoken, voice=voice, rate=rate, pitch=pitch, boundary="WordBoundary")
     words = []
     with open(out_mp3, "wb") as f:
         async for chunk in comm.stream():
@@ -138,7 +187,6 @@ def chunk_captions(words, max_words=3, max_chars=24):
     cur_chars = 0
     for w in words:
         t = w["text"]
-        # Break on strong punctuation or length limits
         need_break = False
         if cur and (len(cur) >= max_words or (cur_chars + len(t) + 1 > max_chars and len(cur) >= 2)):
             need_break = True
@@ -211,22 +259,56 @@ def _offline_fallback(scenes):
 
 
 def synthesize_scenes(cfg, cache_root):
-    """Synthesize per-scene Arabic TTS audio and return timing + caption data.
+    """Synthesize whole-video Arabic TTS audio and return timing + caption data.
+    Fallback chain (always whole-video, never mixes two voices):
+      - clone -> clone_tts -> gemini_tts (if GEMINI_API_KEY) -> edge-tts
+      - pro   -> gemini_tts -> edge-tts
+      - edge  -> edge-tts
     Returns None if voice_tts is not enabled in cfg."""
     import clone_tts
+    import gemini_tts
+
     requested_clone = clone_tts.is_clone_cfg(cfg)
+    requested_pro = gemini_tts.is_pro_voice_cfg(cfg)
+
     if requested_clone:
         try:
             cloned = _run_clone_with_timeout(cfg, cache_root)
             if cloned:
                 cloned.setdefault("voice_engine", "demo_clone")
                 return cloned
-            _clone_fallback_warning("empty clone result")
+            _clone_fallback_warning("empty clone result", target="gemini_tts")
         except Exception as e:
-            _clone_fallback_warning(e)
+            _clone_fallback_warning(e, target="gemini_tts")
+
+        # Try natural Gemini Pro voice whole-video before falling back to Edge-TTS
+        if (os.environ.get("GEMINI_API_KEY") or "").strip():
+            try:
+                gdata = gemini_tts.synthesize_scenes(cfg, cache_root, fallback_from_clone=True)
+                if gdata:
+                    return gdata
+            except Exception as ge:
+                print(f"[WARN] Gemini Pro fallback failed ({ge}); falling back to edge-tts {DEFAULT_EDGE_VOICE}.")
+
         cfg = dict(cfg)
-        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": DEFAULT_EDGE_RATE, "pitch": DEFAULT_EDGE_PITCH}
+        rate, pitch = _resolve_edge_prosody(cfg)
+        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": rate, "pitch": pitch}
         cfg["_requested_voice"] = "clone"
+
+    elif requested_pro:
+        try:
+            gdata = gemini_tts.synthesize_scenes(cfg, cache_root, fallback_from_clone=False)
+            if gdata:
+                return gdata
+        except Exception as ge:
+            print(
+                f"تحذير: تعذّر استخدام صوت Gemini الاحترافي ({ge})؛ سيتم الرجوع لصوت {DEFAULT_EDGE_VOICE}. / "
+                f"WARNING: Gemini Pro voice failed ({ge}); falling back to edge-tts {DEFAULT_EDGE_VOICE}."
+            )
+        cfg = dict(cfg)
+        rate, pitch = _resolve_edge_prosody(cfg)
+        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": rate, "pitch": pitch}
+        cfg["_requested_voice"] = "pro"
 
     tcfg = _parse_tts_cfg(cfg)
     if not tcfg:
@@ -236,7 +318,7 @@ def synthesize_scenes(cfg, cache_root):
         return None
 
     key_payload = {
-        "v": 4,
+        "v": 5,
         "tts": tcfg,
         "scenes": [
             {
@@ -256,6 +338,8 @@ def synthesize_scenes(cfg, cache_root):
     if meta_file.exists() and wav_file.exists():
         data = json.loads(meta_file.read_text(encoding="utf-8"))
         data["voice_path"] = str(wav_file)
+        if str(cfg.get("_requested_voice") or "") in ("clone", "pro"):
+            data["voice_engine"] = "edge_fallback"
         return data
 
     cdir.mkdir(parents=True, exist_ok=True)
@@ -265,16 +349,16 @@ def synthesize_scenes(cfg, cache_root):
 
     try:
         async def _run_all():
-            results = []
-            for idx, sc in enumerate(scenes):
+            # Synthesize all scenes concurrently (3-4x faster than sequential loop)
+            async def _one(idx, sc):
                 narr = (sc.get("narr") or "").strip()
                 if not narr:
-                    results.append((None, []))
-                    continue
+                    return (None, [])
                 mp3 = cdir / f"s{idx:02d}.mp3"
                 words = await _synth_one(narr, voice, rate, pitch, mp3)
-                results.append((mp3, words))
-            return results
+                return (mp3, words)
+
+            return await asyncio.gather(*(_one(idx, sc) for idx, sc in enumerate(scenes)))
 
         raw_results = asyncio.run(_run_all())
     except Exception as e:
@@ -298,7 +382,6 @@ def synthesize_scenes(cfg, cache_root):
             sig = _decode_mp3_to_float(mp3, sr=SR)
             sig, trim_off = _trim_silence(sig, sr=SR)
             speech_dur = len(sig) / SR
-            # Keep CTA outro punchy (~2.5-3.1 s): lightly speed up if CTA narration runs slightly long
             if is_cta and (lead_s + speech_dur + pause_s) > CTA_MAX_DUR_S and speech_dur > 0.5:
                 target_speech = max(1.6, CTA_MAX_DUR_S - lead_s - pause_s)
                 tempo_scale = min(1.38, speech_dur / target_speech)
@@ -319,11 +402,9 @@ def synthesize_scenes(cfg, cache_root):
         else:
             sig = np.zeros(0, dtype=np.float32)
             trim_off = 0.0
-            speech_dur = float(sc.get("dur", 2.2))
+            speech_dur = 0.0
 
         scene_dur = max(min_dur, lead_s + speech_dur + pause_s)
-        if is_cta and scene_dur > CTA_MAX_DUR_S + 0.25:
-            scene_dur = min(scene_dur, CTA_MAX_DUR_S + 0.25)
         total_samples = int(round(scene_dur * SR))
         buf = np.zeros(total_samples, dtype=np.float32)
         lead_n = int(round(lead_s * SR))
@@ -339,7 +420,6 @@ def synthesize_scenes(cfg, cache_root):
             sc_words.append(wobj)
             all_words.append(wobj)
 
-        # Fallback word timings if WordBoundary returned empty for a scene
         if not sc_words and (sc.get("narr") or "").strip():
             rw = sc["narr"].strip().split()
             step = max(0.15, speech_dur / max(1, len(rw)))
@@ -363,14 +443,16 @@ def synthesize_scenes(cfg, cache_root):
     full_audio = np.concatenate(chunks) if chunks else np.zeros(SR, dtype=np.float32)
     _write_wav_mono(wav_file, full_audio, sr=SR)
 
+    req_v = str(cfg.get("_requested_voice") or "")
     data = {
         "voice_path": str(wav_file),
         "voice": voice,
+        "voice_style": cfg.get("voice_style") or "",
         "scenes": timings,
         "captions": [ph for s in timings for ph in chunk_captions(s["words"])],
         "total_dur": round(len(full_audio) / SR, 3),
         "mode": "edge_tts",
-        "voice_engine": "edge_fallback" if str(cfg.get("_requested_voice") or "") == "clone" else "edge_tts",
+        "voice_engine": "edge_fallback" if req_v in ("clone", "pro") else "edge_tts",
     }
     meta_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data
