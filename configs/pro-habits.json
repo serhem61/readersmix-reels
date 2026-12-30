@@ -1,0 +1,109 @@
+{
+  "name": "pro-habits",
+  "template": "pro",
+  "pack": "discipline",
+  "music": "cinematic",
+  "sfx": "soft",
+  "fps": 30,
+  "crf": 22,
+  "voice_tts": {
+    "voice": "ar-SA-HamedNeural",
+    "rate": "+16%"
+  },
+  "emoji": "💚",
+  "summary": "3 عادات يومية بسيطة تصنع فرقًا كبيرًا في حياتك مع الاستمرار.",
+  "question": "أي عادة ستبدأ بها اليوم؟",
+  "hashtags": [
+    "#تطوير_الذات",
+    "#عادات_يومية",
+    "#ريدرز_ميكس",
+    "#ReadersMix"
+  ],
+  "scenes": [
+    {
+      "type": "hook",
+      "badge": "تطوير الذات",
+      "title": "3 عادات صغيرة تغيّر حياتك بالكامل",
+      "highlight": "تغيّر حياتك",
+      "subtitle": "البساطة مع الاستمرار تصنع المعجزات",
+      "image_query": "sunrise mountains",
+      "narr": "لا تحتاج قرارات ضخمة لتغيّر حياتك، بل ثلاث عادات صغيرة."
+    },
+    {
+      "type": "compare",
+      "badge": "سر الاستمرارية",
+      "bad_label": "الخطأ الشائع",
+      "bad": "البدء بساعتين يوميًا ثم التوقف سريعًا",
+      "good_label": "القاعدة الذهبية",
+      "good": "البدء بخمس دقائق كل يوم دون انقطاع",
+      "image_query": "notebook desk",
+      "transition": "whip_left",
+      "narr": "أغلب الناس يبدؤون بحماس ثم يتوقفون، والسر هو البدء بخطوة صغيرة يوميًا."
+    },
+    {
+      "type": "image",
+      "badge": "العادة 01",
+      "title": "10 دقائق قراءة قبل النوم",
+      "highlight": "10 دقائق",
+      "subtitle": "تهدّئ العقل وتوسّع أفقك كل ليلة",
+      "image_query": "reading book",
+      "transition": "zoom_blur",
+      "narr": "أولًا، اقرأ عشر دقائق قبل النوم لتهدّئ عقلك وتوسّع أفقك."
+    },
+    {
+      "type": "stat",
+      "badge": "العادة 02",
+      "value": 1,
+      "suffix": "×",
+      "ring_pct": 0.85,
+      "title": "مهمة واحدة مهمّة في بداية يومك",
+      "highlight": "مهمة واحدة",
+      "subtitle": "قبل أن تفتح هاتفك أو تنشغل بالرسائل",
+      "image_query": "morning coffee",
+      "transition": "flash",
+      "narr": "ثانيًا، أنجز أهم مهمة واحدة في صباحك قبل أن تفتح هاتفك."
+    },
+    {
+      "type": "icon",
+      "badge": "العادة 03",
+      "icon": "✍️",
+      "title": "اكتب 3 أسطر تلخّص يومك",
+      "highlight": "3 أسطر",
+      "subtitle": "الوضوح اليومي يصنع التقدّم",
+      "image_query": "wooden desk lamp",
+      "transition": "light_leak",
+      "narr": "ثالثًا، اكتب ثلاثة أسطر كل مساء عمّا تعلمته اليوم."
+    },
+    {
+      "type": "checklist",
+      "badge": "خلاصة التغيير",
+      "title": "ابدأ اليوم بهذه الثلاث",
+      "highlight": "اليوم",
+      "items": [
+        "قراءة 10 دقائق قبل النوم",
+        "مهمة واحدة مهمّة قبل الهاتف",
+        "3 أسطر مراجعة كل مساء"
+      ],
+      "transition": "whip_right",
+      "narr": "قراءة قصيرة، ومهمة صباحية، وثلاثة أسطر مساءً تصنع فارقًا حقيقيًا."
+    },
+    {
+      "type": "quote",
+      "badge": "تذكّر دائمًا",
+      "title": "العادات الصغيرة لا تبدو عظيمة في يومها الأول، لكنها تغيّر مستقبلك بصمت",
+      "highlight": "تغيّر مستقبلك",
+      "author": "Readers Mix",
+      "image_query": "forest path",
+      "transition": "glitch",
+      "narr": "العادات الصغيرة لا تبدو عظيمة في البداية، لكنها تغيّر مستقبلك بصمت."
+    },
+    {
+      "type": "cta",
+      "title": "أي عادة ستبدأ بها اليوم؟",
+      "highlight": "اليوم",
+      "cta_text": "تابعنا للمزيد 💚",
+      "transition": "zoom_blur",
+      "narr": "احفظ الفيديو وتابع ريدرز ميكس لكل جديد."
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+"""Readers Mix engine v2 — automated QC: format/color, loudness, first-frame, safe zones,
+and browser layout/console checks."""
+import json
+import re
+import subprocess
+from pathlib import Path
+import numpy as np
+
+
+def probe(p):
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(p)],
+        capture_output=True, text=True, check=True,
+    )
+    d = json.loads(r.stdout)
+    v = next(s for s in d["streams"] if s["codec_type"] == "video")
+    a = next(s for s in d["streams"] if s["codec_type"] == "audio")
+    n, den = map(int, v["r_frame_rate"].split("/"))
+    return dict(
+        w=v["width"],
+        h=v["height"],
+        fps=n / den,
+        vcodec=v["codec_name"],
+        pix_fmt=v.get("pix_fmt", ""),
+        color_range=v.get("color_range", ""),
+        acodec=a["codec_name"],
+        sr=int(a["sample_rate"]),
+        dur=float(d["format"]["duration"]),
+        size_mb=Path(p).stat().st_size / (1024 * 1024),
+    )
+
+
+def loudness(p):
+    r = subprocess.run(
+        ["ffmpeg", "-i", str(p), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        capture_output=True, text=True,
+    )
+    tail = r.stderr[r.stderr.rfind("Summary:"):]
+    return (
+        float(re.search(r"I:\s+(-?[\d.]+) LUFS", tail).group(1)),
+        float(re.search(r"Peak:\s+(-?[\d.]+) dBFS", tail).group(1)),
+    )
+
+
+def frames(p, fps=5):
+    r = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(p), "-vf", f"fps={fps},scale=270:480,format=gray", "-f", "rawvideo", "-"],
+        capture_output=True, check=True,
+    )
+    return np.frombuffer(r.stdout, np.uint8).reshape(-1, 480, 270).astype(float)
+
+
+def evaluate_layout_qc(layout_data):
+    """Evaluate browser console errors and sampled text bounding boxes."""
+    res = []
+    if not layout_data:
+        res.append(("browser layout QC", "WARN", "no layout_qc.json available"))
+        return res
+
+    console_errs = layout_data.get("console_errors", [])
+    res.append((
+        "browser console clean",
+        "PASS" if len(console_errs) == 0 else "FAIL",
+        "0 errors" if not console_errs else f"{len(console_errs)} errors: {console_errs[0][:120]}",
+    ))
+
+    bad_strings = []
+    out_of_canvas = []
+    out_of_safe = []
+    overlaps = []
+
+    for sample in layout_data.get("samples", []):
+        t = sample.get("t", 0)
+        boxes = sample.get("boxes", [])
+        for b in boxes:
+            txt = b.get("text", "")
+            lbl = b.get("label", "?")
+            if not txt.strip() or "undefined" in txt or "NaN" in txt:
+                bad_strings.append(f"t={t:.1f}s {lbl}={txt!r}")
+            x, y, w, h = b["x"], b["y"], b["w"], b["h"]
+            if x < -4 or y < -4 or x + w > 1084 or y + h > 1924:
+                out_of_canvas.append(f"t={t:.1f}s {lbl} ({x:.0f},{y:.0f},{w:.0f}x{h:.0f})")
+            # Safe zone: top >= 235, bottom <= 1565 (excluding end card which is centered)
+            if y < 235 or y + h > 1565:
+                out_of_safe.append(f"t={t:.1f}s {lbl} y={y:.0f}..{y+h:.0f}")
+            # Right social icon zone check (only if intruding past x=1010 in y=950..1540)
+            if x + w > 1015 and y < 1540 and y + h > 950:
+                out_of_safe.append(f"t={t:.1f}s {lbl} right={x+w:.0f}")
+
+        # Pairwise overlap check on the same frame
+        for i in range(len(boxes)):
+            a = boxes[i]
+            for j in range(i + 1, len(boxes)):
+                b = boxes[j]
+                ix0 = max(a["x"], b["x"])
+                iy0 = max(a["y"], b["y"])
+                ix1 = min(a["x"] + a["w"], b["x"] + b["w"])
+                iy1 = min(a["y"] + a["h"], b["y"] + b["h"])
+                if ix1 > ix0 and iy1 > iy0:
+                    inter = (ix1 - ix0) * (iy1 - iy0)
+                    min_area = max(1.0, min(a["w"] * a["h"], b["w"] * b["h"]))
+                    if inter / min_area > 0.12:
+                        overlaps.append(f"t={t:.1f}s {a['label']}<->{b['label']} ({inter/min_area*100:.0f}%)")
+
+    res.append((
+        "no undefined/NaN/empty text",
+        "PASS" if not bad_strings else "FAIL",
+        "clean" if not bad_strings else "; ".join(bad_strings[:3]),
+    ))
+    res.append((
+        "text inside 1080x1920 canvas",
+        "PASS" if not out_of_canvas else "FAIL",
+        "all inside" if not out_of_canvas else "; ".join(out_of_canvas[:3]),
+    ))
+    res.append((
+        "text inside safe area",
+        "PASS" if not out_of_safe else "WARN",
+        "all inside safe zone" if not out_of_safe else "; ".join(out_of_safe[:3]),
+    ))
+    res.append((
+        "no overlapping text boxes",
+        "PASS" if not overlaps else "FAIL",
+        "0 overlaps" if not overlaps else "; ".join(overlaps[:3]),
+    ))
+
+    cap_bad = [s for s in out_of_safe if " caption " in s]
+    if any(b.get("label") == "caption" for s in layout_data.get("samples", []) for b in s.get("boxes", [])):
+        res.append((
+            "captions inside safe area",
+            "PASS" if not cap_bad else "FAIL",
+            "all captions inside safe zone" if not cap_bad else "; ".join(cap_bad[:3]),
+        ))
+
+    # First-frame text check
+    first = next((s for s in layout_data.get("samples", []) if s.get("t", 99) <= 0.05), None)
+    has_f0_text = bool(first and first.get("boxes"))
+    res.append((
+        "first frame has visible hook text",
+        "PASS" if has_f0_text else "FAIL",
+        f"{len(first['boxes'])} text box(es) at t=0" if has_f0_text else "no text box at t=0",
+    ))
+    return res
+
+
+def check(p, cfg, layout_data=None):
+    info = probe(p)
+    lufs, tp = loudness(p)
+    fr = frames(p)
+    res = []
+    ok = lambda n, c, d: res.append((n, "PASS" if c else "FAIL", d))
+    wn = lambda n, c, d: res.append((n, "PASS" if c else "WARN", d))
+
+    ok(
+        "format",
+        info["w"] == 1080 and info["h"] == 1920 and abs(info["fps"] - float(cfg.get("fps", 30))) < 0.2
+        and info["vcodec"] == "h264" and info["acodec"] == "aac",
+        f'{info["w"]}x{info["h"]} {info["fps"]:.0f}fps {info["vcodec"]}/{info["acodec"]} {info["sr"]}Hz {info["size_mb"]:.2f}MB',
+    )
+    ok(
+        "color range (limited yuv420p)",
+        info["pix_fmt"] == "yuv420p" and info["color_range"] != "pc",
+        f'{info["pix_fmt"]} range={info["color_range"] or "tv"}',
+    )
+    ok("duration 5-48s", 5 <= info["dur"] <= 48, f'{info["dur"]:.1f}s')
+    ok("loudness -15.5..-12.5 LUFS", -15.5 <= lufs <= -12.5, f"{lufs} LUFS")
+    ok("true peak <= -1.0 dBTP", tp <= -1.0, f"{tp} dBTP")
+
+    f0 = fr[0]
+    ok("first frame has content", f0.std() > 8, f"frame0 std {f0.std():.1f}")
+    mot = float(np.abs(np.diff(fr[:6], axis=0)).mean())
+    ok("motion in first second", mot > 0.35, f"{mot:.2f}")
+
+    body = fr[: max(1, int(cfg["endT"] * 5))]
+    top = (body[:, :60, :] > 200).mean() * 100
+    bot = (body[:, 388:, :] > 200).mean() * 100
+    right = (body[:, 250:385, 245:] > 200).mean() * 100
+    wn("top safe zone clear", top < 1.0, f"{top:.2f}% bright pixels")
+    wn("bottom safe zone clear", bot < 1.5, f"{bot:.2f}% bright pixels")
+    wn("right icon zone clear", right < 1.2, f"{right:.2f}% bright pixels")
+
+    if layout_data is not None:
+        res.extend(evaluate_layout_qc(layout_data))
+
+    return info, lufs, tp, res
+
+
+def has_failures(res):
+    return any(status == "FAIL" for _, status, _ in res)

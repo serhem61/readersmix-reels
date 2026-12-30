@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ar" dir="ltr"><head><meta charset="utf-8">
+<link rel="stylesheet" href="brand.css">
+<style>
+html,body{background:radial-gradient(ellipse at 50% 38%,var(--brand-bg-top) 0%,var(--brand-bg-mid) 52%,var(--brand-bg-deep) 100%)}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1920px;overflow:hidden}
+.tile{direction:rtl;position:absolute;left:0;top:0;font-family:var(--font-body);font-weight:600;color:var(--brand-chalk);text-align:center;padding:20px 42px;min-height:118px;max-width:820px;line-height:1.3;font-size:56px;border:5px solid rgba(234,243,230,.92);border-radius:20px;background:rgba(11,26,14,.92);box-shadow:0 12px 0 rgba(0,0,0,.35);visibility:hidden;transform-origin:50% 50%;display:flex;align-items:center;justify-content:center;word-wrap:break-word;overflow-wrap:break-word}
+#title{font-family:var(--font-head);font-weight:800;font-size:78px;min-height:150px;max-width:820px;padding:22px 46px;visibility:visible;border-color:rgba(234,243,230,.95);box-shadow:0 0 36px rgba(127,227,90,.25),0 12px 0 rgba(0,0,0,.35)}
+#final{font-family:var(--font-head);font-weight:800;font-size:66px;min-height:140px;max-width:840px;padding:22px 46px;background:var(--brand-green);color:var(--brand-ink);border-color:var(--brand-green);box-shadow:0 0 70px rgba(127,227,90,.55),0 12px 0 rgba(0,0,0,.35)}
+#ball{position:absolute;left:0;top:0;width:240px;height:240px;border-radius:50%;background:var(--brand-green);box-shadow:0 0 80px rgba(127,227,90,.55);visibility:hidden;padding:34px}
+#ball svg{width:100%;height:100%}
+#ropes{position:absolute;left:0;top:0;width:1080px;height:1920px;pointer-events:none}
+#floor{position:absolute;left:60px;right:60px;top:1500px;height:6px;border-radius:3px;background:rgba(234,243,230,.45)}
+.wm{font-family:var(--font-latin);font-weight:700;letter-spacing:16px;color:var(--brand-chalk);font-size:76px;direction:ltr;padding-left:16px}
+#end{position:absolute;inset:0;opacity:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(ellipse at 50% 42%,var(--brand-bg-top) 0%,var(--brand-bg-mid) 58%,var(--brand-bg-deep) 100%);pointer-events:none}
+#end .logo-wrap{width:420px;height:420px;filter:drop-shadow(0 0 44px rgba(127,227,90,.62))}
+#end .h{font-family:var(--font-latin);font-weight:500;font-size:42px;color:rgba(234,243,230,.78);direction:ltr}
+#end .site{font-family:var(--font-latin);font-weight:700;font-size:44px;color:var(--brand-green);direction:ltr}
+#wmk{position:absolute;left:66px;top:284px;width:64px;height:64px;opacity:.95;filter:drop-shadow(0 0 12px rgba(127,227,90,.55))}
+#bar{position:absolute;left:60px;top:260px;width:960px;height:7px;border-radius:4px;background:rgba(234,243,230,.16);overflow:hidden}
+#bar i{position:absolute;right:0;top:0;display:block;height:100%;width:0;border-radius:4px;background:var(--brand-green)}
+</style></head><body>
+<div id="stage">
+ <div id="floor"></div>
+ <svg id="ropes">
+   <line stroke="#EAF3E6" stroke-width="5" stroke-linecap="round" opacity=".82"/>
+   <line stroke="#EAF3E6" stroke-width="5" stroke-linecap="round" opacity=".82"/>
+   <circle r="6" fill="#7FE35A" opacity=".9"/>
+   <circle r="6" fill="#7FE35A" opacity=".9"/>
+ </svg>
+ <div class="tile" id="title"></div>
+ <div class="tile item"></div>
+ <div class="tile item"></div>
+ <div class="tile item"></div>
+ <div class="tile item"></div>
+ <div id="ball"><span data-logo="#07140A"></span></div>
+ <div class="tile" id="final"></div>
+</div>
+<div id="wmk"><span data-logo="brand"></span></div>
+<div id="bar"><i></i></div>
+<div id="end">
+  <div class="logo-wrap"><span data-logo="brand"></span></div>
+  <div class="wm">READERS MIX</div>
+  <div class="h">@readersmix</div>
+  <div class="site">readersmix.com</div>
+</div>
+<script src="../lib/matter.min.js"></script>
+<script src="brand.js"></script>
+<script>
+const CFG=Object.assign({title:'٤ أشياء',items:['١','٢','٣','٤'],final:'ابدأ',dur:12.4,endT:11.0,bpm:84},window.CFG||{});
+const el=id=>document.getElementById(id);
+
+function fitDomTile(node, text, startSize, minSize, maxW, maxH){
+  node.textContent = BRAND.safeText(text, '');
+  node.style.maxWidth = maxW + 'px';
+  let sz = startSize;
+  node.style.fontSize = sz + 'px';
+  while(sz > minSize && (node.scrollWidth > maxW + 2 || node.offsetHeight > maxH)){
+    sz -= 2;
+    node.style.fontSize = sz + 'px';
+  }
+}
+
+document.querySelectorAll('[data-logo]').forEach(s=>{s.outerHTML=BRAND.logoSVG(s.dataset.logo)});
+
+const {Engine,Bodies,Body,Composite,Constraint,Events}=Matter;
+const FLOOR=1500, ROPE_Y=282, L=176, E=x=>x<0?0:x>1?1:x;
+window.EVENTS=[];
+let eng,simT=0,shakes=[],bodies={},hooks=[],ball,ropeA=[],titleBody;
+
+function box(e,x,y,opts){
+  return Bodies.rectangle(x,y,e.offsetWidth,e.offsetHeight,Object.assign({chamfer:{radius:16},friction:.7,restitution:.2,density:.002,frictionAir:.004},opts||{}));
+}
+
+function init(){
+  fitDomTile(el('title'), CFG.title, 78, 42, 820, 210);
+  const items = Array.isArray(CFG.items) ? CFG.items : [];
+  document.querySelectorAll('.item').forEach((e,i)=>fitDomTile(e, items[i] ?? '', 56, 34, 800, 145));
+  fitDomTile(el('final'), CFG.final, 66, 38, 840, 185);
+
+  eng=Engine.create();eng.gravity.y=1.8;eng.positionIterations=10;
+  const stat={isStatic:true,friction:2,restitution:.1};
+  bodies.floor=Bodies.rectangle(540,FLOOR+150,7000,300,stat);
+  Composite.add(eng.world,[bodies.floor]);
+
+  // Hanging title anchored below progress bar (ROPE_Y=282) & hanging below corner logo
+  const t=el('title'),w=t.offsetWidth,h=t.offsetHeight,off=Math.min(w/2-46, 340);
+  titleBody=box(t,540,ROPE_Y+L+h/2,{density:.003,frictionAir:.006});
+  Composite.add(eng.world,titleBody);
+  ropeA=[-off,off].map(lx=>{
+    const c=Constraint.create({pointA:{x:540+lx,y:ROPE_Y},bodyB:titleBody,pointB:{x:lx,y:-h/2},length:L,stiffness:.95,damping:.03});
+    Composite.add(eng.world,c);
+    return {lx,ly:-h/2,ax:540+lx};
+  });
+  Body.setAngularVelocity(titleBody,-.065);Body.setVelocity(titleBody,{x:6,y:0});
+
+  const times=[1.2,2.2,3.2,4.2],av=[.004,-.004,.004,-.004];
+  let stackY = FLOOR - 10;
+  document.querySelectorAll('.item').forEach((e,i)=>{
+    const w=e.offsetWidth, h=e.offsetHeight;
+    stackY -= h/2;
+    const left=i%2===0, x0=left?-(w/2+30):1080+w/2+30, y0=1100, yc=stackY, vy=-21;
+    const S=(-vy+Math.sqrt(Math.max(1, vy*vy-(y0-yc))))/.5;
+    const vx=(540-x0)/S;
+    stackY -= h/2 + 6;
+    const b=box(e,x0,y0,{angle:left?-.4:.4,frictionAir:0,friction:1.5,restitution:.05});
+    b.el=e;b.thrown=1;bodies['i'+i]=b;
+    hooks.push({t:times[i],n:'throw'+(i%2?'R':'L'),fn:()=>{e.style.visibility='visible';Composite.add(eng.world,b);Body.setAngularVelocity(b,av[i]);Body.setVelocity(b,{x:vx,y:vy})}});
+  });
+
+  ball=Bodies.circle(-170,FLOOR-120,120,{density:.02,restitution:.3,friction:.05,frictionAir:0});
+  hooks.push({t:6.4,n:'ball',fn:()=>{el('ball').style.visibility='visible';Composite.add(eng.world,ball);Body.setVelocity(ball,{x:34,y:0});Body.setAngularVelocity(ball,.28)}});
+  hooks.push({t:7.7,n:'floor',fn:()=>{Composite.remove(eng.world,bodies.floor)}});
+
+  const f=el('final'),fw=f.offsetWidth,fx0=-(fw/2+30),fb=box(f,fx0,900,{angle:-.10,restitution:.22,density:.003,friction:1.5,frictionAir:0});
+  fb.thrown=1;bodies.final=fb;
+  bodies.shelf=Bodies.rectangle(560,1060,1120,40,{isStatic:true,friction:1.5,restitution:.1});
+  hooks.push({t:7.9,fn:()=>{Composite.add(eng.world,bodies.shelf)}});
+  hooks.push({t:8.0,n:'finalthrow',fn:()=>{f.style.visibility='visible';Composite.add(eng.world,fb);Body.setAngularVelocity(fb,.0035);Body.setVelocity(fb,{x:(540-fx0)/35.0,y:-6.5})}});
+  hooks.push({t:CFG.endT,n:'end',fn:()=>{}});
+
+  let hitBall=false,hitFinal=false;
+  Events.on(eng,'collisionStart',ev=>ev.pairs.forEach(p=>{
+    const a=p.bodyA,b=p.bodyB;
+    const K=x=>x===ball?'ball':x===titleBody?'title':x===bodies.floor?'floor':x===bodies.shelf?'shelf':x===bodies.final?'final':'tile';
+    EVENTS.push({t:+simT.toFixed(3),a:K(a),b:K(b),v:+Math.hypot(a.velocity.x-b.velocity.x,a.velocity.y-b.velocity.y).toFixed(2)});
+    [a,b].forEach(q=>{const other=q===a?b:a;if(q.thrown&&!q.landed&&(q!==fb||other===bodies.shelf)){q.landed=1;Body.setVelocity(q,{x:q.velocity.x*.12,y:q.velocity.y});Body.setAngularVelocity(q,q.angularVelocity*.25);if(q.el)q.frictionAir=.07}});
+    if(!hitBall&&(a===ball||b===ball)&&(a.el||b.el)){hitBall=true;shakes.push({t:simT,amp:26})}
+    if(!hitFinal&&(a===fb||b===fb)&&(a===bodies.shelf||b===bodies.shelf)){hitFinal=true;shakes.push({t:simT,amp:14})}
+  }));
+}
+
+function place(e,b,w,h){e.style.transform=`translate(${b.position.x-w/2}px,${b.position.y-h/2}px) rotate(${b.angle}rad)`}
+
+function setT(t){
+  BRAND.resetBoxes();
+  while(simT<t-1e-9){
+    simT+=1/60;
+    hooks.forEach(h=>{if(!h.d&&simT>=h.t){h.d=1;h.fn();EVENTS.push({t:h.t,hook:h.n||''})}});
+    Engine.update(eng,1000/60);
+  }
+  const ti=el('title');place(ti,titleBody,ti.offsetWidth,ti.offsetHeight);
+  const ls=document.querySelectorAll('#ropes line');
+  const cs=document.querySelectorAll('#ropes circle');
+  ropeA.forEach((r,i)=>{
+    const c=Math.cos(titleBody.angle),s=Math.sin(titleBody.angle);
+    ls[i].setAttribute('x1',r.ax);ls[i].setAttribute('y1',ROPE_Y);
+    ls[i].setAttribute('x2',titleBody.position.x+r.lx*c-r.ly*s);ls[i].setAttribute('y2',titleBody.position.y+r.lx*s+r.ly*c);
+    cs[i].setAttribute('cx',r.ax);cs[i].setAttribute('cy',ROPE_Y);
+  });
+  document.querySelectorAll('.item').forEach((e,i)=>place(e,bodies['i'+i],e.offsetWidth,e.offsetHeight));
+  place(el('ball'),ball,240,240);
+  const f=el('final');place(f,bodies.final,f.offsetWidth,f.offsetHeight);
+  el('floor').style.opacity=simT>=7.7?Math.max(0,1-(simT-7.7)*6):1;
+
+  let ox=0;shakes.forEach(s=>{const d=t-s.t;if(d>0&&d<1.2)ox+=s.amp*Math.exp(-6*d)*Math.sin(52*d)});
+  const beat=60/CFG.bpm,ph=t%beat,z=1+.035*(t/CFG.dur)+(t>.3?.012*Math.exp(-ph*9):0);
+  el('stage').style.transformOrigin='540px 820px';
+  el('stage').style.transform=`translate(${ox}px,${ox*.6}px) scale(${z})`;
+  document.querySelector('#bar i').style.width=(100*E(t/CFG.dur))+'%';
+  const endAlpha = E((t-CFG.endT)/.4);
+  el('end').style.opacity = endAlpha;
+
+  if (endAlpha < 0.5) {
+    // Record title + settled tiles (only when on screen)
+    const rTitle = ti.getBoundingClientRect();
+    BRAND.recordBox('title', rTitle.left, rTitle.top, rTitle.width, rTitle.height, ti.textContent);
+    if (f.style.visibility === 'visible' && bodies.final.landed) {
+      const rf = f.getBoundingClientRect();
+      if (rf.right > 0 && rf.left < 1080) {
+        BRAND.recordBox('final', rf.left, rf.top, rf.width, rf.height, f.textContent);
+      }
+    }
+  } else {
+    BRAND.recordBox('end-brand', 200, 1010, 680, 85, BRAND.name);
+    BRAND.recordBox('end-site', 310, 1190, 460, 56, BRAND.site);
+  }
+}
+
+BRAND.ready().then(()=>{init();setT(0);window.READY=true});
+</script></body></html>

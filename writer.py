@@ -1,0 +1,618 @@
+#!/usr/bin/env python3
+"""Readers Mix Reels — AI Script & Config Writer (free LLM backends).
+
+Generates a complete, validated engine v3 ("pro" template) JSON config and a
+human-readable Arabic script directly from a topic title.
+
+Provider priority (all have free tiers with no credit card required):
+  1. Google Gemini API  (env: GEMINI_API_KEY) — primary recommended free provider
+  2. Groq API           (env: GROQ_API_KEY)   — fast free tier fallback
+  3. Custom OpenAI-compatible API (env: LLM_API_KEY + optional LLM_API_URL, LLM_MODEL)
+
+Note: GitHub Models (models.github.ai) was officially retired on July 30, 2026
+(https://docs.github.com/en/github-models/use-github-models/prototyping-with-ai-models).
+If no LLM key is configured or all providers fail, this script exits non-zero
+with a clear Arabic error message (it never silently fabricates a generic script).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+import validate
+
+VALID_TRANSITIONS = ["cut", "zoom_blur", "whip_left", "whip_right", "flash", "light_leak"]
+VALID_MUSIC = {"cinematic", "upbeat", "tension", "off"}
+
+GOAL_LABELS_AR = {
+    "auto": "تلقائي (يحدّده المحرك حسب العنوان)",
+    "tips": "نصائح عملية وخطوات",
+    "educational": "شرح وتعليم (لماذا / كيف)",
+    "motivational": "تحفيزي وإلهامي",
+    "story": "قصة وعبرة",
+    "myth": "خرافة مقابل حقيقة",
+    "comparison": "مقارنة بين أسلوبين",
+    "book": "ملخص كتاب أو فكرة كتاب",
+}
+
+SCENE_TYPE_LABELS_AR = {
+    "hook": "الافتتاحية (Hook)",
+    "image": "مشهد بصري (Image)",
+    "stat": "رقم بارز (Stat)",
+    "compare": "مقارنة (Compare)",
+    "checklist": "ملخص نقاط (Checklist)",
+    "quote": "اقتباس (Quote)",
+    "icon": "فكرة وأيقونة (Icon)",
+    "cta": "الخاتمة (CTA)",
+}
+
+DURATION_SPEC = {
+    "short": {
+        "label_ar": "قصير (~25 ثانية)",
+        "scenes_min": 4,
+        "scenes_max": 5,
+        "words_min": 45,
+        "words_max": 90,
+        "target_sec": "22 إلى 28 ثانية",
+    },
+    "medium": {
+        "label_ar": "متوسط (~40 ثانية)",
+        "scenes_min": 6,
+        "scenes_max": 7,
+        "words_min": 75,
+        "words_max": 145,
+        "target_sec": "35 إلى 45 ثانية",
+    },
+}
+
+SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز محترف لقناة Readers Mix (@readersmix | readersmix.com).
+مهمتك: استلام عنوان موضوع بالعربية (ومعلومات اختيارية عن الهدف والمدة) ثم إنتاج ملف إعداد JSON كامل وصالح لمحرك Readers Mix Reels (قالب pro).
+
+قواعد إبداعية وتحريرية صارمة:
+1. افهم هدف الموضوع أولًا: استنتج نوع المحتوى الأنسب للعنوان (نصائح عملية / شرح لماذا أو كيف / خرافة وحقيقة / تحفيز وإلهام / مقارنة / قصة وعبرة / ملخص كتاب) إلا إذا حدّد المستخدم هدفًا معينًا، وسجّله في حقل "inferred_goal" بالعربية.
+2. نوّع بنية المشاهد حسب هدف الموضوع — لا تستخدم قالب قائمة مكرّر دائمًا! اختر مزيجًا ذكيًا من الأنواع الثمانية المتاحة:
+   - "hook" (المشهد الأول دائمًا): جملة قوية ومختصرة تشدّ الانتباه في أول ثانية (title, highlight, subtitle, badge, image_query, narr).
+   - "image": فكرة أو مشهد قصصي مع صورة خلفية (badge, title, highlight, subtitle, image_query, transition, narr).
+   - "stat": رقم بارز مع حلقة تقدم (badge, value [رقم صحيح أو عشري], suffix [مثل "%" أو "×" أو "د" أو ""], ring_pct [0.3..0.95], title, highlight, subtitle, image_query, transition, narr).
+   - "compare": مقارنة خطأ شائع مقابل صحيح أو خرافة مقابل حقيقة (badge, title, bad_label, bad, good_label, good, transition, narr).
+   - "checklist": ملخص 3 إلى 4 نقاط قصيرة (badge, title, highlight, items [قائمة نصوص قصيرة], transition, narr).
+   - "quote": حكمة أو اقتباس مؤثر (badge, title [نص الاقتباس], highlight, author [اسم القائل الحقيقي أو "Readers Mix"], image_query, transition, narr).
+   - "icon": فكرة سريعة مع رمز تعبيري واحد واضح (badge, icon [إيموجي واحد مثل "⚡" أو "📖"], title, highlight, subtitle, image_query, transition, narr).
+   - "cta" (المشهد الأخير دائمًا): سؤال تفاعلي قصير + دعوة للمتابعة (title, highlight, cta_text [مثل "تابع Readers Mix 💚"], transition, narr).
+3. اللغة: عربية فصحى معاصرة سليمة وطبيعية وسلسة (بلا عامية وبلا تكلف أو ركاكة).
+4. فصل النص المرئي عن التعليق الصوتي:
+   - النص على الشاشة ("title") قصير وخاطف (3 إلى 7 كلمات، بحد أقصى 40 حرفًا)، و"subtitle" سطر واحد قصير (بحد أقصى 55 حرفًا).
+   - "highlight" يجب أن يكون كلمة أو كلمتين موجودتين حرفيًا داخل "title".
+   - "narr" هو التعليق الصوتي المنطوق بصوت طبيعي مترابط مع المشهد السابق واللاحق (جملة إلى جملتين لكل مشهد).
+5. الأمانة العلمية والتاريخية (قاعدة لا تُكسر):
+   - يُمنع تمامًا اختراع إحصاءات أو نسب مئوية أو دراسات وهمية أو أرقام غير مؤكدة.
+   - إذا استخدمت مشهد "stat" فاجعله رقمًا عمليًا أو معروفًا للجميع (مثل: 3 خطوات، 10 دقائق يوميًا، قاعدة 1%، 5 دقائق) ولا تنسب نسبًا علمية مختلقة.
+   - يُمنع تمامًا اختراع اقتباسات ونسبتها لشخصيات حقيقية. في مشهد "quote" استخدم فقط حكمة أصلية وانسبها لـ "Readers Mix" أو حكمة مشهورة ومؤكدة فعلًا.
+6. "image_query": لكل مشهد من الأنواع (hook, image, stat, quote, icon) ضع 2 إلى 4 كلمات مفتاحية بالإنجليزية فقط تصف صورة حقيقية مناسبة للخلفية (مثال: "person reading book warm light").
+7. "transition": اختر لكل مشهد (عدا الأول) انتقالًا من: "cut", "zoom_blur", "whip_left", "whip_right", "flash", "light_leak".
+8. أضف أيضًا في الجذر:
+   - "title": عنوان الريلز النهائي القصير بالعربية.
+   - "inferred_goal": الهدف المستنتج للموضوع (عبارة عربية قصيرة).
+   - "emoji": إيموجي واحد مناسب.
+   - "summary": سطر أو سطران لوصف المنشور بالعربية.
+   - "question": سؤال تفاعلي قصير للتعليقات.
+   - "hashtags": قائمة 5 إلى 7 وسوم عربية مناسبة تتضمن "#ReadersMix" و"#ريدرز_ميكس".
+   - "pack": إحدى القيم ("mind", "discipline", "money") حسب طبيعة الموضوع.
+
+أعد JSON نقيًا فقط دون أي نص قبله أو بعده ودون علامات markdown."""
+
+
+class WriterError(RuntimeError):
+    """Raised when AI script generation fails."""
+
+
+def build_user_prompt(topic: str, goal: str, duration: str) -> str:
+    spec = DURATION_SPEC.get(duration, DURATION_SPEC["medium"])
+    goal_desc = GOAL_LABELS_AR.get(goal, goal or GOAL_LABELS_AR["auto"])
+    goal_instruction = (
+        "استنتج الهدف والنوع الأنسب تلقائيًا من عنوان الموضوع واختر بنية مشاهد مناسبة له."
+        if not goal or goal == "auto"
+        else f"الهدف/النبرة المطلوبة: {goal_desc}. صمّم بنية المشاهد وأنواعها بما يخدم هذا الهدف."
+    )
+    return (
+        f"عنوان الموضوع: {topic.strip()}\n"
+        f"{goal_instruction}\n"
+        f"المدة المستهدفة: {spec['label_ar']} ({spec['target_sec']}) — "
+        f"عدد المشاهد: من {spec['scenes_min']} إلى {spec['scenes_max']} مشاهد "
+        f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) نحو "
+        f"{spec['words_min']} إلى {spec['words_max']} كلمة عربية.\n"
+        f"أعد كائن JSON كاملًا مطابقًا للمواصفات."
+    )
+
+
+def extract_json_object(raw_text: str) -> dict[str, Any]:
+    """Strip markdown fences / surrounding commentary and parse the JSON object."""
+    text = (raw_text or "").strip()
+    if not text:
+        raise ValueError("رد فارغ من نموذج الذكاء الاصطناعي / Empty LLM response.")
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.S | re.I)
+    if fence:
+        text = fence.group(1).strip()
+    else:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            text = text[start : end + 1]
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("المخرج ليس كائن JSON / Output must be a JSON object.")
+    return data
+
+
+def _clean_str(val: Any, default: str = "") -> str:
+    if val is None:
+        return default
+    s = str(val).strip()
+    if s.lower() in ("null", "none", "undefined"):
+        return default
+    return s
+
+
+def _ensure_ascii_query(q: str, fallback: str = "minimal dark workspace") -> str:
+    q = _clean_str(q)
+    ascii_only = re.sub(r"[^A-Za-z0-9 ,\-]", " ", q)
+    ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
+    return ascii_only if len(ascii_only) >= 3 else fallback
+
+
+def normalize_config(
+    raw: dict[str, Any],
+    *,
+    topic: str,
+    job_id: str,
+    voice: str,
+    music: str,
+) -> dict[str, Any]:
+    """Normalize LLM JSON into a clean, engine-v3-ready pro config dict."""
+    safe_name = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or "reel").strip("-") or "reel"
+    pack = _clean_str(raw.get("pack"), "mind")
+    if pack not in validate.VALID_PACKS:
+        pack = "mind"
+    music_val = music if music in VALID_MUSIC else "cinematic"
+
+    title = _clean_str(raw.get("title")) or topic.strip()
+    inferred_goal = _clean_str(raw.get("inferred_goal")) or "تثقيفي"
+    emoji = _clean_str(raw.get("emoji"), "💚")[:4]
+    summary = _clean_str(raw.get("summary"))
+    question = _clean_str(raw.get("question"), "ما رأيك في هذا الموضوع؟")
+
+    raw_tags = raw.get("hashtags")
+    hashtags: list[str] = []
+    if isinstance(raw_tags, list):
+        for t in raw_tags:
+            ts = _clean_str(t)
+            if ts:
+                if not ts.startswith("#"):
+                    ts = "#" + ts.replace(" ", "_")
+                if ts not in hashtags:
+                    hashtags.append(ts)
+    for req_tag in ("#ريدرز_ميكس", "#ReadersMix"):
+        if req_tag not in hashtags:
+            hashtags.append(req_tag)
+
+    raw_scenes = raw.get("scenes")
+    scenes: list[dict[str, Any]] = []
+    if isinstance(raw_scenes, list):
+        for idx, sc in enumerate(raw_scenes):
+            if not isinstance(sc, dict):
+                continue
+            st = _clean_str(sc.get("type"), "image").lower()
+            if st not in validate.VALID_PRO_SCENE_TYPES:
+                st = "image"
+
+            out_sc: dict[str, Any] = {"type": st}
+            badge = _clean_str(sc.get("badge"))
+            if badge:
+                out_sc["badge"] = badge
+
+            sc_title = _clean_str(sc.get("title"))
+            if sc_title:
+                out_sc["title"] = sc_title
+
+            hl = _clean_str(sc.get("highlight"))
+            if hl and sc_title and hl in sc_title:
+                out_sc["highlight"] = hl
+
+            sub = _clean_str(sc.get("subtitle"))
+            if sub:
+                out_sc["subtitle"] = sub
+
+            if idx > 0:
+                tr = _clean_str(sc.get("transition"))
+                if tr not in VALID_TRANSITIONS:
+                    tr = VALID_TRANSITIONS[idx % len(VALID_TRANSITIONS)]
+                out_sc["transition"] = tr
+
+            if st in ("hook", "image", "stat", "quote", "icon"):
+                out_sc["image_query"] = _ensure_ascii_query(sc.get("image_query", ""))
+
+            if st == "stat":
+                val = sc.get("value", 3)
+                try:
+                    num = float(val)
+                    out_sc["value"] = int(num) if num.is_integer() else round(num, 1)
+                except (TypeError, ValueError):
+                    out_sc["value"] = 3
+                out_sc["suffix"] = _clean_str(sc.get("suffix"))
+                try:
+                    rp = float(sc.get("ring_pct", 0.78))
+                    out_sc["ring_pct"] = max(0.2, min(0.98, round(rp, 2)))
+                except (TypeError, ValueError):
+                    out_sc["ring_pct"] = 0.78
+
+            elif st == "compare":
+                out_sc["bad_label"] = _clean_str(sc.get("bad_label"), "الخطأ الشائع")
+                out_sc["bad"] = _clean_str(sc.get("bad"))
+                out_sc["good_label"] = _clean_str(sc.get("good_label"), "الطريقة الصحيحة")
+                out_sc["good"] = _clean_str(sc.get("good"))
+
+            elif st == "checklist":
+                items_raw = sc.get("items")
+                items = [_clean_str(x) for x in items_raw] if isinstance(items_raw, list) else []
+                out_sc["items"] = [x for x in items if x][:4]
+
+            elif st == "quote":
+                out_sc["author"] = _clean_str(sc.get("author"), "Readers Mix")
+
+            elif st == "icon":
+                out_sc["icon"] = _clean_str(sc.get("icon"), "✨")[:4]
+
+            elif st == "cta":
+                out_sc["cta_text"] = _clean_str(sc.get("cta_text"), "تابع Readers Mix 💚")
+                if not out_sc.get("title"):
+                    out_sc["title"] = question
+
+            out_sc["narr"] = _clean_str(sc.get("narr"))
+            scenes.append(out_sc)
+
+    return {
+        "name": safe_name,
+        "title": title,
+        "inferred_goal": inferred_goal,
+        "template": "pro",
+        "pack": pack,
+        "music": music_val,
+        "sfx": "soft",
+        "fps": 30,
+        "crf": 22,
+        "voice_tts": {
+            "voice": voice or "ar-SA-HamedNeural",
+            "rate": "+14%",
+        },
+        "emoji": emoji,
+        "summary": summary,
+        "question": question,
+        "hashtags": hashtags,
+        "scenes": scenes,
+    }
+
+
+def strict_validate_generated(cfg: dict[str, Any], duration: str = "medium") -> list[str]:
+    """Run validate.validate_config + strict AI-writer quality checks."""
+    errors, _warnings = validate.validate_config(cfg)
+    scenes = cfg.get("scenes") or []
+    if len(scenes) < 3 or len(scenes) > 8:
+        errors.append(f"عدد المشاهد يجب أن يكون بين 3 و 8 (الموجود: {len(scenes)}).")
+    if scenes:
+        if scenes[0].get("type") != "hook":
+            errors.append("المشهد الأول يجب أن يكون من نوع 'hook'.")
+        if scenes[-1].get("type") != "cta":
+            errors.append("المشهد الأخير يجب أن يكون من نوع 'cta'.")
+
+    total_words = 0
+    for i, sc in enumerate(scenes, 1):
+        st = sc.get("type")
+        narr = _clean_str(sc.get("narr"))
+        if not narr or len(narr.split()) < 3:
+            errors.append(f"المشهد {i}: حقل 'narr' (التعليق الصوتي) فارغ أو قصير جدًا.")
+        else:
+            total_words += len(narr.split())
+            if not re.search(r"[\u0600-\u06FF]", narr):
+                errors.append(f"المشهد {i}: التعليق الصوتي يجب أن يكون باللغة العربية.")
+
+        if st in ("hook", "image", "stat", "quote", "icon", "cta") and not _clean_str(sc.get("title")):
+            errors.append(f"المشهد {i} ({st}): حقل 'title' مطلوب.")
+
+        if st == "compare":
+            if not _clean_str(sc.get("bad")) or not _clean_str(sc.get("good")):
+                errors.append(f"المشهد {i} (compare): حقلا 'bad' و 'good' مطلوبان.")
+
+        if st == "checklist":
+            items = sc.get("items") or []
+            if len(items) < 2:
+                errors.append(f"المشهد {i} (checklist): يجب توفير نقطتين على الأقل في 'items'.")
+
+        if st in ("hook", "image", "stat", "quote", "icon"):
+            iq = _clean_str(sc.get("image_query"))
+            if not iq or not re.fullmatch(r"[A-Za-z0-9 ,\-]+", iq):
+                errors.append(f"المشهد {i} ({st}): حقل 'image_query' يجب أن يكون كلمات مفتاحية بالإنجليزية.")
+
+    if total_words < 25:
+        errors.append(f"مجموع كلمات التعليق الصوتي قصير جدًا ({total_words} كلمة).")
+
+    return errors
+
+
+def format_script_text(cfg: dict[str, Any]) -> str:
+    """Format a clean Arabic script showing on-screen text and narration per scene."""
+    lines: list[str] = []
+    title = _clean_str(cfg.get("title"), cfg.get("name", ""))
+    goal = _clean_str(cfg.get("inferred_goal"))
+    lines.append(f"العنوان: {title}")
+    if goal:
+        lines.append(f"الهدف/الأسلوب: {goal}")
+    lines.append("")
+
+    for idx, sc in enumerate(cfg.get("scenes") or [], 1):
+        st = sc.get("type", "image")
+        label = SCENE_TYPE_LABELS_AR.get(st, st)
+        lines.append(f"── المشهد {idx}: {label} ──")
+        on_screen_parts: list[str] = []
+        if sc.get("badge"):
+            on_screen_parts.append(f"[{sc['badge']}]")
+        if st == "stat":
+            on_screen_parts.append(f"{sc.get('value', '')}{sc.get('suffix', '')}")
+        if st == "icon" and sc.get("icon"):
+            on_screen_parts.append(str(sc["icon"]))
+        if sc.get("title"):
+            on_screen_parts.append(str(sc["title"]))
+        if sc.get("subtitle"):
+            on_screen_parts.append(f"({sc['subtitle']})")
+        if st == "compare":
+            on_screen_parts.append(f"✕ {sc.get('bad_label', 'الخطأ')}: {sc.get('bad', '')}")
+            on_screen_parts.append(f"✓ {sc.get('good_label', 'الصواب')}: {sc.get('good', '')}")
+        if st == "checklist" and sc.get("items"):
+            on_screen_parts.append(" • ".join(str(x) for x in sc["items"]))
+        if st == "quote" and sc.get("author"):
+            on_screen_parts.append(f"— {sc['author']}")
+        if st == "cta" and sc.get("cta_text"):
+            on_screen_parts.append(f"[{sc['cta_text']}]")
+
+        if on_screen_parts:
+            lines.append("على الشاشة: " + " | ".join(on_screen_parts))
+        if sc.get("narr"):
+            lines.append("التعليق الصوتي: " + str(sc["narr"]))
+        lines.append("")
+
+    if cfg.get("summary") or cfg.get("question"):
+        lines.append("── وصف المنشور ──")
+        if cfg.get("summary"):
+            lines.append(str(cfg["summary"]))
+        if cfg.get("question"):
+            lines.append(str(cfg["question"]))
+        if cfg.get("hashtags"):
+            lines.append(" ".join(cfg["hashtags"]))
+
+    return "\n".join(lines).strip() + "\n"
+
+
+# ---------------------------------------------------------------------------
+# LLM HTTP Clients (stdlib only)
+# ---------------------------------------------------------------------------
+
+def _http_post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            return json.loads(body)
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="replace")[:400]
+        except Exception:
+            pass
+        raise WriterError(f"HTTP {e.code} from {url}: {err_body}") from e
+    except urllib.error.URLError as e:
+        raise WriterError(f"Network error calling {url}: {e.reason}") from e
+
+
+def _call_gemini(messages: list[dict[str, str]], api_key: str, model: str) -> str:
+    system_text = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    contents = []
+    for m in messages:
+        if m["role"] == "system":
+            continue
+        role = "model" if m["role"] == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": m["content"]}]})
+
+    payload: dict[str, Any] = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.7,
+            "responseMimeType": "application/json",
+        },
+    }
+    if system_text:
+        payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    resp = _http_post_json(url, payload, {"Content-Type": "application/json"})
+    try:
+        return resp["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError) as e:
+        raise WriterError(f"Unexpected Gemini response shape: {str(resp)[:300]}") from e
+
+
+def _call_openai_compat(messages: list[dict[str, str]], api_key: str, url: str, model: str) -> str:
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.7,
+        "response_format": {"type": "json_object"},
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+        "User-Agent": "ReadersMix-Reels/1.1",
+    }
+    resp = _http_post_json(url, payload, headers)
+    try:
+        return resp["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as e:
+        raise WriterError(f"Unexpected OpenAI-compatible response shape: {str(resp)[:300]}") from e
+
+
+def build_default_providers() -> list[tuple[str, Callable[[list[dict[str, str]]], str]]]:
+    """Build ordered list of configured free LLM providers from environment."""
+    providers: list[tuple[str, Callable[[list[dict[str, str]]], str]]] = []
+
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if gemini_key:
+        for gm in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            providers.append((f"Gemini/{gm}", lambda msgs, k=gemini_key, m=gm: _call_gemini(msgs, k, m)))
+
+    groq_key = (os.environ.get("GROQ_API_KEY") or "").strip()
+    if groq_key:
+        groq_url = "https://api.groq.com/openai/v1/chat/completions"
+        for qm in ("llama-3.3-70b-versatile", "qwen/qwen3-32b"):
+            providers.append((f"Groq/{qm}", lambda msgs, k=groq_key, u=groq_url, m=qm: _call_openai_compat(msgs, k, u, m)))
+
+    custom_key = (os.environ.get("LLM_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if custom_key:
+        custom_url = (os.environ.get("LLM_API_URL") or "https://openrouter.ai/api/v1/chat/completions").strip()
+        custom_model = (os.environ.get("LLM_MODEL") or "google/gemini-2.5-flash:free").strip()
+        providers.append((f"Custom/{custom_model}", lambda msgs, k=custom_key, u=custom_url, m=custom_model: _call_openai_compat(msgs, k, u, m)))
+
+    return providers
+
+
+def generate_reel_config(
+    *,
+    topic: str,
+    goal: str = "auto",
+    duration: str = "medium",
+    voice: str = "ar-SA-HamedNeural",
+    music: str = "cinematic",
+    job_id: str = "reel",
+    llm_call: Callable[[list[dict[str, str]]], str] | None = None,
+    max_repairs: int = 2,
+) -> tuple[dict[str, Any], str]:
+    """Generate and validate a complete pro reel config from a topic title.
+
+    Returns (config_dict, provider_used). Raises WriterError on failure.
+    """
+    topic_clean = (topic or "").strip()
+    if not topic_clean:
+        raise WriterError("خطأ: عنوان الموضوع فارغ. اكتب عنوان الموضوع أولًا.")
+
+    if llm_call is not None:
+        providers: list[tuple[str, Callable[[list[dict[str, str]]], str]]] = [("injected", llm_call)]
+    else:
+        providers = build_default_providers()
+
+    if not providers:
+        raise WriterError(
+            "لم يتم العثور على مفتاح ذكاء اصطناعي مجاني لكتابة السيناريو تلقائيًا.\n"
+            "ملاحظة: أوقفت GitHub خدمة GitHub Models نهائيًا في 30 يوليو 2026.\n"
+            "الحل المجاني (دقيقة واحدة، بلا بطاقة بنكية):\n"
+            "1) احصل على مفتاح مجاني من Google AI Studio: https://aistudio.google.com/apikey\n"
+            "2) في مستودعك على GitHub افتح: Settings → Secrets and variables → Actions → New repository secret\n"
+            "3) اكتب الاسم: GEMINI_API_KEY والصق المفتاح ثم احفظه (أو أضف GROQ_API_KEY المجاني من console.groq.com)."
+        )
+
+    last_errors: list[str] = []
+    for prov_name, caller in providers:
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_user_prompt(topic_clean, goal, duration)},
+        ]
+        for attempt in range(max_repairs + 1):
+            try:
+                raw_text = caller(messages)
+            except Exception as e:
+                last_errors.append(f"[{prov_name}] {e}")
+                break
+
+            try:
+                parsed = extract_json_object(raw_text)
+                cfg = normalize_config(
+                    parsed,
+                    topic=topic_clean,
+                    job_id=job_id,
+                    voice=voice,
+                    music=music,
+                )
+                errs = strict_validate_generated(cfg, duration=duration)
+            except Exception as parse_err:
+                errs = [f"فشل قراءة JSON: {parse_err}"]
+                cfg = {}
+
+            if not errs:
+                return cfg, prov_name
+
+            err_summary = "; ".join(errs)
+            last_errors.append(f"[{prov_name} attempt {attempt + 1}] {err_summary}")
+            if attempt < max_repairs:
+                messages.append({"role": "assistant", "content": raw_text[:4000]})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "الإعداد السابق يحتوي على أخطاء تحقق. أصلحها وأعد كائن JSON كاملًا وصالحًا فقط:\n- "
+                        + "\n- ".join(errs)
+                    ),
+                })
+
+    raise WriterError(
+        "تعذر توليد سيناريو صالح من مزودي الذكاء الاصطناعي المتاحين.\n"
+        "التفاصيل:\n- " + "\n- ".join(last_errors[-4:])
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Readers Mix Reels — AI Topic-to-Config Writer")
+    ap.add_argument("--topic", required=True, help="Arabic topic title")
+    ap.add_argument("--goal", default="auto", help="Optional goal/tone")
+    ap.add_argument("--duration", default="medium", choices=["short", "medium"], help="Duration target")
+    ap.add_argument("--voice", default="ar-SA-HamedNeural", help="Edge-TTS Arabic voice ID")
+    ap.add_argument("--music", default="cinematic", help="Music mode")
+    ap.add_argument("--job-id", default="reel", help="Job ID / config name")
+    ap.add_argument("--out-config", required=True, help="Output path for validated config.json")
+    ap.add_argument("--out-script", default="", help="Optional output path for readable script.txt")
+    args = ap.parse_args(argv)
+
+    try:
+        cfg, provider = generate_reel_config(
+            topic=args.topic,
+            goal=args.goal,
+            duration=args.duration,
+            voice=args.voice,
+            music=args.music,
+            job_id=args.job_id,
+        )
+    except WriterError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+
+    out_cfg = Path(args.out_config)
+    out_cfg.parent.mkdir(parents=True, exist_ok=True)
+    out_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    script_text = format_script_text(cfg)
+    if args.out_script:
+        out_scr = Path(args.out_script)
+        out_scr.parent.mkdir(parents=True, exist_ok=True)
+        out_scr.write_text(script_text, encoding="utf-8")
+
+    print(
+        f"Generated config via {provider}: title={cfg.get('title')!r}, "
+        f"goal={cfg.get('inferred_goal')!r}, scenes={len(cfg.get('scenes', []))}, file={out_cfg}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,6 @@
+out/
+.cache/
+__pycache__/
+*.pyc
+dist_out/
+.DS_Store
