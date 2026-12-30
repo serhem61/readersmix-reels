@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import re
 import socket
 import subprocess
@@ -382,6 +383,7 @@ class TestGeminiBudgetBounds(unittest.TestCase):
             self.assert_all_children_reaped(server)
             self.assertTrue(server.closed.wait(1.0), "server did not see the connection close")
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required to decode narration audio")
     def test_edge_fallback_starts_only_after_gemini_child_ended(self):
         import tts
         from test_review_fixes import write_tone_audio

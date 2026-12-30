@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import shutil
 import tempfile
 import unittest
 import urllib.error
@@ -169,6 +170,7 @@ class TestGeminiTTS(unittest.TestCase):
             self.assertTrue(Path(res["voice_path"]).exists())
             self.assertGreater(len(res["captions"]), 0)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required to decode narration audio")
     def test_whole_video_fallback_chain_clone_to_gemini(self):
         cfg = {
             "voice_tts": "clone",
