@@ -5,6 +5,8 @@ import hashlib
 import io
 import json
 import math
+import os
+import threading
 import re
 import urllib.parse
 import urllib.request
@@ -216,7 +218,7 @@ def _generate_fallback_bg(out_path, seed_text, w=1200, h=2133, grade_mode="emera
 
     img = img.filter(ImageFilter.GaussianBlur(radius=75))
     img = _grade_image(img, target_w=w, target_h=h, seed_text=seed_text, grade_mode=grade_mode)
-    img.save(out_path, "JPEG", quality=88, optimize=True)
+    _atomic_save_jpeg(img, out_path)
     return {
         "title": f"Designed abstract dark-emerald background ({seed_text})",
         "creator": "Readers Mix Engine (procedural)",
@@ -254,11 +256,26 @@ def _search_openverse(query):
         u = r.get("url") or ""
         if not u or u.lower().endswith((".svg", ".gif", ".tif", ".tiff")):
             continue
+        lic = r.get("license")
+        if lic and not license_allowed(f"cc {lic}" if not str(lic).lower().startswith(("cc", "pd")) else lic):
+            continue
         sc, reason = score_candidate(query, r)
         if sc > 0:
             ranked.append((sc, reason, r))
     ranked.sort(key=lambda x: x[0], reverse=True)
     return ranked
+
+
+_ALLOWED_LICENSE_RE = re.compile(
+    r"^(cc0(?:[ -]?\d(?:\.\d)?)?|cc[ -]?zero(?:[ -]?\d(?:\.\d)?)?|public domain(?: mark)?(?:[ -]?\d(?:\.\d)?)?|pd|pdm|cc[ -]?by(?:[ -]?\d(?:\.\d)?)?(?:[ -]?international)?)$", re.IGNORECASE
+)
+
+
+def license_allowed(lic):
+    """True only for CC0 / Public Domain / CC BY (any version). Rejects SA, NC, ND, GFDL, unknown."""
+    s = re.sub(r"\s+", " ", str(lic or "")).strip()
+    s = s.replace("Creative Commons", "CC").strip()
+    return bool(_ALLOWED_LICENSE_RE.match(s))
 
 
 def _search_wikimedia(query):
@@ -288,7 +305,9 @@ def _search_wikimedia(query):
         if not img_url:
             continue
         meta = ii.get("extmetadata") or {}
-        lic = (meta.get("LicenseShortName") or {}).get("value", "CC")
+        lic = (meta.get("LicenseShortName") or {}).get("value", "")
+        if not license_allowed(lic):
+            continue  # only CC0 / Public Domain / CC BY images
         artist = (meta.get("Artist") or {}).get("value", "Wikimedia Commons")
         desc = (meta.get("ImageDescription") or {}).get("value", "")
         cand = {
@@ -308,6 +327,21 @@ def _search_wikimedia(query):
     return ranked
 
 
+def _atomic_save_jpeg(img, path):
+    """Write to a unique temp file then rename, so parallel writers never leave a half file."""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    img.save(tmp, "JPEG", quality=88, optimize=True)
+    os.replace(tmp, path)
+
+
+def _atomic_write_text(path, text):
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def fetch_image(query, cache_root, grade_mode="emerald"):
     """Fetch a relevant, moody CC0/CC-BY photograph for query into cache_root/images/,
     apply consistent brand color grade, or fall back to a designed abstract background."""
@@ -319,9 +353,12 @@ def fetch_image(query, cache_root, grade_mode="emerald"):
     meta_path = idir / f"{key}.json"
 
     if img_path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        meta["local_path"] = str(img_path)
-        return meta
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["local_path"] = str(img_path)
+            return meta
+        except (ValueError, OSError):
+            pass  # corrupt cache entry: refetch
 
     ranked = []
     try:
@@ -370,7 +407,7 @@ def fetch_image(query, cache_root, grade_mode="emerald"):
     if best is not None:
         total, reason, cand, im = best
         graded = _grade_image(im, target_w=1200, target_h=2133, seed_text=query, grade_mode=gm)
-        graded.save(img_path, "JPEG", quality=88, optimize=True)
+        _atomic_save_jpeg(graded, img_path)
         meta = {
             "query": query,
             "title": cand.get("title") or query,
@@ -382,13 +419,13 @@ def fetch_image(query, cache_root, grade_mode="emerald"):
             "match_reason": reason,
             "is_abstract": False,
         }
-        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        _atomic_write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=2))
         return meta
 
     # Designed abstract dark-emerald fallback instead of a bad/irrelevant photo
     meta = _generate_fallback_bg(img_path, query)
     meta["query"] = query
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=2))
     return meta
 
 
@@ -431,12 +468,22 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
 
     fetched = {}
     if fetch_jobs:
-        max_w = min(4, len(fetch_jobs))
+        grade_mode = (cfg.get("_style") or {}).get("media_grade", "emerald")
+        # Fetch each distinct query once, even if several scenes share it (no duplicate
+        # downloads and no two threads writing the same cache file).
+        by_query = {}
+        for idx, q in fetch_jobs:
+            by_query.setdefault(q.strip().lower(), []).append(idx)
+        first_query = {}
+        for idx, q in fetch_jobs:
+            first_query.setdefault(q.strip().lower(), q)
+        max_w = min(4, len(by_query))
         with ThreadPoolExecutor(max_workers=max_w) as ex:
-            grade_mode = (cfg.get("_style") or {}).get("media_grade", "emerald")
-            futs = {ex.submit(fetch_image, q, cache_root, grade_mode): idx for idx, q in fetch_jobs}
-            for fut, idx in futs.items():
-                fetched[idx] = fut.result()
+            futs = {ex.submit(fetch_image, first_query[k], cache_root, grade_mode): k for k in by_query}
+            for fut, k in futs.items():
+                meta = fut.result()
+                for idx in by_query[k]:
+                    fetched[idx] = dict(meta)
 
     attributions = []
     for idx, sc in enumerate(scenes):
@@ -458,7 +505,7 @@ def write_attribution(attributions, out_path):
     if not attributions:
         return
     lines = [
-        "Readers Mix Engine v4 — Image Attributions (CC0 / CC-BY)",
+        "Readers Mix Engine — Image Attributions (CC0 / Public Domain / CC BY)",
         "=" * 56,
         "",
     ]

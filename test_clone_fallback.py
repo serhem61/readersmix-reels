@@ -40,10 +40,9 @@ class TestCloneFallback(unittest.TestCase):
         with mock.patch.object(clone_tts, "synthesize_scenes_clone", side_effect=boom):
             with mock.patch("tts.asyncio.run", side_effect=skip_edge):
                 with redirect_stdout(buf):
-                    result = tts.synthesize_scenes(cfg, cache)
+                    with self.assertRaises(tts.NarrationError):
+                        tts.synthesize_scenes(cfg, cache)
 
-        self.assertIsNotNone(result)
-        self.assertEqual(result["mode"], "offline_fallback")
         log = buf.getvalue()
         self.assertIn("WARNING: cloned voice failed", log)
         self.assertIn("ar-SA-HamedNeural", log)
@@ -64,9 +63,8 @@ class TestCloneFallback(unittest.TestCase):
 
             with mock.patch("tts.asyncio.run", side_effect=skip_edge):
                 with redirect_stdout(buf):
-                    result = tts.synthesize_scenes(cfg, cache)
-            self.assertIsNotNone(result)
-            self.assertIn(result["mode"], ("edge_tts", "offline_fallback"))
+                    with self.assertRaises(tts.NarrationError):
+                        tts.synthesize_scenes(cfg, cache)
             self.assertIn("WARNING: cloned voice failed", buf.getvalue())
         finally:
             for k, v in saved.items():

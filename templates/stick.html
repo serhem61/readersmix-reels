@@ -152,7 +152,7 @@ function sweat(t){SW.forEach((st,i)=>{const k=t-st;if(k<0||k>.8)return;const o=h
   const x=o.x+v*k+(i%2?30:-30),y=o.y-20+(-120*k+900*k*k);ctx.fillStyle=`rgba(190,226,255,${1-k/.8})`;ctx.beginPath();ctx.ellipse(x,y,5,8,0,0,7);ctx.fill()})}
 let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const CF=Array.from({length:110},()=>({a:-Math.PI*(.12+.76*rnd()),v:520+700*rnd(),r:rnd()*6,w:(rnd()-.5)*14,c:Math.floor(rnd()*4),s:.8+rnd()*.7}));
-function confetti(t){const k=t-T_CONF;if(k<0||k>3.4)return;const cols=[GR,CH,'#B5F29D','#4BB42A'];
+function confetti(t){const k=t-T_CONF;if(k<0||k>3.4)return;const cols=[GR,CH,'#EAF3E6','#4BB42A'];
   CF.forEach(p=>{const x=905+Math.cos(p.a)*p.v*k+Math.sin(k*3+p.r)*12,y=720+Math.sin(p.a)*p.v*k+.5*1500*k*k;ctx.save();ctx.translate(x,y);ctx.rotate(p.r+p.w*k);
     ctx.globalAlpha=1-E((k-2.6)/.8);ctx.fillStyle=cols[p.c];ctx.fillRect(-6*p.s,-9*p.s,12*p.s,18*p.s);ctx.restore()})}
 

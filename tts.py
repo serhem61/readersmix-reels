@@ -3,7 +3,8 @@
   2. pro   (Google Gemini Native TTS, free tier) -> Edge-TTS
   3. edge  (Edge-TTS Arabic neural voice, parallel per-scene + natural prosody)
 
-Never mixes two voices in the same video. Falls back cleanly offline."""
+Never mixes two voices in the same video. If every voice path fails, the job fails
+  clearly instead of shipping a video without narration."""
 import asyncio
 import hashlib
 import json
@@ -220,8 +221,33 @@ def chunk_captions(words, max_words=3, max_chars=24):
     return phrases
 
 
+class NarrationError(RuntimeError):
+    """Raised when no TTS engine could produce narration for the whole video."""
+
+
+EDGE_TTS_ATTEMPTS = max(1, int(os.environ.get("RMR_EDGE_TTS_ATTEMPTS", "2")))
+
+
+def voice_file_problem(path):
+    """Return None if path is a decodable, non-silent narration file, else a short reason."""
+    if not path:
+        return "no narration file"
+    p = Path(path)
+    if not p.exists() or p.stat().st_size < 128:
+        return f"narration file missing or empty: {p}"
+    try:
+        import voice as V
+        V.decode(str(p), 16000, 1)
+    except Exception as exc:
+        return f"narration file unusable ({exc})"
+    return None
+
+
 def _offline_fallback(scenes):
-    """Generate clean proportional word timings when offline or TTS unavailable."""
+    """Proportional word timings WITHOUT any voice audio (voice_path is None).
+
+    Kept for callers that only need estimated timings (e.g. previews). The render
+    pipeline never uses it: synthesize_scenes() raises NarrationError instead."""
     t = 0.0
     timings = []
     all_words = []
@@ -274,10 +300,11 @@ def synthesize_scenes(cfg, cache_root):
     if requested_clone:
         try:
             cloned = _run_clone_with_timeout(cfg, cache_root)
-            if cloned:
+            problem = voice_file_problem(cloned.get("voice_path")) if cloned else "empty clone result"
+            if cloned and not problem:
                 cloned.setdefault("voice_engine", "demo_clone")
                 return cloned
-            _clone_fallback_warning("empty clone result", target="gemini_tts")
+            _clone_fallback_warning(problem or "empty clone result", target="gemini_tts")
         except Exception as e:
             _clone_fallback_warning(e, target="gemini_tts")
 
@@ -285,8 +312,10 @@ def synthesize_scenes(cfg, cache_root):
         if (os.environ.get("GEMINI_API_KEY") or "").strip():
             try:
                 gdata = gemini_tts.synthesize_scenes(cfg, cache_root, fallback_from_clone=True)
-                if gdata:
+                if gdata and not voice_file_problem(gdata.get("voice_path")):
                     return gdata
+                if gdata:
+                    print("[WARN] Gemini Pro fallback returned no usable narration audio; falling back to edge-tts.")
             except Exception as ge:
                 print(f"[WARN] Gemini Pro fallback failed ({ge}); falling back to edge-tts {DEFAULT_EDGE_VOICE}.")
 
@@ -298,8 +327,14 @@ def synthesize_scenes(cfg, cache_root):
     elif requested_pro:
         try:
             gdata = gemini_tts.synthesize_scenes(cfg, cache_root, fallback_from_clone=False)
-            if gdata:
+            if gdata and not voice_file_problem(gdata.get("voice_path")):
                 return gdata
+            if gdata:
+                ge = "Gemini returned no usable narration audio"
+                print(
+                    f"تحذير: تعذّر استخدام صوت Gemini الاحترافي ({ge})؛ سيتم الرجوع لصوت {DEFAULT_EDGE_VOICE}. / "
+                    f"WARNING: Gemini Pro voice failed ({ge}); falling back to edge-tts {DEFAULT_EDGE_VOICE}."
+                )
         except Exception as ge:
             print(
                 f"تحذير: تعذّر استخدام صوت Gemini الاحترافي ({ge})؛ سيتم الرجوع لصوت {DEFAULT_EDGE_VOICE}. / "
@@ -335,7 +370,7 @@ def synthesize_scenes(cfg, cache_root):
     meta_file = cdir / "tts_meta.json"
     wav_file = cdir / "voice_tts.wav"
 
-    if meta_file.exists() and wav_file.exists():
+    if meta_file.exists() and wav_file.exists() and not voice_file_problem(wav_file):
         data = json.loads(meta_file.read_text(encoding="utf-8"))
         data["voice_path"] = str(wav_file)
         if str(cfg.get("_requested_voice") or "") in ("clone", "pro"):
@@ -347,23 +382,43 @@ def synthesize_scenes(cfg, cache_root):
     rate = tcfg["rate"]
     pitch = tcfg["pitch"]
 
-    try:
-        async def _run_all():
-            # Synthesize all scenes concurrently (3-4x faster than sequential loop)
-            async def _one(idx, sc):
-                narr = (sc.get("narr") or "").strip()
-                if not narr:
-                    return (None, [])
-                mp3 = cdir / f"s{idx:02d}.mp3"
-                words = await _synth_one(narr, voice, rate, pitch, mp3)
-                return (mp3, words)
+    async def _run_all():
+        # Synthesize all scenes concurrently (3-4x faster than sequential loop)
+        async def _one(idx, sc):
+            narr = (sc.get("narr") or "").strip()
+            if not narr:
+                return (None, [])
+            mp3 = cdir / f"s{idx:02d}.mp3"
+            words = await _synth_one(narr, voice, rate, pitch, mp3)
+            return (mp3, words)
 
-            return await asyncio.gather(*(_one(idx, sc) for idx, sc in enumerate(scenes)))
+        return await asyncio.gather(*(_one(idx, sc) for idx, sc in enumerate(scenes)))
 
-        raw_results = asyncio.run(_run_all())
-    except Exception as e:
-        print(f"WARN: edge-tts failed ({e}); falling back to offline timing without TTS voice.")
-        return _offline_fallback(scenes)
+    raw_results = None
+    last_err = None
+    for attempt in range(1, EDGE_TTS_ATTEMPTS + 1):
+        try:
+            raw_results = asyncio.run(_run_all())
+            missing = [
+                idx for idx, (sc, (mp3, _w)) in enumerate(zip(scenes, raw_results))
+                if (sc.get("narr") or "").strip() and (mp3 is None or not mp3.exists() or mp3.stat().st_size < 128)
+            ]
+            if missing:
+                raise RuntimeError(f"edge-tts returned no audio for scene(s) {missing}")
+            last_err = None
+            break
+        except Exception as e:
+            last_err = e
+            raw_results = None
+            print(f"WARN: edge-tts attempt {attempt}/{EDGE_TTS_ATTEMPTS} failed ({e}).")
+    if raw_results is None:
+        # Never ship a video without narration: fail clearly instead of silent timing.
+        raise NarrationError(
+            "فشل توليد التعليق الصوتي: تعذّر استخدام كل أصوات السرد (المستنسخ / Gemini / edge-tts). "
+            "لم يتم إنتاج فيديو بدون صوت. أعد المحاولة بعد قليل. / "
+            f"Narration failed: every TTS path failed (last edge-tts error: {last_err}). "
+            "No video without narration was produced."
+        )
 
     chunks = []
     timings = []
@@ -441,6 +496,12 @@ def synthesize_scenes(cfg, cache_root):
         t_cur += scene_dur
 
     full_audio = np.concatenate(chunks) if chunks else np.zeros(SR, dtype=np.float32)
+    if any((sc.get("narr") or "").strip() for sc in scenes) and (
+        len(full_audio) == 0 or float(np.sqrt(np.mean(full_audio.astype(np.float64) ** 2))) < 1e-4
+    ):
+        raise NarrationError(
+            "فشل توليد التعليق الصوتي: ملف الصوت الناتج صامت. / Narration failed: edge-tts output is silent."
+        )
     _write_wav_mono(wav_file, full_audio, sr=SR)
 
     req_v = str(cfg.get("_requested_voice") or "")

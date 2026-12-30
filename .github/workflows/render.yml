@@ -79,6 +79,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Depth 2 so push-triggered runs can diff HEAD~1..HEAD for jobs/*.json
+          fetch-depth: 2
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -117,6 +120,9 @@ jobs:
         run: |
           pip install --no-cache-dir -q -r requirements.txt
 
+      - name: Run unit tests
+        run: python -m unittest discover -q
+
       - name: Install system dependencies & Playwright Chromium
         env:
           INPUT_MUSIC: ${{ inputs.music }}
@@ -136,7 +142,23 @@ jobs:
           esac
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends $PKGS
-          if [ "$PW_CACHE_HIT" != "true" ]; then
+          # The cache key only hashes requirements.txt (playwright>=1.45 is unpinned), so a newer
+          # Playwright may expect a Chromium build that is not in the restored cache. Verify it.
+          PW_OK=0
+          if [ "$PW_CACHE_HIT" = "true" ]; then
+            if python - <<'PYCHK'
+          import os, sys
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              sys.exit(0 if os.path.exists(p.chromium.executable_path) else 1)
+          PYCHK
+            then
+              PW_OK=1
+            else
+              echo "Cached Chromium does not match the installed Playwright; reinstalling."
+            fi
+          fi
+          if [ "$PW_OK" != "1" ]; then
             sudo env "PATH=$PATH" python -m playwright install-deps chromium
             python -m playwright install chromium
           else
@@ -240,10 +262,14 @@ jobs:
               script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
               job_id = safe_id
           elif event == "push":
-              changed = subprocess.check_output(
-                  ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--", "jobs/*.json"],
-                  text=True,
-              ).strip().splitlines()
+              try:
+                  changed = subprocess.check_output(
+                      ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--", "jobs/*.json"],
+                      text=True, stderr=subprocess.DEVNULL,
+                  ).strip().splitlines()
+              except (subprocess.CalledProcessError, OSError) as e:
+                  print(f"Could not diff HEAD~1..HEAD ({e}); falling back to jobs/*.json listing.")
+                  changed = []
               if not changed:
                   changed = sorted(str(p) for p in Path("jobs").glob("*.json"))
               if not changed:
@@ -378,12 +404,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="job-${JOB_ID}"
-          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           NOTES_FILE="dist_out/caption.txt"
           if [ ! -f "$NOTES_FILE" ]; then
             echo "Readers Mix Reel: ${JOB_ID}" > dist_out/notes.txt
             NOTES_FILE="dist_out/notes.txt"
           fi
-          gh release create "$TAG" dist_out/* \
-            --title "Reel ${JOB_ID}" \
-            --notes-file "$NOTES_FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Same job_id re-run: replace assets in place. Never delete the previous release first,
+            # so a failed upload cannot lose the earlier reel.
+            gh release upload "$TAG" dist_out/* --clobber
+            gh release edit "$TAG" --title "Reel ${JOB_ID}" --notes-file "$NOTES_FILE" || true
+          else
+            gh release create "$TAG" dist_out/* \
+              --title "Reel ${JOB_ID}" \
+              --notes-file "$NOTES_FILE"
+          fi
