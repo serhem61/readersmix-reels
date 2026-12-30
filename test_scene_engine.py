@@ -12,13 +12,19 @@ Validates:
   - Compatibility: writer hints, Android release contract fields, and workflow YAML
 """
 
+import asyncio
 import json
+import os
 import re
+import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import scene_engine
 import styles
+import tts
 import validate
 import writer
 
@@ -200,13 +206,13 @@ class TestIntelligentSceneEngine(unittest.TestCase):
                 {
                     "dur": 4.2,
                     "words": [
-                        {"word": "لماذا", "start": 0.10, "end": 0.45},
-                        {"word": "تنسى", "start": 0.46, "end": 0.80},
-                        {"word": "ما", "start": 0.82, "end": 0.95},
-                        {"word": "قرأته", "start": 0.96, "end": 1.38},
-                        {"word": "بعد", "start": 1.40, "end": 1.65},
-                        {"word": "ساعة", "start": 1.66, "end": 2.10},
-                        {"word": "واحدة", "start": 2.12, "end": 2.55},
+                        {"text": "لماذا", "start": 0.10, "end": 0.45},
+                        {"text": "تنسى", "start": 0.46, "end": 0.80},
+                        {"text": "ما", "start": 0.82, "end": 0.95},
+                        {"text": "قرأته", "start": 0.96, "end": 1.38},
+                        {"text": "بعد", "start": 1.40, "end": 1.65},
+                        {"text": "ساعة", "start": 1.66, "end": 2.10},
+                        {"text": "واحدة", "start": 2.12, "end": 2.55},
                     ],
                 },
                 {"dur": 4.5, "words": []},
@@ -214,11 +220,11 @@ class TestIntelligentSceneEngine(unittest.TestCase):
                 {
                     "dur": 4.8,
                     "words": [
-                        {"word": "سبعون", "start": 13.30, "end": 13.80},
-                        {"word": "في", "start": 13.82, "end": 13.95},
-                        {"word": "المئة", "start": 13.96, "end": 14.30},
-                        {"word": "خلال", "start": 14.80, "end": 15.15},
-                        {"word": "ساعة", "start": 15.40, "end": 15.85},
+                        {"text": "سبعون", "start": 13.30, "end": 13.80},
+                        {"text": "في", "start": 13.82, "end": 13.95},
+                        {"text": "المئة", "start": 13.96, "end": 14.30},
+                        {"text": "خلال", "start": 14.80, "end": 15.15},
+                        {"text": "ساعة", "start": 15.40, "end": 15.85},
                     ],
                 },
             ]
@@ -234,6 +240,65 @@ class TestIntelligentSceneEngine(unittest.TestCase):
         self.assertGreaterEqual(len(pacing0), 2)
         for i in range(1, len(pacing0)):
             self.assertLessEqual(pacing0[i] - pacing0[i - 1], 2.6)
+
+    def test_emphasis_beats_from_tts_generated_word_data(self):
+        cfg = writer.normalize_config(
+            _sample_reel_cfg(), topic="لماذا يجب عليك تقوية ذاكرتك",
+            job_id="job-tts-emphasis", voice="ar-SA-HamedNeural", music="cinematic",
+        )
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        cfg["_tts"] = tts._offline_fallback(cfg["scenes"])
+        for timed in cfg["_tts"]["scenes"]:
+            for w in timed["words"]:
+                self.assertEqual(set(w), {"text", "start", "end"})
+
+        scene_engine.sync_scene_timings(cfg)
+
+        all_beats = [b for sc in cfg["scenes"] for b in sc["_scene_plan"]["emphasis_beats"]]
+        self.assertGreater(len(all_beats), 0)
+        self.assertTrue(cfg["scenes"][1]["_scene_plan"]["emphasis_beats"])
+        for idx, sc in enumerate(cfg["scenes"]):
+            timed = cfg["_tts"]["scenes"][idx]
+            for beat in sc["_scene_plan"]["emphasis_beats"]:
+                matches = [
+                    w for w in timed["words"]
+                    if w["text"] == beat["matched"] and abs(w["start"] - beat["t_global"]) < 0.002
+                ]
+                self.assertTrue(matches, f"beat does not correspond to a TTS word: {beat}")
+
+    def test_emphasis_beats_from_edge_word_boundary_parser(self):
+        class FakeCommunicate:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def stream(self):
+                yield {"type": "WordBoundary", "offset": 1_000_000, "duration": 3_000_000, "text": "دماغك"}
+                yield {"type": "WordBoundary", "offset": 12_000_000, "duration": 3_000_000, "text": "يحذف"}
+
+        fake_edge = types.SimpleNamespace(Communicate=FakeCommunicate)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict("sys.modules", {"edge_tts": fake_edge}):
+            words = asyncio.run(tts._synth_one("دماغك يحذف", "ar-SA-HamedNeural", "+0%", "+0Hz", Path(tmp) / "a.mp3"))
+
+        self.assertEqual([w["text"] for w in words], ["دماغك", "يحذف"])
+        beats, _ = scene_engine.sync_emphasis_to_words(["يحذف"], words, scene_start=0.0, scene_dur=3.0)
+        self.assertEqual(len(beats), 1)
+        self.assertEqual(beats[0]["matched"], "يحذف")
+        self.assertAlmostEqual(beats[0]["t_local"], 1.2, places=3)
+
+        # Legacy word dictionaries remain supported, while "text" takes precedence.
+        legacy, _ = scene_engine.sync_emphasis_to_words(
+            ["يحذف"], [{"word": "يحذف", "start": 0.8, "end": 1.1}], 0.0, 3.0
+        )
+        self.assertEqual(legacy[0]["matched"], "يحذف")
+        preferred, _ = scene_engine.sync_emphasis_to_words(
+            ["يحذف"], [{"text": "يحذف", "word": "دماغك", "start": 0.8, "end": 1.1}], 0.0, 3.0
+        )
+        self.assertEqual(preferred[0]["matched"], "يحذف")
+
+    def _browser_unavailable(self, message):
+        if os.environ.get("CI") == "true":
+            self.fail(message)
+        self.skipTest(message)
 
     def test_writer_accepts_optional_scene_hints_without_extra_calls(self):
         raw = _sample_reel_cfg()
@@ -280,7 +345,7 @@ class TestIntelligentSceneEngine(unittest.TestCase):
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
-            self.skipTest("playwright not installed")
+            self._browser_unavailable("playwright not installed")
 
         cfg = _sample_reel_cfg()
         styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
@@ -334,11 +399,40 @@ class TestIntelligentSceneEngine(unittest.TestCase):
                 self.assertLess(op_early, 0.2)
                 self.assertGreater(op_late, 0.9)
 
+                # Emphasis must actually render for TTS-shaped word timings.
+                sync_cfg = _sample_reel_cfg()
+                styles.resolve_style_runtime(sync_cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+                sync_cfg["_tts"] = tts._offline_fallback(sync_cfg["scenes"])
+                scene_engine.sync_scene_timings(sync_cfg)
+                sync_page = browser.new_page(viewport={"width": 1080, "height": 1920})
+                sync_page.on("pageerror", lambda e: errs.append(str(e)))
+                sync_page.add_init_script("window.CFG=" + json.dumps(sync_cfg, ensure_ascii=False))
+                sync_page.goto((ROOT / "templates" / "pro.html").as_uri())
+                sync_page.wait_for_function("window.READY===true", timeout=15000)
+                active_js = "[...document.querySelectorAll('#hero .hl-active')].map(e => e.textContent.trim())"
+                for idx in (0, 1):
+                    beats = sync_cfg["scenes"][idx]["_scene_plan"]["emphasis_beats"]
+                    self.assertTrue(beats, f"no emphasis beats for scene {idx}")
+                    selected = beats[0]
+                    beat = selected["t_global"]
+                    target_active = lambda active, word=selected["word"]: any(
+                            a and (word in a or a.strip("؟?!.،") in word.split()) for a in active
+                        )
+                    sync_page.evaluate(f"setT({beat - 0.20:.3f})")
+                    self.assertFalse(target_active(sync_page.evaluate(active_js)))
+                    sync_page.evaluate(f"setT({beat + 0.15:.3f})")
+                    active = sync_page.evaluate(active_js)
+                    self.assertTrue(target_active(active), f"no .hl-active emphasis at spoken beat in scene {idx}: {active}")
+                    after = sync_cfg["_tts"]["scenes"][idx]["end"] - 0.25 if idx == 0 else beat + 0.75
+                    sync_page.evaluate(f"setT({after:.3f})")
+                    self.assertFalse(target_active(sync_page.evaluate(active_js)))
+                sync_page.close()
+
                 browser.close()
                 self.assertEqual(errs, [], f"Browser console errors: {errs}")
         except Exception as exc:
             if "Executable doesn't exist" in str(exc) or "BrowserType.launch" in str(exc):
-                self.skipTest(f"Chromium binary not installed in this environment: {exc}")
+                self._browser_unavailable(f"Chromium binary not installed in this environment: {exc}")
             raise
 
 

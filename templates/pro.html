@@ -857,6 +857,15 @@
     color: #7FE35A !important;
     text-shadow: 0 0 28px rgba(127,227,90,0.65), 0 4px 16px rgba(0,0,0,0.75);
   }
+  body[data-style] #hero .se-wrap .hl.hl-active {
+    color: #EAF3E6 !important;
+    text-shadow: 0 0 14px rgba(127,227,90,0.95), 0 0 30px rgba(127,227,90,0.75) !important;
+  }
+  body[data-style="bold_kinetic"] #hero .se-wrap .hook-w.hl.hl-active {
+    color: #050805 !important;
+    background: #EAF3E6 !important;
+    text-shadow: none !important;
+  }
 
   /* HOOK: Question Spotlight */
   .se-hook-q {
@@ -1361,7 +1370,10 @@
     const words = raw.split(/\s+/).filter(Boolean);
     return '<div class="hook-words" data-qc="title">' + words.map((w, idx) => {
       const cw = w.replace(/[؟?!.,،؛:]/g, "");
-      const isHl = cw && hls.some((h) => h.includes(cw) || cw.includes(h));
+      const isHl = cw && hls.some((h) => {
+        const phrase = h.replace(/[؟?!.,،؛:]/g, "");
+        return phrase.split(/\s+/).includes(cw) || cw === phrase;
+      });
       return '<span class="hook-w' + (isHl ? " hl" : "") + '" data-hw="' + idx + '">' + esc(w) + "</span>";
     }).join("") + "</div>";
   }
@@ -2175,14 +2187,45 @@
         }
       }
     }
-    const hlSpans = heroEl.querySelectorAll(".se-hl-pulse");
+    const hlSpans = heroEl.querySelectorAll(plan ? ".se-hl-pulse, .se-wrap .hl" : ".se-hl-pulse");
+    const normHl = (v) => String(v || "")
+      .replace(/[\u0610-\u061A\u064B-\u065F\u0670]/g, "")
+      .replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/[؟?!.,،؛:]/g, "").toLowerCase().trim();
+    const emphasisBeats = plan && Array.isArray(plan.emphasis_beats) ? plan.emphasis_beats : [];
+    const activeBeatWords = emphasisBeats
+      .filter((b) => {
+        const start = Number(b.t_local || 0);
+        let end = start + 0.45;
+        // Keep multi-word emphasis active while the remaining words of that phrase are spoken.
+        const tokens = normHl(b.word).split(/\s+/).filter(Boolean);
+        if (tokens.length > 1 && Array.isArray(item.words)) {
+          const wi = item.words.findIndex((w) => Math.abs(Number(w.start) - Number(b.t_global)) < 0.03);
+          if (wi >= 0) {
+            for (let k = 1; k < tokens.length && wi + k < item.words.length; k++) {
+              const w = item.words[wi + k];
+              if (normHl(w.text || w.word) !== tokens[k]) break;
+              end = Math.max(end, Number(w.end) - item.start);
+            }
+          }
+        }
+        return localT >= start - 0.06 && localT <= end;
+      })
+      .map((b) => normHl(b.word));
+    const matchesBeat = (sp) => {
+      const t = normHl(sp.textContent);
+      return !!t && activeBeatWords.some((w) => w && ((" " + w + " ").includes(" " + t + " ") || (" " + t + " ").includes(" " + w + " ")));
+    };
+    const anyMatched = Array.from(hlSpans).some(matchesBeat);
     hlSpans.forEach((sp) => {
-      if (emphActive || punch > 0.015) {
-        sp.classList.add("hl-active");
-        sp.style.transform = "scale(" + (1 + punch * 2.2).toFixed(3) + ")";
-      } else {
-        sp.classList.remove("hl-active");
-        sp.style.transform = "scale(1)";
+      let on = emphActive || punch > 0.015;
+      if (emphasisBeats.length && !sp.classList.contains("se-hl-pulse")) {
+        on = activeBeatWords.length > 0 && (anyMatched ? matchesBeat(sp) : true);
+      } else if (emphActive && anyMatched) on = matchesBeat(sp);
+      sp.classList.toggle("hl-active", on);
+      // Hook words animate their own transform below; keep inline highlights inline so Arabic still wraps.
+      if (sp.classList.contains("se-hl-pulse")) {
+        sp.style.transform = on ? "scale(" + (1 + punch * 2.2).toFixed(3) + ")" : "scale(1)";
       }
     });
 

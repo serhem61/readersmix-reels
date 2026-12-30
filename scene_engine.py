@@ -532,7 +532,8 @@ def sync_emphasis_to_words(
                 continue
             target = ew_tokens[0]
             for w in words:
-                w_norm = normalize_ar(str(w.get("word") or ""))
+                w_text = str(w.get("text") or w.get("word") or "")
+                w_norm = normalize_ar(w_text)
                 if not w_norm:
                     continue
                 if target == w_norm or (len(target) >= 3 and (target in w_norm or w_norm in target)):
@@ -543,7 +544,7 @@ def sync_emphasis_to_words(
                         seen_t.add(bucket)
                         beats.append({
                             "word": ew,
-                            "matched": str(w.get("word") or ""),
+                            "matched": w_text,
                             "t_local": round(t_local, 3),
                             "t_global": round(t_global, 3),
                         })
