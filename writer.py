@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+import scene_engine
 import styles
 import validate
 
@@ -191,6 +192,7 @@ def build_user_prompt(topic: str, goal: str, duration: str, style: str = "auto")
         f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) يجب أن يبقى بين "
         f"{spec['words_min']} و {spec['words_max']} كلمة عربية حتى لا يتجاوز الفيديو المدة المطلوبة.\n"
         f"لا تطل التعليق الصوتي. كل مشهد جملة قصيرة واحدة غالبًا.\n"
+        f"يمكنك اختياريًا إضافة الحقول scene_role (hook/story/comparison_explanation/impact_ending) و emphasis (قائمة كلمات مفتاحية من نص المشهد) لكل مشهد.\n"
         f"أعد كائن JSON كاملًا مطابقًا للمواصفات."
     )
 
@@ -377,6 +379,17 @@ def normalize_config(
                 out_sc["graphic"] = _clean_str(sc.get("graphic")).lower()
             if isinstance(sc.get("animation"), dict):
                 out_sc["animation"] = sc.get("animation")
+            sr = _clean_str(sc.get("scene_role")).lower()
+            if sr in scene_engine.SCENE_CATEGORIES:
+                out_sc["scene_role"] = sr
+            lay = _clean_str(sc.get("layout")).lower()
+            if lay in scene_engine.ALL_LAYOUTS:
+                out_sc["layout"] = lay
+            emph = sc.get("emphasis")
+            if isinstance(emph, list):
+                clean_emph = [_clean_str(w) for w in emph if _clean_str(w)][:3]
+                if clean_emph:
+                    out_sc["emphasis"] = clean_emph
             out_sc["narr"] = _clean_str(sc.get("narr"))
             scenes.append(out_sc)
 

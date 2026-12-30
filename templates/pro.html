@@ -835,6 +835,287 @@
     background: radial-gradient(circle at 82% 28%, var(--st-accent) 0%, transparent 56%);
     mix-blend-mode: screen;
   }
+
+  /* =========================================================================
+     Intelligent Cinematic Scene Engine Layouts (Brand-Locked Readers Mix)
+     Palette: #7FE35A, #5EC93B, #4BB42A, #050805, #0B1A0E, #15311B, #EAF3E6
+     Strict RTL Arabic: direction: rtl; letter-spacing: 0;
+     ========================================================================= */
+  .se-wrap {
+    width: 880px; display: flex; flex-direction: column; align-items: center;
+    gap: 20px; direction: rtl; letter-spacing: 0; position: relative;
+  }
+  .se-wrap * { letter-spacing: 0; }
+  .se-wrap .stat-ring-wrap { width: 280px; height: 280px; margin-bottom: 6px; }
+  .se-wrap .stat-ring-wrap svg { width: 280px; height: 280px; }
+  .se-wrap .stat-num { font-size: 96px; }
+  .se-wrap .subtitle { max-width: 780px; }
+  .se-hl-pulse {
+    display: inline-block; transition: none; will-change: transform, text-shadow;
+  }
+  .se-hl-pulse.hl-active {
+    color: #7FE35A !important;
+    text-shadow: 0 0 28px rgba(127,227,90,0.65), 0 4px 16px rgba(0,0,0,0.75);
+  }
+
+  /* HOOK: Question Spotlight */
+  .se-hook-q {
+    width: 880px; padding: 42px 42px 38px; border-radius: 26px;
+    background: linear-gradient(155deg, rgba(11,26,14,0.92), rgba(5,8,5,0.94));
+    border: 2px solid rgba(127,227,90,0.55);
+    box-shadow: 0 26px 64px rgba(0,0,0,0.58), inset 0 1px 0 rgba(127,227,90,0.28);
+    position: relative; overflow: hidden; text-align: center; direction: rtl;
+  }
+  .se-hook-q-mark {
+    position: absolute; top: -18px; left: 26px;
+    font-family: var(--st-font-display), sans-serif;
+    font-size: 210px; font-weight: 900; line-height: 1;
+    color: rgba(127,227,90,0.11); pointer-events: none; user-select: none;
+  }
+  .se-hook-q-bar {
+    width: 110px; height: 6px; border-radius: 999px; margin: 0 auto 22px;
+    background: linear-gradient(90deg, #4BB42A, #7FE35A);
+    box-shadow: 0 0 18px rgba(127,227,90,0.55);
+  }
+  .se-hook-sub-pill {
+    margin-top: 18px; padding: 14px 26px; border-radius: 16px;
+    background: rgba(21,49,27,0.78); border: 1.5px solid rgba(127,227,90,0.32);
+    font-size: 32px; font-weight: 700; color: #EAF3E6; line-height: 1.38;
+    direction: rtl; text-align: center;
+  }
+
+  /* STORY: Parallax Frame & Editorial Lower Third & Typographic Stage */
+  .se-parallax-frame {
+    width: 860px; height: 390px; border-radius: 24px; overflow: hidden;
+    position: relative; border: 2px solid rgba(127,227,90,0.42);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+    background: radial-gradient(circle at 30% 25%, #15311B 0%, #0B1A0E 55%, #050805 100%);
+  }
+  .se-parallax-frame img {
+    width: 114%; height: 114%; object-fit: cover; display: block;
+    margin: -7% 0 0 -7%; will-change: transform;
+  }
+  .se-parallax-overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(5,8,5,0.12) 0%, rgba(5,8,5,0.72) 100%);
+  }
+  .se-depth-deck {
+    width: 860px; padding: 30px 36px; border-radius: 22px; margin-top: -36px; z-index: 3;
+    background: linear-gradient(160deg, rgba(11,26,14,0.95), rgba(5,8,5,0.96));
+    border: 2px solid rgba(127,227,90,0.40); border-right: 7px solid #7FE35A;
+    text-align: right; direction: rtl;
+    box-shadow: 0 22px 54px rgba(0,0,0,0.56);
+  }
+  .se-depth-deck .headline { text-align: right; font-size: 54px; line-height: 1.24; text-shadow: none; }
+  .se-depth-deck .subtitle { text-align: right; font-size: 31px; margin-top: 12px; color: #EAF3E6; opacity: 0.88; text-shadow: none; }
+
+  .se-editorial-lower {
+    width: 880px; margin-top: 180px; padding: 34px 38px; border-radius: 24px;
+    background: linear-gradient(180deg, rgba(11,26,14,0.88), rgba(5,8,5,0.95));
+    border: 1.5px solid rgba(127,227,90,0.38); border-right: 8px solid #7FE35A;
+    text-align: right; direction: rtl;
+    box-shadow: 0 26px 64px rgba(0,0,0,0.62);
+  }
+  .se-editorial-lower .headline { text-align: right; font-size: 58px; line-height: 1.24; }
+  .se-editorial-lower .subtitle { text-align: right; font-size: 32px; margin-top: 14px; color: #EAF3E6; opacity: 0.90; }
+
+  .se-typo-stage {
+    width: 880px; padding: 44px 40px; border-radius: 26px;
+    background: linear-gradient(145deg, rgba(21,49,27,0.72), rgba(5,8,5,0.92));
+    border: 1.5px solid rgba(127,227,90,0.36);
+    text-align: right; direction: rtl; position: relative;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.52);
+  }
+  .se-typo-rule {
+    width: 140px; height: 6px; border-radius: 999px; background: #7FE35A;
+    margin: 20px 0 18px auto; box-shadow: 0 0 18px rgba(127,227,90,0.55);
+  }
+  .se-typo-stage .headline { text-align: right; font-size: 64px; line-height: 1.22; }
+  .se-typo-stage .subtitle { text-align: right; font-size: 33px; color: #EAF3E6; opacity: 0.90; }
+
+  /* STORY: Cinematic Quote */
+  .se-quote-cinema {
+    width: 880px; padding: 46px 44px; border-radius: 26px;
+    background: linear-gradient(160deg, rgba(11,26,14,0.92), rgba(5,8,5,0.94));
+    border: 1.5px solid rgba(127,227,90,0.45); border-right: 9px solid #7FE35A;
+    text-align: right; direction: rtl; position: relative;
+    box-shadow: 0 26px 64px rgba(0,0,0,0.58);
+  }
+  .se-quote-cinema .se-qm {
+    font-family: var(--st-font-display), sans-serif; font-size: 112px; line-height: 0.65;
+    color: #7FE35A; opacity: 0.85; margin-bottom: 18px;
+  }
+  .se-quote-cinema .se-qt {
+    font-family: var(--st-font-display), sans-serif; font-size: 52px; font-weight: 800;
+    line-height: 1.34; color: #EAF3E6;
+  }
+  .se-quote-cinema .se-qa {
+    margin-top: 22px; font-size: 28px; font-weight: 800; color: #7FE35A;
+  }
+
+  /* COMPARISON: Two-Column RTL */
+  .se-two-col {
+    width: 880px; display: grid; grid-template-columns: 1fr 1fr; gap: 22px;
+    direction: rtl; align-items: stretch;
+  }
+  .se-col-card {
+    padding: 30px 26px; border-radius: 22px;
+    background: linear-gradient(170deg, rgba(11,26,14,0.94), rgba(5,8,5,0.95));
+    display: flex; flex-direction: column; gap: 14px; text-align: right; direction: rtl;
+    box-shadow: 0 18px 46px rgba(0,0,0,0.48);
+  }
+  .se-col-card.left-muted { border: 2px solid rgba(174,185,174,0.45); }
+  .se-col-card.right-accent { border: 2.5px solid #7FE35A; box-shadow: 0 18px 48px rgba(127,227,90,0.16); }
+  .se-col-head {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 26px; font-weight: 900;
+  }
+  .se-col-card.left-muted .se-col-head { color: #AEB9AE; }
+  .se-col-card.right-accent .se-col-head { color: #7FE35A; }
+  .se-col-icon {
+    width: 44px; height: 44px; border-radius: 12px; display: flex;
+    align-items: center; justify-content: center; font-size: 24px; font-weight: 900; flex-shrink: 0;
+  }
+  .se-col-card.left-muted .se-col-icon { background: rgba(174,185,174,0.14); color: #AEB9AE; border: 1.5px solid #AEB9AE; }
+  .se-col-card.right-accent .se-col-icon { background: #7FE35A; color: #050805; }
+  .se-col-body {
+    font-family: var(--st-font-display), sans-serif; font-size: 38px; font-weight: 800;
+    line-height: 1.34; color: #EAF3E6;
+  }
+
+  /* COMPARISON: Before / After */
+  .se-ba-stack {
+    width: 880px; display: flex; flex-direction: column; gap: 16px; align-items: center; direction: rtl;
+  }
+  .se-ba-card {
+    width: 100%; padding: 28px 34px; border-radius: 22px; text-align: right; direction: rtl;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.48);
+  }
+  .se-ba-card.before {
+    background: rgba(11,26,14,0.72); border: 2px solid rgba(174,185,174,0.42);
+  }
+  .se-ba-card.after {
+    background: linear-gradient(155deg, rgba(21,49,27,0.92), rgba(11,26,14,0.96));
+    border: 2.5px solid #7FE35A; box-shadow: 0 20px 52px rgba(127,227,90,0.18);
+  }
+  .se-ba-tag {
+    display: inline-block; padding: 6px 18px; border-radius: 999px;
+    font-size: 23px; font-weight: 900; margin-bottom: 10px;
+  }
+  .se-ba-card.before .se-ba-tag { background: rgba(174,185,174,0.16); color: #AEB9AE; }
+  .se-ba-card.after .se-ba-tag { background: #7FE35A; color: #050805; }
+  .se-ba-text {
+    font-family: var(--st-font-display), sans-serif; font-size: 42px; font-weight: 800;
+    line-height: 1.32; color: #EAF3E6;
+  }
+  .se-ba-arrow {
+    width: 62px; height: 62px; border-radius: 50%;
+    background: #0B1A0E; border: 2.5px solid #7FE35A; color: #7FE35A;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px; font-weight: 900; box-shadow: 0 0 22px rgba(127,227,90,0.35);
+  }
+
+  /* EXPLANATION: Visual Diagram (Flow Nodes) */
+  .se-diagram {
+    width: 860px; display: flex; flex-direction: column; align-items: center; gap: 0; direction: rtl;
+  }
+  .se-diag-node {
+    width: 100%; padding: 24px 30px; border-radius: 20px;
+    background: linear-gradient(155deg, rgba(11,26,14,0.94), rgba(5,8,5,0.95));
+    border: 2px solid rgba(127,227,90,0.42);
+    display: flex; align-items: center; gap: 22px; text-align: right;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.44);
+  }
+  .se-diag-node.active {
+    border-color: #7FE35A; background: linear-gradient(155deg, rgba(21,49,27,0.92), rgba(11,26,14,0.96));
+    box-shadow: 0 16px 42px rgba(127,227,90,0.18);
+  }
+  .se-diag-step {
+    width: 58px; height: 58px; border-radius: 16px; flex-shrink: 0;
+    background: rgba(127,227,90,0.14); border: 2px solid #7FE35A; color: #7FE35A;
+    font-family: Mo, sans-serif; font-size: 26px; font-weight: 900;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .se-diag-node.active .se-diag-step { background: #7FE35A; color: #050805; }
+  .se-diag-label {
+    font-family: var(--st-font-display), sans-serif; font-size: 38px; font-weight: 800;
+    line-height: 1.32; color: #EAF3E6;
+  }
+  .se-diag-conn {
+    width: 4px; height: 30px; background: linear-gradient(180deg, #7FE35A, #4BB42A);
+    border-radius: 999px; box-shadow: 0 0 12px rgba(127,227,90,0.45);
+  }
+
+  /* EXPLANATION: Numbered Points */
+  .se-num-list {
+    width: 870px; display: flex; flex-direction: column; gap: 16px; margin-top: 8px; direction: rtl;
+  }
+  .se-num-row {
+    display: flex; align-items: center; gap: 20px; padding: 22px 28px;
+    border-radius: 20px; background: rgba(11,26,14,0.90);
+    border: 2px solid rgba(127,227,90,0.28); text-align: right;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.40);
+  }
+  .se-num-row.done { border-color: #7FE35A; background: rgba(21,49,27,0.88); }
+  .se-num-badge {
+    width: 56px; height: 56px; border-radius: 15px; flex-shrink: 0;
+    background: rgba(127,227,90,0.14); border: 2px solid #7FE35A; color: #7FE35A;
+    font-family: Mo, sans-serif; font-size: 26px; font-weight: 900;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .se-num-row.done .se-num-badge { background: #7FE35A; color: #050805; }
+  .se-num-txt {
+    font-family: var(--st-font-display), sans-serif; font-size: 36px; font-weight: 800;
+    color: #EAF3E6; line-height: 1.32;
+  }
+
+  /* EXPLANATION: Keyword Spotlight */
+  .se-kw-card {
+    width: 880px; padding: 40px 40px; border-radius: 26px;
+    background: linear-gradient(155deg, rgba(11,26,14,0.94), rgba(5,8,5,0.96));
+    border: 2px solid rgba(127,227,90,0.46); text-align: center; direction: rtl;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.56);
+  }
+  .se-kw-pill {
+    display: inline-block; padding: 12px 34px; border-radius: 999px;
+    background: #7FE35A; color: #050805;
+    font-family: var(--st-font-display), sans-serif; font-size: 40px; font-weight: 900;
+    margin-bottom: 22px; box-shadow: 0 10px 30px rgba(127,227,90,0.38);
+  }
+
+  /* IMPACT / ENDING VARIANTS */
+  .se-end-card {
+    width: 880px; padding: 42px 40px; border-radius: 28px;
+    background: linear-gradient(160deg, rgba(21,49,27,0.88), rgba(5,8,5,0.96));
+    border: 2px solid rgba(127,227,90,0.55); text-align: center; direction: rtl;
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+    box-shadow: 0 26px 68px rgba(0,0,0,0.62);
+  }
+  .se-end-seal-row {
+    display: flex; align-items: center; gap: 16px;
+    padding: 10px 26px; border-radius: 999px;
+    background: rgba(5,8,5,0.75); border: 1.5px solid rgba(127,227,90,0.45);
+  }
+  .se-end-seal-row img { width: 42px; height: 42px; border-radius: 50%; }
+  .se-end-seal-row span {
+    font-family: Mo, sans-serif; font-size: 24px; font-weight: 900;
+    color: #7FE35A; letter-spacing: 2px;
+  }
+  .se-end-rule {
+    width: 240px; height: 3px; border-radius: 999px;
+    background: linear-gradient(90deg, transparent, #7FE35A, transparent);
+  }
+  .se-end-prompt {
+    padding: 18px 34px; border-radius: 999px;
+    background: #7FE35A; color: #050805;
+    font-family: var(--st-font-display), sans-serif; font-size: 34px; font-weight: 900;
+    box-shadow: 0 12px 34px rgba(127,227,90,0.40);
+  }
+  .se-end-handle {
+    font-family: Mo, sans-serif; font-size: 22px; font-weight: 700;
+    color: rgba(234,243,230,0.76); direction: ltr;
+  }
+
 </style>
 </head>
 <body>
@@ -1143,6 +1424,258 @@
       }
     }
 
+
+    // ---- INTELLIGENT CINEMATIC SCENE ENGINE (meaning-driven layouts) ----
+    const plan = sc._scene_plan || null;
+    const pLayNow = (plan && plan.layout) || "";
+    if (plan && S.id !== "animated_characters") {
+      const pLay = plan.layout;
+      const emphList = Array.isArray(plan.emphasis) && plan.emphasis.length ? plan.emphasis : (sc.highlight ? [sc.highlight] : []);
+
+      // 1. HOOK CATEGORY
+      if (pLay === "hook_question_spotlight") {
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-hook-q" data-anim="card">' +
+            '<div class="se-hook-q-mark">؟</div>' +
+            '<div class="se-hook-q-bar" data-anim="bar"></div>' +
+            buildKineticHookHTML(sc.title, emphList) +
+            (sc.subtitle ? '<div class="se-hook-sub-pill" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "hook_editorial_split") {
+        const frame = sc.image_uri
+          ? '<div class="se-parallax-frame" data-anim="card"><img data-parallax="1" src="' + sc.image_uri + '" alt=""><div class="se-parallax-overlay"></div>' +
+            (sc.badge ? '<div class="media-frame-tag" data-qc="badge">' + esc(sc.badge) + "</div>" : "") + "</div>"
+          : (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "");
+        html = '<div class="se-wrap">' + frame +
+          '<div class="se-depth-deck" data-anim="title">' +
+            '<div class="headline" data-qc="title">' + hlText(sc.title, emphList) + "</div>" +
+            (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "hook_kinetic_slam") {
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          buildKineticHookHTML(sc.title, emphList) +
+          '<div class="accent-bar" data-anim="bar"></div>' +
+          (sc.subtitle ? '<div class="se-hook-sub-pill" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+
+      // 2. STORY CATEGORY
+      if (pLay === "story_parallax_frame") {
+        const frame = sc.image_uri
+          ? '<div class="se-parallax-frame" data-anim="card"><img data-parallax="1" src="' + sc.image_uri + '" alt=""><div class="se-parallax-overlay"></div>' +
+            (sc.badge ? '<div class="media-frame-tag" data-qc="badge">' + esc(sc.badge) + "</div>" : "") + "</div>"
+          : (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "");
+        html = '<div class="se-wrap">' + frame +
+          '<div class="se-depth-deck" data-anim="title">' +
+            '<div class="headline" data-qc="title">' + hlText(sc.title, emphList) + "</div>" +
+            (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "story_editorial_lower") {
+        html = '<div class="se-wrap">' +
+          '<div class="se-editorial-lower" data-anim="card">' +
+            (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge" style="margin-bottom:14px">' + esc(sc.badge) + "</div>" : "") +
+            '<div class="headline" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" +
+            (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "story_typographic_stage") {
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-typo-stage" data-anim="card">' +
+            '<div class="headline" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" +
+            '<div class="se-typo-rule" data-anim="bar"></div>' +
+            (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "story_quote_cinema") {
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-quote-cinema" data-anim="card">' +
+            '<div class="se-qm">«</div>' +
+            '<div class="se-qt" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" +
+            (sc.author ? '<div class="se-qa" data-qc="author" data-anim="sub">— ' + esc(sc.author) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+
+      // 3. COMPARISON / EXPLANATION CATEGORY
+      if (pLay === "cmp_two_column") {
+        const badLbl = sc.bad_label || "الخطأ الشائع";
+        const goodLbl = sc.good_label || "الصواب";
+        const badTxt = sc.bad || sc.title || "";
+        const goodTxt = sc.good || sc.subtitle || "";
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-two-col">' +
+            '<div class="se-col-card left-muted" data-anim="cmp_bad">' +
+              '<div class="se-col-head"><div class="se-col-icon">✕</div><span>' + esc(badLbl) + "</span></div>" +
+              '<div class="se-col-body" data-qc="cmp_bad">' + esc(badTxt) + "</div>" +
+            "</div>" +
+            '<div class="se-col-card right-accent" data-anim="cmp_good">' +
+              '<div class="se-col-head"><div class="se-col-icon">✓</div><span>' + esc(goodLbl) + "</span></div>" +
+              '<div class="se-col-body" data-qc="cmp_good">' + esc(goodTxt) + "</div>" +
+            "</div>" +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "cmp_before_after") {
+        const bLbl = plan.before_label || sc.bad_label || "قبل";
+        const bTxt = plan.before_text || sc.bad || sc.title || "";
+        const aLbl = plan.after_label || sc.good_label || "بعد";
+        const aTxt = plan.after_text || sc.good || sc.subtitle || "";
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-ba-stack">' +
+            '<div class="se-ba-card before" data-anim="cmp_bad">' +
+              '<div class="se-ba-tag">' + esc(bLbl) + "</div>" +
+              '<div class="se-ba-text" data-qc="cmp_bad">' + esc(bTxt) + "</div>" +
+            "</div>" +
+            '<div class="se-ba-arrow" data-anim="cmp_vs">↓</div>' +
+            '<div class="se-ba-card after" data-anim="cmp_good">' +
+              '<div class="se-ba-tag">' + esc(aLbl) + "</div>" +
+              '<div class="se-ba-text" data-qc="cmp_good">' + hlText(aTxt, emphList) + "</div>" +
+            "</div>" +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "cmp_right_wrong") {
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="cmp-stack">' +
+            '<div class="cmp-card bad" data-anim="cmp_bad"><div class="cmp-badge">✕</div><div><div class="cmp-label">' + esc(sc.bad_label || "الخطأ الشائع") + '</div><div class="cmp-text" data-qc="cmp_bad">' + esc(sc.bad || sc.title || "") + "</div></div></div>" +
+            '<div class="cmp-vs" data-anim="cmp_vs">VS</div>' +
+            '<div class="cmp-card good" data-anim="cmp_good"><div class="cmp-badge">✓</div><div><div class="cmp-label">' + esc(sc.good_label || "الصواب") + '</div><div class="cmp-text" data-qc="cmp_good">' + esc(sc.good || sc.subtitle || "") + "</div></div></div>" +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "exp_numbered_points") {
+        const items = Array.isArray(sc.items) && sc.items.length ? sc.items : [sc.title, sc.subtitle].filter(Boolean);
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          (sc.title ? '<div class="headline med" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" : "") +
+          '<div class="se-num-list">' + items.map((it, idx) =>
+            '<div class="se-num-row" data-chk="' + idx + '">' +
+              '<div class="se-num-badge">0' + (idx + 1) + "</div>" +
+              '<div class="se-num-txt" data-qc="chk_' + idx + '">' + esc(it) + "</div>" +
+            "</div>"
+          ).join("") + "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "exp_visual_diagram") {
+        const nodes = Array.isArray(plan.diagram_nodes) && plan.diagram_nodes.length
+          ? plan.diagram_nodes
+          : [{ step: "01", label: sc.title || "" }, { step: "02", label: sc.subtitle || "" }].filter(n => n.label);
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-diagram">' +
+            nodes.map((nd, idx) =>
+              '<div class="se-diag-node" data-diag="' + idx + '">' +
+                '<div class="se-diag-step">' + esc(nd.step || ("0" + (idx + 1))) + "</div>" +
+                '<div class="se-diag-label" data-qc="diag_' + idx + '">' + hlText(nd.label, emphList) + "</div>" +
+              "</div>" +
+              (idx < nodes.length - 1 ? '<div class="se-diag-conn" data-diag-conn="' + idx + '"></div>' : "")
+            ).join("") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "exp_stat_dashboard") {
+        const circ = (2 * Math.PI * 140).toFixed(1);
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="stat-ring-wrap" data-anim="card">' +
+            '<svg viewBox="0 0 320 320">' +
+            '<circle cx="160" cy="160" r="140" fill="none" stroke="rgba(127,227,90,0.16)" stroke-width="14"/>' +
+            '<circle id="stat-arc" cx="160" cy="160" r="140" fill="none" stroke="#7FE35A" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + circ + '" stroke-dashoffset="' + circ + '"/>' +
+            "</svg>" +
+            '<div class="stat-num" id="stat-val" data-qc="stat_val">0</div>' +
+          "</div>" +
+          '<div class="headline med" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" +
+          (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "exp_keyword_spotlight") {
+        const kw = emphList[0] || sc.badge || "الفكرة الأساسية";
+        html = '<div class="se-wrap">' +
+          (sc.badge ? '<div class="badge" data-qc="badge" data-anim="badge">' + esc(sc.badge) + "</div>" : "") +
+          '<div class="se-kw-card" data-anim="card">' +
+            '<div class="se-kw-pill" data-qc="kw">' + esc(kw) + "</div>" +
+            '<div class="headline med" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" +
+            (sc.subtitle ? '<div class="subtitle" data-qc="subtitle" data-anim="sub" style="margin-top:14px">' + esc(sc.subtitle) + "</div>" : "") +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+
+      // 4. IMPACT / ENDING CATEGORY (3 distinct brand-locked variants)
+      if (pLay === "ending_signature_statement") {
+        const prompt = plan.prompt || sc.cta_text || "تابعنا للمزيد";
+        html = '<div class="se-wrap"><div class="se-end-card" data-anim="card">' +
+          '<div class="se-end-seal-row"><img src="../lib/readersmix-logo.svg" alt="Readers Mix"><span>READERS MIX</span></div>' +
+          (sc.title ? '<div class="headline med" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" : "") +
+          '<div class="se-end-rule" data-anim="bar"></div>' +
+          '<div class="se-end-prompt" data-qc="cta_btn" data-anim="sub">' + esc(prompt) + "</div>" +
+          '<div class="se-end-handle">@readersmix · readersmix.com</div>' +
+          "</div></div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "ending_editorial_seal") {
+        const prompt = plan.prompt || sc.cta_text || "تابعنا للمزيد";
+        html = '<div class="se-wrap">' +
+          '<div class="se-end-rule" data-anim="bar"></div>' +
+          '<div class="cta-logo-wrap" data-anim="orb">' +
+            '<span class="cta-pulse-ring" id="cta-ring-1"></span>' +
+            '<span class="cta-pulse-ring" id="cta-ring-2"></span>' +
+            '<img class="cta-logo" src="../lib/readersmix-logo.svg" alt="Readers Mix">' +
+          "</div>" +
+          '<div class="cta-brand" data-qc="cta_brand">READERS MIX</div>' +
+          (sc.title ? '<div class="headline med" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" : "") +
+          '<div class="se-end-prompt" data-qc="cta_btn" data-anim="card">' + esc(prompt) + "</div>" +
+          '<div class="se-end-handle">@readersmix · readersmix.com</div>' +
+          "</div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+      if (pLay === "ending_kinetic_takeaway") {
+        const prompt = plan.prompt || sc.cta_text || "تابعنا للمزيد";
+        html = '<div class="se-wrap">' +
+          '<div class="se-depth-deck" style="margin-top:0" data-anim="card">' +
+            '<div class="se-end-seal-row" style="margin-bottom:18px;width:fit-content"><img src="../lib/readersmix-logo.svg" alt="Readers Mix"><span>READERS MIX</span></div>' +
+            (sc.title ? '<div class="headline" data-qc="title" data-anim="title">' + hlText(sc.title, emphList) + "</div>" : "") +
+          "</div>" +
+          '<div class="se-end-prompt" data-qc="cta_btn" data-anim="sub">' + esc(prompt) + "</div>" +
+          '<div class="se-end-handle">@readersmix · readersmix.com</div>' +
+          "</div>";
+        heroEl.innerHTML = html;
+        return;
+      }
+    }
+
     // ---- HOOK SCENE (bespoke per style!) ----
     if (sc.type === "hook") {
       if (S.id === "notebook_card") {
@@ -1404,10 +1937,29 @@
     }
   }
 
-  function drawFX(t) {
+  function drawFX(t, item, localT) {
     fxCtx.clearRect(0, 0, 1080, 1920);
     if (S.id === "minimal_editorial" || S.id === "notebook_card") return;
     fxCtx.save();
+    // Subtle brand-locked ambient spotlight that drifts across the scene and pulses on pacing beats
+    const idx = item ? item.index : 0;
+    const gx = 540 + Math.sin(t * 0.45 + idx * 1.3) * 260;
+    const gy = 760 + Math.cos(t * 0.35 + idx * 0.9) * 220;
+    let beatGlow = 0.09;
+    const pBeats = item && item.sc && item.sc._scene_plan && item.sc._scene_plan.pacing_beats;
+    if (Array.isArray(pBeats) && typeof localT === "number") {
+      for (let bi = 0; bi < pBeats.length; bi++) {
+        const dt = localT - Number(pBeats[bi]);
+        if (dt >= 0 && dt < 0.55) {
+          beatGlow = Math.max(beatGlow, 0.09 + 0.07 * Math.sin((dt / 0.55) * Math.PI));
+        }
+      }
+    }
+    const rad = fxCtx.createRadialGradient(gx, gy, 40, gx, gy, 640);
+    rad.addColorStop(0, "rgba(127, 227, 90, " + beatGlow.toFixed(3) + ")");
+    rad.addColorStop(1, "rgba(5, 8, 5, 0)");
+    fxCtx.fillStyle = rad;
+    fxCtx.fillRect(0, 0, 1080, 1920);
     for (const pt of particles) {
       const px = ((pt.x + pt.vx * t) % 1080 + 1080) % 1080;
       const py = ((pt.y + pt.vy * t) % 1920 + 1920) % 1920;
@@ -1549,12 +2101,25 @@
       recTc.textContent = "00:" + String(secs).padStart(2, "0") + ":" + String(ms).padStart(2, "0");
     }
 
+    const plan = sc._scene_plan || null;
+    const pLayNow = (plan && plan.layout) || "";
+    const cm = plan ? plan.camera_motion : (item.index % 2 === 0 ? "push_in" : "pull_out");
     if (sc.image_uri) {
-      const dir = item.index % 2 === 0 ? 1 : -1;
-      const kbScale = dir > 0 ? (1.04 + 0.14 * p) : (1.18 - 0.14 * p);
-      const kbX = dir * (-24 + 48 * p);
-      const kbY = -14 + 28 * p;
+      let kbScale = 1.08, kbX = 0, kbY = 0;
+      if (cm === "push_in") { kbScale = 1.03 + 0.15 * p; kbY = -10 + 18 * p; }
+      else if (cm === "pull_out") { kbScale = 1.18 - 0.13 * p; kbY = 12 - 20 * p; }
+      else if (cm === "pan_rtl") { kbScale = 1.12; kbX = 36 - 72 * p; kbY = -6 + 12 * p; }
+      else if (cm === "pan_ltr") { kbScale = 1.12; kbX = -36 + 72 * p; kbY = 6 - 12 * p; }
+      else if (cm === "drift_up") { kbScale = 1.10 + 0.06 * p; kbY = 28 - 56 * p; }
+      else { kbScale = 1.08 + 0.07 * Math.sin(p * Math.PI); kbX = -18 + 36 * p; kbY = -12 + 24 * p; }
       photoEl.style.transform = "translate3d(" + kbX.toFixed(1) + "px," + kbY.toFixed(1) + "px,0) scale(" + kbScale.toFixed(4) + ")";
+    }
+    const parImg = heroEl.querySelector("[data-parallax='1']");
+    if (parImg) {
+      const px = (cm === "pan_rtl" ? (18 - 36 * p) : (-16 + 32 * p));
+      const py = -10 + 20 * p;
+      const ps = 1.04 + 0.08 * p;
+      parImg.style.transform = "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0) scale(" + ps.toFixed(4) + ")";
     }
 
     const activeWord = updateCaptions(tc, item);
@@ -1598,6 +2163,41 @@
         punch = 0.028;
       }
     }
+    // Word-synchronized emphasis beats from scene_engine
+    let emphActive = false;
+    if (plan && Array.isArray(plan.emphasis_beats)) {
+      for (let bi = 0; bi < plan.emphasis_beats.length; bi++) {
+        const dt = localT - Number(plan.emphasis_beats[bi].t_local || 0);
+        if (dt >= -0.06 && dt <= 0.45) {
+          emphActive = true;
+          punch = Math.max(punch, 0.024 * Math.sin(clamp01((dt + 0.06) / 0.51) * Math.PI));
+          break;
+        }
+      }
+    }
+    const hlSpans = heroEl.querySelectorAll(".se-hl-pulse");
+    hlSpans.forEach((sp) => {
+      if (emphActive || punch > 0.015) {
+        sp.classList.add("hl-active");
+        sp.style.transform = "scale(" + (1 + punch * 2.2).toFixed(3) + ")";
+      } else {
+        sp.classList.remove("hl-active");
+        sp.style.transform = "scale(1)";
+      }
+    });
+
+    // Subtle exit anticipation in final 0.18s before cut (non-final scenes)
+    let exitOp = 1.0;
+    if (item.index < timeline.length - 1 && item.dur > 1.2) {
+      const rem = item.dur - localT;
+      if (rem < 0.18) {
+        const ep = clamp01(rem / 0.18);
+        exitOp = 0.86 + 0.14 * ep;
+        camScale *= (0.988 + 0.012 * ep);
+      }
+    }
+    heroEl.style.opacity = exitOp.toFixed(3);
+
     camScale += punch;
 
     camEl.style.transform = "translate3d(" + camX.toFixed(1) + "px," + camY.toFixed(1) + "px,0) scale(" + camScale.toFixed(4) + ")";
@@ -1626,9 +2226,21 @@
     }
     const titleEl = heroEl.querySelector("[data-anim=title]");
     if (titleEl) {
-      const a = easeOutBack(clamp01((localT + 0.04) / 0.28));
+      const ent = (plan && plan.text_entrance) || "word_rise";
+      const a = easeOutBack(clamp01((localT + 0.04) / 0.30));
+      const ac = easeOutCubic(clamp01((localT + 0.04) / 0.28));
       titleEl.style.opacity = (item.index === 0 ? 1.0 : clamp01((localT + 0.05) / 0.18)).toFixed(3);
-      titleEl.style.transform = "translateY(" + ((1 - a) * 28).toFixed(1) + "px)";
+      titleEl.style.clipPath = "none";
+      if (ent === "split_slide") {
+        titleEl.style.transform = "translateX(" + ((1 - ac) * 46).toFixed(1) + "px)";
+      } else if (ent === "scale_punch") {
+        titleEl.style.transform = "scale(" + (0.88 + 0.12 * a).toFixed(3) + ")";
+      } else if (ent === "mask_reveal") {
+        titleEl.style.transform = "translateY(" + ((1 - ac) * 18).toFixed(1) + "px)";
+        titleEl.style.clipPath = ac < 0.99 ? ("inset(0 0 " + ((1 - ac) * 100).toFixed(1) + "% 0)") : "none";
+      } else {
+        titleEl.style.transform = "translateY(" + ((1 - a) * 28).toFixed(1) + "px)";
+      }
     }
     const cardEl = heroEl.querySelector("[data-anim=card]");
     if (cardEl) {
@@ -1676,7 +2288,7 @@
         const circ = 2 * Math.PI * 140;
         arcEl.style.strokeDashoffset = (circ * (1 - clamp01(sc.ring_pct != null ? sc.ring_pct : 0.85) * cp)).toFixed(1);
       }
-    } else if (sc.type === "compare") {
+    } else if (sc.type === "compare" || pLayNow === "cmp_before_after" || pLayNow === "cmp_two_column" || pLayNow === "cmp_right_wrong") {
       const badEl = heroEl.querySelector("[data-anim=cmp_bad]");
       const vsEl = heroEl.querySelector("[data-anim=cmp_vs]");
       const goodEl = heroEl.querySelector("[data-anim=cmp_good]");
@@ -1686,7 +2298,7 @@
       if (badEl) { badEl.style.opacity = a1.toFixed(3); badEl.style.transform = "translateX(" + ((1 - a1) * 70).toFixed(1) + "px)"; }
       if (vsEl) { vsEl.style.opacity = clamp01((speakLocal - beat2 + 0.10) / 0.16).toFixed(3); vsEl.style.transform = "scale(" + (0.4 + 0.6 * clamp01(a2)).toFixed(3) + ")"; }
       if (goodEl) { goodEl.style.opacity = clamp01((speakLocal - beat2) / 0.16).toFixed(3); goodEl.style.transform = "translateX(" + ((1 - a2) * -70).toFixed(1) + "px)"; }
-    } else if (sc.type === "checklist") {
+    } else if (sc.type === "checklist" || pLayNow === "exp_numbered_points") {
       const rows = heroEl.querySelectorAll("[data-chk]");
       const n = Math.max(1, rows.length);
       rows.forEach((row, idx) => {
@@ -1699,6 +2311,26 @@
       });
     }
 
+    if (pLayNow === "exp_visual_diagram") {
+      const nodes = heroEl.querySelectorAll("[data-diag]");
+      const conns = heroEl.querySelectorAll("[data-diag-conn]");
+      const nn = Math.max(1, nodes.length);
+      nodes.forEach((nd, idx) => {
+        const revT = (idx * speakSpan) / nn;
+        const a = easeOutBack(clamp01((speakLocal - revT + 0.12) / 0.28));
+        const op = idx === 0 ? 1.0 : clamp01((speakLocal - revT + 0.10) / 0.18);
+        nd.style.opacity = op.toFixed(3);
+        nd.style.transform = "translateY(" + ((1 - a) * 28).toFixed(1) + "px)";
+        if (speakLocal >= revT) nd.classList.add("active"); else nd.classList.remove("active");
+      });
+      conns.forEach((cn, idx) => {
+        const revT = ((idx + 0.65) * speakSpan) / nn;
+        const op = clamp01((speakLocal - revT) / 0.20);
+        cn.style.opacity = op.toFixed(3);
+        cn.style.transform = "scaleY(" + (0.2 + 0.8 * op).toFixed(3) + ")";
+      });
+    }
+
     if (S.id === "animated_characters" && animCtx && window.AnimEngine) {
       window.AnimEngine.renderStage(animCtx, item, tc);
     }
@@ -1706,7 +2338,7 @@
       window.RMMotifs.animateMotifs(heroEl, localT);
       window.RMMotifs.animateInfographics(heroEl, localT);
     }
-    drawFX(tc);
+    drawFX(tc, item, localT);
     drawSignatureLayer(tc, item, localT);
     collectLayoutBoxes();
   };

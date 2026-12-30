@@ -481,6 +481,11 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
                 elif not query:
                     query = raw
 
+        plan = sc.get("_scene_plan") if isinstance(sc.get("_scene_plan"), dict) else None
+        if plan and plan.get("visual_mode") == "procedural":
+            # Procedural layout: skip unnecessary stock photo fetch & avoid image spam
+            continue
+
         if query:
             fetch_jobs.append((idx, query))
 
@@ -504,6 +509,7 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
                     fetched[idx] = dict(meta)
 
     attributions = []
+    used_source_urls = set()
     for idx, sc in enumerate(scenes):
         if idx in local_results:
             uri, is_abs, _ = local_results[idx]
@@ -511,6 +517,14 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
             sc["_is_abstract_bg"] = is_abs
         elif idx in fetched:
             meta = fetched[idx]
+            src_url = meta.get("source_url") or meta.get("local_path")
+            if src_url and not meta.get("is_abstract") and src_url in used_source_urls:
+                # Prevent excessive image reuse across scenes in the same reel
+                sc.pop("image_uri", None)
+                sc["_is_abstract_bg"] = True
+                continue
+            if src_url and not meta.get("is_abstract"):
+                used_source_urls.add(src_url)
             sc["image_uri"] = Path(meta["local_path"]).resolve().as_uri()
             sc["_is_abstract_bg"] = bool(meta.get("is_abstract"))
             if meta.get("license") != "GENERATED":
