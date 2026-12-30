@@ -14,6 +14,7 @@ from unittest import mock
 import numpy as np
 
 import gemini_tts
+from test_review_fixes import mock_gemini_http
 import media
 import tts
 import writer
@@ -108,7 +109,7 @@ class TestGeminiBudgetAndCache(unittest.TestCase):
     def test_budget_exhausted_raises_quickly(self):
         gemini_tts._BUDGET["deadline"] = time.monotonic() - 1
         try:
-            with mock.patch("urllib.request.urlopen") as uo:
+            with mock_gemini_http() as uo:
                 with self.assertRaises(gemini_tts.GeminiTTSBudgetExceeded):
                     gemini_tts._call_gemini_tts_api("مرحبا", "k", "Charon", "excited")
                 uo.assert_not_called()
@@ -122,7 +123,7 @@ class TestGeminiBudgetAndCache(unittest.TestCase):
             calls.append(req.full_url)
             raise urllib.error.HTTPError(req.full_url, 429, "rate", {"Retry-After": "0"}, io.BytesIO(b"{}"))
 
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock_gemini_http(side_effect=fake_urlopen):
             with mock.patch("time.sleep"):
                 with self.assertRaises(RuntimeError):
                     gemini_tts._call_gemini_tts_api("مرحبا", "k", "Charon", "excited")

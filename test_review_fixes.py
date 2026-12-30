@@ -5,7 +5,9 @@ import io
 import json
 import os
 import re
+import socket
 import subprocess
+import urllib.request
 import sys
 import tempfile
 import textwrap
@@ -13,6 +15,8 @@ import threading
 import time
 import unittest
 import urllib.error
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +30,152 @@ def response(data):
     r = mock.MagicMock()
     r.__enter__.return_value.read.return_value = json.dumps(data).encode("utf-8")
     return r
+
+
+
+@contextmanager
+def mock_gemini_http(**kwargs):
+    """Adapt in-memory urlopen fakes to the Gemini transport for retry/API tests.
+    Cancellation tests use real child processes and a local HTTP server."""
+    fake = mock.MagicMock(**kwargs)
+
+    def transport(req, timeout):
+        with fake(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    with mock.patch.object(gemini_tts, "_read_json_bounded", side_effect=transport):
+        yield fake
+
+
+class _SlowServer:
+    """Local HTTP server that records when the client closes each connection."""
+
+    def __init__(self, mode="hang"):
+        self.mode = mode
+        self.closed = threading.Event()
+        self.received = threading.Event()
+        self.stop = threading.Event()
+        self.requests = []
+        self.active = 0
+        self.lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.handle_any()
+
+            def do_POST(self):
+                self.handle_any()
+
+            def handle_any(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                with outer.lock:
+                    outer.active += 1
+                    outer.requests.append({
+                        "path": self.path,
+                        "method": self.command,
+                        "key": self.headers.get("x-goog-api-key"),
+                        "body": body,
+                    })
+                outer.received.set()
+                try:
+                    if outer.mode == "ok":
+                        self.reply(200, json.dumps({"models": [{"name": "models/gemini-test-tts"}]}).encode())
+                    elif outer.mode == "http429":
+                        self.reply(429, b"quota exceeded", {"Retry-After": "0"})
+                    elif outer.mode == "404-then-hang":
+                        if ":generateContent" in self.path:
+                            self.reply(404, b"missing")
+                        else:
+                            self.stall()
+                    else:
+                        self.stall()
+                except (BrokenPipeError, ConnectionResetError):
+                    outer.closed.set()
+                finally:
+                    with outer.lock:
+                        outer.active -= 1
+
+            def reply(self, code, data, headers=None):
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+                self.close_connection = True
+
+            def stall(self):
+                if outer.mode in ("dribble",):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", "100000")
+                    self.end_headers()
+                self.connection.settimeout(0.05)
+                while not outer.stop.is_set():
+                    try:
+                        if outer.mode == "dribble":
+                            self.connection.sendall(b" ")
+                        if self.connection.recv(1, socket.MSG_PEEK) == b"":
+                            outer.closed.set()
+                            return
+                    except socket.timeout:
+                        continue
+                    except (ConnectionResetError, BrokenPipeError, OSError):
+                        outer.closed.set()
+                        return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        self.base = gemini_tts.GEMINI_API_BASE
+        gemini_tts.GEMINI_API_BASE = f"http://127.0.0.1:{self.server.server_address[1]}/v1beta"
+        self.proc_list = []
+        real = subprocess.Popen
+
+        def track(*args, **kwargs):
+            proc = real(*args, **kwargs)
+            self.proc_list.append((proc, args, kwargs))
+            return proc
+
+        self.tracker = mock.patch.object(gemini_tts.subprocess, "Popen", side_effect=track)
+        self.tracker.start()
+        self.env = mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1,localhost", "NO_PROXY": "127.0.0.1,localhost"})
+        self.env.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.env.stop()
+        self.tracker.stop()
+        gemini_tts.GEMINI_API_BASE = self.base
+        self.stop.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+
+def write_tone_audio(path):
+    import wave
+    import numpy as np
+    sr = 24000
+    t = np.arange(sr) / sr
+    x = (0.3 * np.sin(2 * np.pi * 220 * t) * 32767).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(x.tobytes())
 
 
 class TestImageLicenses(unittest.TestCase):
@@ -163,13 +313,13 @@ class TestGeminiBudgetBounds(unittest.TestCase):
     def test_discovery_timeout_is_within_shared_budget(self):
         for left, expected in ((100.0, 5.0), (6.0, 5.0)):
             gemini_tts._BUDGET["deadline"] = time.monotonic() + left
-            with mock.patch("urllib.request.urlopen", return_value=response({"models": []})) as uo:
+            with mock_gemini_http(return_value=response({"models": []})) as uo:
                 gemini_tts._discover_tts_models("k")
             self.assertLessEqual(uo.call_args.kwargs["timeout"], expected)
 
     def test_discovery_stops_when_budget_is_below_floor(self):
         gemini_tts._BUDGET["deadline"] = time.monotonic() + 4.0
-        with mock.patch("urllib.request.urlopen") as uo:
+        with mock.patch.object(gemini_tts.subprocess, "Popen") as uo:
             with self.assertRaises(gemini_tts.GeminiTTSBudgetExceeded):
                 gemini_tts._discover_tts_models("k")
             uo.assert_not_called()
@@ -182,36 +332,132 @@ class TestGeminiBudgetBounds(unittest.TestCase):
             raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b"{}"))
 
         gemini_tts._BUDGET["deadline"] = time.monotonic() + 6.0
-        with mock.patch("urllib.request.urlopen", side_effect=fake):
+        with mock_gemini_http(side_effect=fake):
             with self.assertRaises(RuntimeError):
                 gemini_tts._call_gemini_tts_api("مرحبا", "k", "Charon", "excited", models=["m1"])
         self.assertEqual(len(seen), 1)
         self.assertLessEqual(seen[0], 6.0)
 
         gemini_tts._BUDGET["deadline"] = time.monotonic() + 3.0
-        with mock.patch("urllib.request.urlopen") as uo:
+        with mock.patch.object(gemini_tts.subprocess, "Popen") as popen:
             with self.assertRaises(gemini_tts.GeminiTTSBudgetExceeded):
                 gemini_tts._call_gemini_tts_api("مرحبا", "k", "Charon", "excited", models=["m1"])
-            uo.assert_not_called()
+            popen.assert_not_called()
 
-    def test_hung_request_is_abandoned_at_wall_clock_deadline(self):
-        release = threading.Event()
+    def assert_all_children_reaped(self, server):
+        self.assertTrue(server.proc_list)
+        for proc, _args, _kw in server.proc_list:
+            self.assertIsNotNone(proc.poll(), "Gemini HTTP child is still alive")
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(proc.pid, os.WNOHANG)
 
-        def hung(req, timeout=None):
-            release.wait(5)
-            raise TimeoutError("late")
-
-        try:
-            with mock.patch.object(gemini_tts, "MIN_REQUEST_S", 0.05):
-                gemini_tts._BUDGET["deadline"] = time.monotonic() + 0.2
-                with mock.patch("urllib.request.urlopen", side_effect=hung) as uo:
+    def test_timeout_kills_generation_and_closes_connection(self):
+        for mode in ("hang", "dribble"):
+            with self.subTest(mode=mode), _SlowServer(mode) as server:
+                with mock.patch.object(gemini_tts, "MIN_REQUEST_S", 0.1):
+                    budget = 0.8
                     t0 = time.monotonic()
+                    gemini_tts._BUDGET["deadline"] = t0 + budget
                     with self.assertRaises(gemini_tts.GeminiTTSBudgetExceeded):
-                        gemini_tts._call_gemini_tts_api("مرحبا", "k", "Charon", "excited", models=["m1", "m2"])
-                    self.assertLess(time.monotonic() - t0, 2.0)
-                    self.assertEqual(uo.call_count, 1)
+                        gemini_tts._call_gemini_tts_api(
+                            "مرحبا", "secret-test-key", "Charon", "excited", models=["m1", "m2"]
+                        )
+                    elapsed = time.monotonic() - t0
+                self.assertTrue(server.received.is_set())
+                self.assertLess(elapsed, budget + 0.7)
+                self.assertEqual(len(server.proc_list), 1)
+                self.assert_all_children_reaped(server)
+                self.assertTrue(server.closed.wait(1.0), "server did not see the connection close")
+
+    def test_timeout_kills_model_discovery(self):
+        with _SlowServer("dribble") as server:
+            with mock.patch.object(gemini_tts, "MIN_REQUEST_S", 0.1):
+                budget = 0.8
+                t0 = time.monotonic()
+                gemini_tts._BUDGET["deadline"] = t0 + budget
+                with self.assertRaises(gemini_tts.GeminiTTSBudgetExceeded):
+                    gemini_tts._discover_tts_models("secret-test-key")
+                self.assertLess(time.monotonic() - t0, budget + 0.7)
+            self.assertTrue(server.received.is_set())
+            self.assert_all_children_reaped(server)
+            self.assertTrue(server.closed.wait(1.0), "server did not see the connection close")
+
+    def test_edge_fallback_starts_only_after_gemini_child_ended(self):
+        import tts
+        from test_review_fixes import write_tone_audio
+
+        cfg = {"voice_tts": "pro", "scenes": [{"type": "hook", "narr": "ابدأ اليوم."}]}
+        observations = []
+
+        with _SlowServer("dribble") as server, tempfile.TemporaryDirectory() as td:
+            async def fake_edge(text, voice, rate, pitch, out_mp3):
+                observations.append({
+                    "children_alive": [proc.poll() is None for proc, _, _ in server.proc_list],
+                    "closed": server.closed.wait(1.0),
+                })
+                write_tone_audio(out_mp3)
+                return []
+
+            with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "secret-test-key"}):
+                with mock.patch.object(gemini_tts, "MIN_REQUEST_S", 0.1):
+                    with mock.patch.object(gemini_tts, "_budget_s", return_value=0.8):
+                        with mock.patch.object(tts, "_synth_one", side_effect=fake_edge):
+                            with mock.patch("sys.stdout", new_callable=io.StringIO):
+                                res = tts.synthesize_scenes(cfg, td)
+
+            self.assertEqual(res["voice_engine"], "edge_fallback")
+            self.assertEqual(len(observations), 1)
+            self.assertEqual(observations[0]["children_alive"], [False])
+            self.assertTrue(observations[0]["closed"])
+            self.assert_all_children_reaped(server)
+
+    def test_child_ignoring_terminate_is_killed_and_reaped(self):
+        code = (
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "ready")
+            gemini_tts._stop_child(proc)
+            self.assertEqual(proc.returncode, -9)
+            self.assertIsNotNone(proc.poll())
         finally:
-            release.set()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+
+    def test_child_returns_json_and_http_errors_without_exposing_key(self):
+        gemini_tts._BUDGET["deadline"] = time.monotonic() + 30
+        secret = "secret-test-key-123"
+        for mode in ("ok", "http429"):
+            with self.subTest(mode=mode), _SlowServer(mode) as server:
+                req = urllib.request.Request(
+                    gemini_tts.GEMINI_API_BASE + "/models/m1:generateContent",
+                    data=b'{"text":"hello"}',
+                    headers={"Content-Type": "application/json", "x-goog-api-key": secret},
+                    method="POST",
+                )
+                with mock.patch.dict(os.environ, {"VOICE_REF_B64": "private-voice"}):
+                    if mode == "ok":
+                        data = gemini_tts._read_json_bounded(req, 10)
+                        self.assertEqual(data["models"][0]["name"], "models/gemini-test-tts")
+                    else:
+                        with self.assertRaises(urllib.error.HTTPError) as cm:
+                            gemini_tts._read_json_bounded(req, 10)
+                        self.assertEqual(cm.exception.code, 429)
+                        self.assertEqual(cm.exception.headers.get("Retry-After"), "0")
+                        self.assertEqual(cm.exception.read(), b"quota exceeded")
+                self.assertEqual(server.requests[0]["key"], secret)
+                self.assertEqual(server.requests[0]["method"], "POST")
+                self.assertEqual(server.requests[0]["body"], b'{"text":"hello"}')
+                for proc, args, kw in server.proc_list:
+                    self.assertNotIn(secret, repr(args) + repr(kw))
+                    self.assertNotIn("VOICE_REF_B64", kw["env"])
+                self.assert_all_children_reaped(server)
 
     def test_budget_exhaustion_falls_back_to_whole_video_edge(self):
         import tts
