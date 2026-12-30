@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import validate
 import writer
@@ -213,6 +214,121 @@ class TestWriter(unittest.TestCase):
             for k, v in saved.items():
                 if v is not None:
                     os.environ[k] = v
+
+    def test_default_gemini_model_order_and_llm_model_override(self):
+        saved = {k: os.environ.get(k) for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "LLM_API_KEY", "OPENROUTER_API_KEY", "LLM_MODEL")}
+        try:
+            os.environ["GEMINI_API_KEY"] = "test-gemini-key"
+            for k in ("GROQ_API_KEY", "LLM_API_KEY", "OPENROUTER_API_KEY"):
+                os.environ.pop(k, None)
+            os.environ.pop("LLM_MODEL", None)
+            names = [name for name, _ in writer.build_default_providers()]
+            self.assertEqual(names[0], "Gemini/gemini-3.5-flash-lite")
+            self.assertEqual(names[1], "Gemini/gemini-3.5-flash")
+            self.assertIn("Gemini/gemini-3.8-flash", names)
+            self.assertIn("Gemini/gemini-3.6-flash", names)
+            self.assertEqual(names[-2:], ["Gemini/gemini-2.5-flash", "Gemini/gemini-2.5-flash-lite"])
+            os.environ["LLM_MODEL"] = "gemini-3.8-flash"
+            names = [name for name, _ in writer.build_default_providers()]
+            self.assertEqual(names[0], "Gemini/gemini-3.8-flash")
+            self.assertEqual(names.count("Gemini/gemini-3.8-flash"), 1)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_gemini_404_uses_suggested_model_and_hides_key(self):
+        writer._gemini_list_cache.clear()
+        calls = []
+
+        def fake_post(url, payload, headers, timeout=60):
+            calls.append((url, dict(headers)))
+            self.assertNotIn("test-secret-key", url)
+            self.assertEqual(headers.get("x-goog-api-key"), "test-secret-key")
+            if url.endswith("/models/gemini-2.5-flash:generateContent"):
+                raise writer.WriterError(
+                    "HTTP 404 from https://generativelanguage.googleapis.com/v1beta/models/"
+                    "gemini-2.5-flash:generateContent: This model models/gemini-2.5-flash is no "
+                    "longer available to new users. Please update your code to use models/gemini-3.5-flash-lite"
+                )
+            if url.endswith("/models/gemini-3.5-flash-lite:generateContent"):
+                return {"candidates": [{"content": {"parts": [{"text": MOCK_MYTH_RESPONSE}]}}]}
+            raise writer.WriterError(f"unexpected url {url}")
+
+        with mock.patch.object(writer, "_http_post_json", side_effect=fake_post):
+            with mock.patch.object(writer, "_list_gemini_flash_models", return_value=["gemini-3.8-flash"]):
+                text = writer._call_gemini_resilient(
+                    [{"role": "user", "content": "hi"}],
+                    "test-secret-key",
+                    "gemini-2.5-flash",
+                )
+        self.assertIn("خرافة تعدد المهام", text)
+        self.assertTrue(any(url.endswith("/models/gemini-3.5-flash-lite:generateContent") for url, _ in calls))
+        joined = " ".join(url for url, _ in calls)
+        self.assertNotIn("test-secret-key", joined)
+
+    def test_gemini_404_falls_back_to_list_models(self):
+        writer._gemini_list_cache.clear()
+        posts = []
+        gets = []
+
+        def fake_post(url, payload, headers, timeout=60):
+            posts.append(url)
+            self.assertNotIn("test-secret-key", url)
+            if "gemini-2.5-flash-lite:generateContent" in url:
+                raise writer.WriterError(
+                    "HTTP 404 from https://generativelanguage.googleapis.com/v1beta/models/"
+                    "gemini-2.5-flash-lite:generateContent: model is no longer available"
+                )
+            if "gemini-3.8-flash:generateContent" in url:
+                return {"candidates": [{"content": {"parts": [{"text": MOCK_MYTH_RESPONSE}]}}]}
+            raise writer.WriterError(f"HTTP 404 from {url}: gone")
+
+        def fake_get(url, headers, timeout=60):
+            gets.append(url)
+            self.assertNotIn("test-secret-key", url)
+            self.assertEqual(headers.get("x-goog-api-key"), "test-secret-key")
+            self.assertIn("/v1beta/models", url)
+            return {
+                "models": [
+                    {
+                        "name": "models/gemini-3.1-flash-lite",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-3.8-flash",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-3.8-flash-tts",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-3.8-flash",
+                        "supportedGenerationMethods": ["embedContent"],
+                    },
+                ]
+            }
+
+        with mock.patch.object(writer, "_http_post_json", side_effect=fake_post):
+            with mock.patch.object(writer, "_http_get_json", side_effect=fake_get):
+                text = writer._call_gemini_resilient(
+                    [{"role": "user", "content": "hi"}],
+                    "test-secret-key",
+                    "gemini-2.5-flash-lite",
+                )
+                # Second retirement should reuse the cached ListModels result.
+                writer._call_gemini_resilient(
+                    [{"role": "user", "content": "hi"}],
+                    "test-secret-key",
+                    "gemini-2.5-flash-lite",
+                )
+        self.assertIn("خرافة تعدد المهام", text)
+        self.assertEqual(len(gets), 1)
+        self.assertTrue(any("gemini-3.8-flash:generateContent" in url for url in posts))
+        self.assertFalse(any("flash-tts" in url for url in posts))
 
     def test_write_sample_for_preview(self):
         cfg, _ = writer.generate_reel_config(
