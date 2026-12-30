@@ -110,7 +110,18 @@ def score_candidate(query, cand):
     return round(score, 2), f"matched={matched}/{len(q_tokens)}"
 
 
-def _grade_image(im, target_w=1200, target_h=2133, seed_text="rm"):
+GRADE_PROFILES = {
+    "emerald":       {"sat": 0.76, "con": 1.16, "bri": 0.78, "mul": (0.90, 0.96, 0.88), "sh": (0.022, 0.055, 0.030), "mid": (0.020, 0.068, 0.022), "vig": 0.52},
+    "cinema_dark":   {"sat": 0.74, "con": 1.22, "bri": 0.72, "mul": (0.95, 0.91, 0.86), "sh": (0.020, 0.025, 0.038), "mid": (0.055, 0.038, 0.014), "vig": 0.58},
+    "vivid_pop":     {"sat": 1.08, "con": 1.20, "bri": 0.88, "mul": (0.98, 0.97, 1.02), "sh": (0.028, 0.022, 0.055), "mid": (0.024, 0.026, 0.030), "vig": 0.36},
+    "editorial_warm":{"sat": 0.70, "con": 1.08, "bri": 0.94, "mul": (1.03, 0.99, 0.91), "sh": (0.045, 0.038, 0.026), "mid": (0.045, 0.036, 0.020), "vig": 0.24},
+    "slate_story":   {"sat": 0.82, "con": 1.16, "bri": 0.82, "mul": (0.94, 0.95, 1.00), "sh": (0.022, 0.034, 0.058), "mid": (0.044, 0.028, 0.018), "vig": 0.42},
+    "notebook_soft": {"sat": 0.78, "con": 1.10, "bri": 0.84, "mul": (0.95, 0.96, 0.92), "sh": (0.026, 0.036, 0.032), "mid": (0.030, 0.034, 0.024), "vig": 0.38},
+    "cyber_cool":    {"sat": 0.82, "con": 1.24, "bri": 0.74, "mul": (0.86, 0.95, 1.06), "sh": (0.015, 0.032, 0.068), "mid": (0.010, 0.054, 0.072), "vig": 0.54},
+}
+
+
+def _grade_image(im, target_w=1200, target_h=2133, seed_text="rm", grade_mode="emerald"):
     """Apply consistent Readers Mix pro color grade:
     center-cover crop, moody exposure, contrast boost, dark-emerald shadow tint + subtle #7FE35A midtone tint,
     cinematic radial vignette, and light organic film grain."""
@@ -129,28 +140,30 @@ def _grade_image(im, target_w=1200, target_h=2133, seed_text="rm"):
 
     im = im.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-    # Mood-balanced exposure + contrast + restrained saturation
-    im = ImageEnhance.Color(im).enhance(0.76)
-    im = ImageEnhance.Contrast(im).enhance(1.16)
-    im = ImageEnhance.Brightness(im).enhance(0.78)
+    prof = GRADE_PROFILES.get(grade_mode or "emerald", GRADE_PROFILES["emerald"])
+    im = ImageEnhance.Color(im).enhance(prof["sat"])
+    im = ImageEnhance.Contrast(im).enhance(prof["con"])
+    im = ImageEnhance.Brightness(im).enhance(prof["bri"])
 
     arr = np.asarray(im, dtype=np.float32) / 255.0
 
-    # Lift deep shadows into brand dark-emerald (#061009) and tint mid-highs subtly with #7FE35A
     luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
     shadow_w = np.clip(1.0 - luma * 1.6, 0.0, 1.0)
     mid_w = np.clip(1.0 - np.abs(luma - 0.45) * 2.2, 0.0, 1.0)
 
-    arr[:, :, 0] = arr[:, :, 0] * 0.90 + shadow_w * 0.022 + mid_w * 0.020
-    arr[:, :, 1] = arr[:, :, 1] * 0.96 + shadow_w * 0.055 + mid_w * 0.068
-    arr[:, :, 2] = arr[:, :, 2] * 0.88 + shadow_w * 0.030 + mid_w * 0.022
+    mr, mg, mb = prof["mul"]
+    sr, sg, sb = prof["sh"]
+    tr, tg, tb = prof["mid"]
+    arr[:, :, 0] = arr[:, :, 0] * mr + shadow_w * sr + mid_w * tr
+    arr[:, :, 1] = arr[:, :, 1] * mg + shadow_w * sg + mid_w * tg
+    arr[:, :, 2] = arr[:, :, 2] * mb + shadow_w * sb + mid_w * tb
 
     # Smooth cinematic radial vignette (darker edges, brighter focus center-upper)
     yy, xx = np.mgrid[0:target_h, 0:target_w].astype(np.float32)
     nx = (xx / target_w - 0.5) * 2.0
     ny = (yy / target_h - 0.44) * 2.0
     r2 = nx * nx * 0.85 + ny * ny * 0.95
-    vig = np.clip(1.0 - 0.52 * (r2 ** 1.15), 0.28, 1.0)
+    vig = np.clip(1.0 - prof["vig"] * (r2 ** 1.15), 0.28, 1.0)
     arr *= vig[:, :, None]
 
     # Subtle deterministic organic grain
@@ -178,7 +191,7 @@ def _measure_moodiness(im):
     return -10.0
 
 
-def _generate_fallback_bg(out_path, seed_text, w=1200, h=2133):
+def _generate_fallback_bg(out_path, seed_text, w=1200, h=2133, grade_mode="emerald"):
     """Generate a rich dark-emerald abstract bokeh/light-leak image for offline or low-relevance fallback."""
     h_bytes = hashlib.sha256(seed_text.encode("utf-8")).digest()
     img = Image.new("RGB", (w, h), (6, 15, 9))
@@ -202,7 +215,7 @@ def _generate_fallback_bg(out_path, seed_text, w=1200, h=2133):
         draw.ellipse([bx - rad, by - rad, bx + rad, by + rad], fill=col)
 
     img = img.filter(ImageFilter.GaussianBlur(radius=75))
-    img = _grade_image(img, target_w=w, target_h=h, seed_text=seed_text)
+    img = _grade_image(img, target_w=w, target_h=h, seed_text=seed_text, grade_mode=grade_mode)
     img.save(out_path, "JPEG", quality=88, optimize=True)
     return {
         "title": f"Designed abstract dark-emerald background ({seed_text})",
@@ -295,10 +308,11 @@ def _search_wikimedia(query):
     return ranked
 
 
-def fetch_image(query, cache_root):
+def fetch_image(query, cache_root, grade_mode="emerald"):
     """Fetch a relevant, moody CC0/CC-BY photograph for query into cache_root/images/,
     apply consistent brand color grade, or fall back to a designed abstract background."""
-    key = hashlib.sha256(f"{CACHE_VERSION}:{query.strip().lower()}".encode("utf-8")).hexdigest()[:16]
+    gm = grade_mode or "emerald"
+    key = hashlib.sha256(f"{CACHE_VERSION}:{gm}:{query.strip().lower()}".encode("utf-8")).hexdigest()[:16]
     idir = Path(cache_root) / "images"
     idir.mkdir(parents=True, exist_ok=True)
     img_path = idir / f"{key}.jpg"
@@ -355,7 +369,7 @@ def fetch_image(query, cache_root):
 
     if best is not None:
         total, reason, cand, im = best
-        graded = _grade_image(im, target_w=1200, target_h=2133, seed_text=query)
+        graded = _grade_image(im, target_w=1200, target_h=2133, seed_text=query, grade_mode=gm)
         graded.save(img_path, "JPEG", quality=88, optimize=True)
         meta = {
             "query": query,
@@ -419,7 +433,8 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
     if fetch_jobs:
         max_w = min(4, len(fetch_jobs))
         with ThreadPoolExecutor(max_workers=max_w) as ex:
-            futs = {ex.submit(fetch_image, q, cache_root): idx for idx, q in fetch_jobs}
+            grade_mode = (cfg.get("_style") or {}).get("media_grade", "emerald")
+            futs = {ex.submit(fetch_image, q, cache_root, grade_mode): idx for idx, q in fetch_jobs}
             for fut, idx in futs.items():
                 fetched[idx] = fut.result()
 

@@ -1,5 +1,6 @@
 """Readers Mix engine v2 — Config validation (Arabic + English errors & warnings)."""
 from pathlib import Path
+import styles
 
 VALID_TEMPLATES = {"physics", "stick", "formats", "explainer", "pro"}
 VALID_PRO_SCENE_TYPES = {"hook", "image", "stat", "compare", "checklist", "quote", "icon", "cta"}
@@ -7,7 +8,8 @@ VALID_FORMATS = {"countdown", "myth", "quote"}
 VALID_PACKS = {"money", "discipline", "mind"}
 VALID_SFX = {"soft", "minimal", "off"}
 VALID_EXPLAINER_LAYS = {"duo", "solo", "split", "word", "cta"}
-MUSIC_MODES = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "synth", "off"}
+MUSIC_MODES = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "synth", "off", "auto"}
+VALID_STYLES = styles.VALID_STYLES
 
 
 class ConfigError(ValueError):
@@ -58,6 +60,14 @@ def validate_config(cfg, cfg_path=None, root_dir=None):
             f"حزمة صوت غير صالحة '{pack}'. المتاحة: {sorted(VALID_PACKS)} / "
             f"Invalid 'pack'='{pack}'. Allowed: {sorted(VALID_PACKS)}."
         )
+
+    if "style" in cfg and cfg.get("style") is not None:
+        st_norm = styles.normalize_style(cfg.get("style"))
+        if st_norm not in VALID_STYLES:
+            errors.append(
+                f"نمط بصري غير صالح '{cfg.get('style')}'. المتاحة: {sorted(VALID_STYLES)} / "
+                f"Invalid 'style'='{cfg.get('style')}'. Allowed: {sorted(VALID_STYLES)}."
+            )
 
     sfx = cfg.get("sfx", "soft")
     if sfx not in VALID_SFX:
