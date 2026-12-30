@@ -256,8 +256,7 @@ def _search_openverse(query):
         u = r.get("url") or ""
         if not u or u.lower().endswith((".svg", ".gif", ".tif", ".tiff")):
             continue
-        lic = r.get("license")
-        if lic and not license_allowed(f"cc {lic}" if not str(lic).lower().startswith(("cc", "pd")) else lic):
+        if not openverse_license_allowed(r.get("license")):
             continue
         sc, reason = score_candidate(query, r)
         if sc > 0:
@@ -276,6 +275,23 @@ def license_allowed(lic):
     s = re.sub(r"\s+", " ", str(lic or "")).strip()
     s = s.replace("Creative Commons", "CC").strip()
     return bool(_ALLOWED_LICENSE_RE.match(s))
+
+
+def openverse_license_allowed(lic):
+    """Openverse returns short license codes (cc0, by, pdm). Missing licenses are rejected."""
+    if not isinstance(lic, str):
+        return False
+    s = lic.strip().lower()
+    if not s:
+        return False
+    if license_allowed(s):
+        return True
+    return license_allowed(f"cc {s}")
+
+
+def _cached_license_allowed(meta):
+    lic = meta.get("license")
+    return license_allowed(lic) or openverse_license_allowed(lic)
 
 
 def _search_wikimedia(query):
@@ -355,6 +371,8 @@ def fetch_image(query, cache_root, grade_mode="emerald"):
     if img_path.exists() and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not _cached_license_allowed(meta):
+                raise ValueError("cached image has no allowed license")
             meta["local_path"] = str(img_path)
             return meta
         except (ValueError, OSError):

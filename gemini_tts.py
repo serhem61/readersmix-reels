@@ -16,6 +16,8 @@ Key features:
 - Fast, free CPU word-level timing alignment (micro-pause phrase matching + Arabic
   phonological weighting) so word-by-word karaoke captions stay in sync.
 - Respects free-tier rate limits with Retry-After / exponential backoff on 429/503.
+- Every HTTP call (synthesis and model discovery) runs in a small child process, which is
+  killed and reaped on timeout before any retry or fallback starts.
 """
 import base64
 import hashlib
@@ -23,6 +25,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -228,11 +232,17 @@ def resample_mono(sig, src_sr, dst_sr=SR):
 
 def _discover_tts_models(api_key, timeout=20):
     """Query /v1beta/models to discover any newer Gemini TTS models if hardcoded ones 404."""
-    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+    url = f"{GEMINI_API_BASE.rstrip('/')}/models?pageSize=100"
     req = urllib.request.Request(url, headers={"x-goog-api-key": api_key})
+    remaining = _remaining_budget()
+    if remaining is not None:
+        if remaining < MIN_REQUEST_S:
+            raise _budget_error()
+        timeout = min(float(timeout), 5.0, remaining)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        data = _read_json_bounded(req, timeout)
+    except GeminiTTSBudgetExceeded:
+        raise
     except Exception:
         return []
     found = []
@@ -269,6 +279,132 @@ class GeminiTTSBudgetExceeded(RuntimeError):
     pass
 
 
+MIN_REQUEST_S = 5.0
+
+
+def _budget_error():
+    return GeminiTTSBudgetExceeded(
+        f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
+    )
+
+
+# Overridable module attribute so tests can point both endpoints at a local server.
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_HTTP_WORKER = Path(__file__).resolve().with_name("gemini_http_worker.py")
+_CHILD_ENV_KEYS = (
+    "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT",
+    "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+)
+
+
+def _stop_child(proc):
+    """Terminate, then kill if needed, and always reap the child before returning."""
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+    proc.wait()
+
+
+def _read_json_bounded(req, timeout):
+    """Fetch JSON in a separate process with a hard wall-clock limit.
+
+    A thread cannot be cancelled, and urllib's timeout only limits individual socket
+    operations. Killing this child process closes its sockets and ends the request, so no
+    Gemini request is still running when a retry or the edge-tts fallback starts.
+    The request, including the API key, is sent through the child's stdin.
+    """
+    remaining = _remaining_budget()
+    if remaining is None:
+        limit = float(timeout)
+    else:
+        if remaining < MIN_REQUEST_S:
+            raise _budget_error()
+        limit = min(float(timeout), remaining)
+
+    end = time.monotonic() + limit
+    payload = json.dumps({
+        "url": req.full_url,
+        "data": base64.b64encode(req.data).decode("ascii") if req.data is not None else None,
+        "headers": dict(req.header_items()),
+        "method": req.get_method(),
+        "timeout": limit,
+    }).encode("utf-8")
+    # Do not pass the parent's other secrets (e.g. voice reference) to the child.
+    env = {k: os.environ[k] for k in _CHILD_ENV_KEYS if k in os.environ}
+
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(_HTTP_WORKER)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        close_fds=True,
+    )
+    try:
+        try:
+            out, _ = proc.communicate(input=payload, timeout=max(0.0, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            _stop_child(proc)
+            left = _remaining_budget()
+            if left is not None and left < MIN_REQUEST_S:
+                raise _budget_error() from None
+            raise TimeoutError(f"Gemini TTS request exceeded {limit:.1f}s") from None
+        proc.wait()
+    finally:
+        try:
+            _stop_child(proc)
+        finally:
+            for pipe in (proc.stdin, proc.stdout):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+
+    left = _remaining_budget()
+    if left is not None and left <= 0:
+        raise _budget_error()
+    if proc.returncode != 0:
+        raise RuntimeError(f"Gemini TTS HTTP worker exited with code {proc.returncode}")
+    result = json.loads(out.decode("utf-8"))
+    kind = result.get("kind")
+    if kind == "ok":
+        return result["data"]
+
+    def redact(text):
+        text = str(text)
+        for k, v in req.header_items():
+            if k.lower() == "x-goog-api-key" and v:
+                text = text.replace(v, "***")
+        return text
+
+    if kind == "http":
+        headers = {"Retry-After": result["retry_after"]} if result.get("retry_after") else {}
+        raise urllib.error.HTTPError(
+            req.full_url,
+            int(result["code"]),
+            redact(result.get("reason", "")),
+            headers,
+            io.BytesIO(redact(result.get("body", "")).encode("utf-8")),
+        )
+    if kind == "url":
+        raise urllib.error.URLError(redact(result.get("error", "")))
+    if kind == "timeout":
+        raise TimeoutError(redact(result.get("error", "")))
+    raise RuntimeError(redact(result.get("error", "Gemini TTS HTTP worker failed")))
+
+
 def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max_retries=None, timeout=60):
     """Call Gemini TTS REST API with 429/503 retry+backoff and model fallback.
     Returns (float32_mono_44100, used_model)."""
@@ -292,7 +428,7 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
             continue
         tried.add(model)
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        url = f"{GEMINI_API_BASE.rstrip('/')}/models/{model}:generateContent"
         variants = _payload_variants(text, model, voice_name, style_name)
         model_ok = False
 
@@ -302,11 +438,11 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
 
             for attempt in range(max_retries + 1):
                 remaining = _remaining_budget()
-                if remaining is not None and remaining <= 2.0:
+                if remaining is not None and remaining < MIN_REQUEST_S:
                     raise GeminiTTSBudgetExceeded(
                         f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
                     )
-                req_timeout = timeout if remaining is None else max(5.0, min(float(timeout), remaining))
+                req_timeout = timeout if remaining is None else min(float(timeout), remaining)
                 req = urllib.request.Request(
                     url,
                     data=body,
@@ -317,8 +453,7 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                     method="POST",
                 )
                 try:
-                    with urllib.request.urlopen(req, timeout=req_timeout) as resp:
-                        res_data = json.loads(resp.read().decode("utf-8"))
+                    res_data = _read_json_bounded(req, req_timeout)
                     cands = res_data.get("candidates") or []
                     parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
                     audio_part = None
@@ -336,6 +471,8 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                         raise RuntimeError(f"Gemini TTS ({model}) returned too-short audio ({len(sig)} samples)")
                     return resample_mono(sig, src_sr, SR), model
 
+                except GeminiTTSBudgetExceeded:
+                    raise
                 except urllib.error.HTTPError as e:
                     code = e.code
                     err_body = ""
@@ -367,7 +504,7 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                             delay = 2.0 * (2 ** attempt)
                         delay = min(delay, 8.0 if code == 429 else 15.0)
                         remaining = _remaining_budget()
-                        if remaining is not None and delay >= remaining - 2.0:
+                        if remaining is not None and delay > remaining - MIN_REQUEST_S:
                             raise GeminiTTSBudgetExceeded(
                                 f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
                             )
@@ -381,7 +518,7 @@ def _call_gemini_tts_api(text, api_key, voice_name, style_name, models=None, max
                     if attempt < max_retries:
                         delay = min(2.0 * (2 ** attempt), 15.0)
                         remaining = _remaining_budget()
-                        if remaining is not None and delay >= remaining - 2.0:
+                        if remaining is not None and delay > remaining - MIN_REQUEST_S:
                             raise GeminiTTSBudgetExceeded(
                                 f"Gemini TTS time budget ({_budget_s():.0f}s) exhausted; falling back to edge-tts"
                             )

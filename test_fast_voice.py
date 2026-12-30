@@ -22,6 +22,7 @@ def _write_tone_wav(path, seconds=1.0, sr=24000):
 import clone_tts
 import engine
 import gemini_tts
+from test_review_fixes import mock_gemini_http
 import tts
 
 
@@ -158,7 +159,7 @@ class TestGeminiTTS(unittest.TestCase):
             ],
         }
         with tempfile.TemporaryDirectory() as td:
-            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            with mock_gemini_http(side_effect=fake_urlopen):
                 with mock.patch("time.sleep", return_value=None):
                     res = gemini_tts.synthesize_scenes(cfg, Path(td), api_key="test-key")
             self.assertEqual(res["mode"], "gemini_tts")
