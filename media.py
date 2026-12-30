@@ -1,94 +1,251 @@
-"""Readers Mix engine v3 — Free CC0/CC-BY image sourcing (Openverse + Wikimedia Commons)
-with local caching, ATTRIBUTION.txt generation, and offline procedural fallback."""
+"""Readers Mix engine v4 — Free CC0/CC-BY image sourcing (Openverse + Wikimedia Commons)
+with strict relevance scoring, moody-photo preference, consistent brand color grading
+(dark emerald + #7FE35A tint + vignette + subtle grain), and designed abstract fallback."""
 import hashlib
 import io
 import json
 import math
+import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
+import numpy as np
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
-UA = "ReadersMixEngine/3.0 (https://readersmix.com)"
+UA = "ReadersMixEngine/4.0 (https://readersmix.com)"
+CACHE_VERSION = "v4"
+
+STOPWORDS = {
+    "a", "an", "the", "of", "in", "on", "at", "to", "for", "with", "and", "or",
+    "by", "from", "as", "is", "are", "photo", "image", "picture", "dark", "moody",
+    "cinematic", "dramatic", "background", "minimal", "modern", "light", "lighting",
+    "warm", "soft", "close", "up", "closeup", "portrait", "view", "style",
+}
+
+NEGATIVE_KEYWORDS = {
+    "map", "street map", "diagram", "chart", "graph", "screenshot", "logo", "flag",
+    "coat of arms", "stamp", "coin", "scan", "manuscript", "illustration", "drawing",
+    "cartoon", "comic", "vector", "clipart", "meme", "poster", "flyer", "receipt",
+    "newspaper", "blueprint", "floorplan", "plan", "turban", "parade", "carnival",
+    "costume", "festival", "dancing", "dancer", "fish", "fin", "feather", "insect",
+    "bug", "spider", "beetle", "signpost", "billboard", "infographic", "table",
+    "spreadsheet", "document", "textbook", "page", "cover", "brochure", "icon",
+}
 
 
-def _generate_fallback_bg(out_path, seed_text, w=1080, h=1920):
-    """Generate a rich dark-emerald abstract bokeh/light-leak image for offline fallback."""
+def _tokenize(text):
+    words = re.findall(r"[a-z]{3,}", (text or "").lower())
+    return [w for w in words if w not in STOPWORDS]
+
+
+def _stem_match(q_tok, cand_tokens):
+    if q_tok in cand_tokens:
+        return True
+    prefix = q_tok[:4] if len(q_tok) >= 5 else q_tok
+    for ct in cand_tokens:
+        if ct.startswith(prefix) or (len(ct) >= 5 and q_tok.startswith(ct[:4])):
+            return True
+    return False
+
+
+def score_candidate(query, cand):
+    """Score a stock image candidate for relevance, quality, and aspect ratio.
+    Returns (score, reasons). Candidates with score <= 0 should be rejected."""
+    q_tokens = _tokenize(query)
+    raw_q_lower = (query or "").lower()
+    title = str(cand.get("title") or "")
+    tags_raw = cand.get("tags") or []
+    tag_names = [
+        (t.get("name") if isinstance(t, dict) else str(t))
+        for t in tags_raw
+    ]
+    meta_text = f"{title} {' '.join(tag_names)} {cand.get('alt_text') or ''}".lower()
+    cand_tokens = set(_tokenize(meta_text))
+
+    # Reject obvious junk / off-topic imagery unless explicitly requested in the query
+    for bad in NEGATIVE_KEYWORDS:
+        if bad in meta_text and bad not in raw_q_lower:
+            return -100.0, f"rejected_keyword:{bad}"
+
+    # Check token relevance
+    matched = 0
+    for qt in q_tokens:
+        if _stem_match(qt, cand_tokens):
+            matched += 1
+    if q_tokens and matched == 0:
+        return -50.0, "no_query_token_match"
+
+    w = int(cand.get("width") or 0)
+    h = int(cand.get("height") or 0)
+    if w and h:
+        if w < 640 or h < 480:
+            return -40.0, f"too_small:{w}x{h}"
+        aspect = w / float(h)
+        if aspect > 2.35 or aspect < 0.35:
+            return -35.0, f"extreme_aspect:{aspect:.2f}"
+    else:
+        aspect = 1.0
+
+    # Relevance dominates score (never let a giant irrelevant map win by pixel count!)
+    rel_ratio = matched / max(1, len(q_tokens))
+    score = 60.0 * rel_ratio + 22.0 * matched
+
+    # Prefer portrait / 4:5 / square framing for vertical 9:16 reels
+    if 0.50 <= aspect <= 1.05:
+        score += 18.0
+    elif 1.05 < aspect <= 1.55:
+        score += 8.0
+
+    # Resolution bonus (capped so huge images cannot override relevance)
+    if w >= 1000 and h >= 1000:
+        score += 10.0
+    elif w >= 800 and h >= 600:
+        score += 5.0
+
+    # Mood bonus for dark/cinematic/minimal/moody keywords in candidate metadata
+    for mood_kw in ("dark", "shadow", "night", "moody", "silhouette", "minimal", "studio", "dramatic", "black"):
+        if mood_kw in meta_text:
+            score += 4.0
+
+    return round(score, 2), f"matched={matched}/{len(q_tokens)}"
+
+
+def _grade_image(im, target_w=1200, target_h=2133, seed_text="rm"):
+    """Apply consistent Readers Mix pro color grade:
+    center-cover crop, moody exposure, contrast boost, dark-emerald shadow tint + subtle #7FE35A midtone tint,
+    cinematic radial vignette, and light organic film grain."""
+    # Center-cover crop to 9:16 aspect ratio with headroom for Ken Burns motion
+    src_w, src_h = im.size
+    target_ar = target_w / float(target_h)
+    src_ar = src_w / float(src_h)
+    if src_ar > target_ar:
+        new_w = int(round(src_h * target_ar))
+        left = max(0, (src_w - new_w) // 2)
+        im = im.crop((left, 0, left + new_w, src_h))
+    else:
+        new_h = int(round(src_w / target_ar))
+        top = max(0, (src_h - new_h) // 2)
+        im = im.crop((0, top, src_w, top + new_h))
+
+    im = im.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+    # Mood-balanced exposure + contrast + restrained saturation
+    im = ImageEnhance.Color(im).enhance(0.76)
+    im = ImageEnhance.Contrast(im).enhance(1.16)
+    im = ImageEnhance.Brightness(im).enhance(0.78)
+
+    arr = np.asarray(im, dtype=np.float32) / 255.0
+
+    # Lift deep shadows into brand dark-emerald (#061009) and tint mid-highs subtly with #7FE35A
+    luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    shadow_w = np.clip(1.0 - luma * 1.6, 0.0, 1.0)
+    mid_w = np.clip(1.0 - np.abs(luma - 0.45) * 2.2, 0.0, 1.0)
+
+    arr[:, :, 0] = arr[:, :, 0] * 0.90 + shadow_w * 0.022 + mid_w * 0.020
+    arr[:, :, 1] = arr[:, :, 1] * 0.96 + shadow_w * 0.055 + mid_w * 0.068
+    arr[:, :, 2] = arr[:, :, 2] * 0.88 + shadow_w * 0.030 + mid_w * 0.022
+
+    # Smooth cinematic radial vignette (darker edges, brighter focus center-upper)
+    yy, xx = np.mgrid[0:target_h, 0:target_w].astype(np.float32)
+    nx = (xx / target_w - 0.5) * 2.0
+    ny = (yy / target_h - 0.44) * 2.0
+    r2 = nx * nx * 0.85 + ny * ny * 0.95
+    vig = np.clip(1.0 - 0.52 * (r2 ** 1.15), 0.28, 1.0)
+    arr *= vig[:, :, None]
+
+    # Subtle deterministic organic grain
+    seed = int.from_bytes(hashlib.sha256(seed_text.encode("utf-8")).digest()[:4], "big")
+    rng = np.random.default_rng(seed)
+    grain = rng.normal(0.0, 0.014, size=(target_h, target_w, 1)).astype(np.float32)
+    arr = np.clip(arr + grain, 0.0, 1.0)
+
+    return Image.fromarray((arr * 255.0).astype(np.uint8), mode="RGB")
+
+
+def _measure_moodiness(im):
+    """Return a moodiness score: prefers darker, richer photos and penalizes white-background stock."""
+    small = im.resize((120, 120), Image.Resampling.BILINEAR)
+    arr = np.asarray(small, dtype=np.float32)
+    luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    mean_luma = float(np.mean(luma))
+    white_frac = float(np.mean(luma > 235.0))
+    if white_frac > 0.35:
+        return -45.0  # white-box stock photo
+    if mean_luma < 125.0:
+        return 14.0
+    if mean_luma < 165.0:
+        return 6.0
+    return -10.0
+
+
+def _generate_fallback_bg(out_path, seed_text, w=1200, h=2133):
+    """Generate a rich dark-emerald abstract bokeh/light-leak image for offline or low-relevance fallback."""
     h_bytes = hashlib.sha256(seed_text.encode("utf-8")).digest()
-    img = Image.new("RGB", (w, h), (7, 18, 10))
+    img = Image.new("RGB", (w, h), (6, 15, 9))
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # Vertical gradient bands
+    # Deep vertical emerald-slate gradient
     for y in range(0, h, 8):
         p = y / h
-        r = int(8 + 14 * (1 - p))
-        g = int(20 + 34 * math.sin(p * math.pi))
-        b = int(12 + 16 * (1 - p))
+        r = int(6 + 10 * (1 - p))
+        g = int(16 + 32 * math.sin(p * math.pi * 0.9))
+        b = int(10 + 18 * (1 - abs(p - 0.45)))
         draw.rectangle([0, y, w, y + 8], fill=(r, g, b, 255))
 
-    # Glowing bokeh circles seeded deterministically
-    for i in range(9):
+    # Glowing organic aurora orbs seeded deterministically
+    for i in range(10):
         bx = int((h_bytes[(i * 3) % 32] / 255.0) * w)
         by = int((h_bytes[(i * 3 + 1) % 32] / 255.0) * h)
-        rad = 140 + int((h_bytes[(i * 3 + 2) % 32] / 255.0) * 320)
-        is_bright = (i % 3 == 0)
-        col = (127, 227, 90, 48 if is_bright else 26)
+        rad = 180 + int((h_bytes[(i * 3 + 2) % 32] / 255.0) * 380)
+        is_accent = (i % 3 == 0)
+        col = (127, 227, 90, 42 if is_accent else 22)
         draw.ellipse([bx - rad, by - rad, bx + rad, by + rad], fill=col)
 
-    img = img.filter(ImageFilter.GaussianBlur(radius=65))
-    img.save(out_path, "JPEG", quality=88)
+    img = img.filter(ImageFilter.GaussianBlur(radius=75))
+    img = _grade_image(img, target_w=w, target_h=h, seed_text=seed_text)
+    img.save(out_path, "JPEG", quality=88, optimize=True)
     return {
-        "title": f"Generated abstract background ({seed_text})",
+        "title": f"Designed abstract dark-emerald background ({seed_text})",
         "creator": "Readers Mix Engine (procedural)",
         "license": "CC0",
         "source_url": "local://procedural",
         "local_path": str(out_path),
+        "is_abstract": True,
     }
 
 
-def _download_and_fit(url, out_path, max_w=1440, max_h=1920):
+def _download_image(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=14) as resp:
         data = resp.read()
     im = Image.open(io.BytesIO(data)).convert("RGB")
-    if im.width < 400 or im.height < 300:
+    if im.width < 560 or im.height < 420:
         raise ValueError(f"Image too small: {im.width}x{im.height}")
-    # Resize keeping aspect ratio so shortest side covers well without huge memory
-    scale = max(1080 / im.width, 1350 / im.height)
-    scale = min(scale, 1.5)
-    nw = max(720, min(max_w, int(im.width * scale)))
-    nh = max(720, min(max_h, int(im.height * scale)))
-    if im.width > max_w or im.height > max_h:
-        im.thumbnail((max_w, max_h), Image.Resampling.LANCZOS)
-    elif im.width < 900:
-        im = im.resize((nw, nh), Image.Resampling.LANCZOS)
-    im.save(out_path, "JPEG", quality=88, optimize=True)
-    return out_path
+    return im
 
 
 def _search_openverse(query):
     params = urllib.parse.urlencode({
         "q": query,
         "license": "cc0,by",
-        "page_size": 8,
+        "category": "photograph",
+        "page_size": 20,
     })
     url = f"https://api.openverse.org/v1/images/?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=12) as resp:
         d = json.loads(resp.read().decode("utf-8"))
     results = d.get("results") or []
-    # Prefer large photos (jpg/png), avoid svg/gif
     ranked = []
     for r in results:
         u = r.get("url") or ""
-        if not u or u.lower().endswith((".svg", ".gif")):
+        if not u or u.lower().endswith((".svg", ".gif", ".tif", ".tiff")):
             continue
-        w = int(r.get("width") or 0)
-        h = int(r.get("height") or 0)
-        score = (w * h) + (500000 if h >= w else 0)  # slight bonus for portrait
-        ranked.append((score, r))
+        sc, reason = score_candidate(query, r)
+        if sc > 0:
+            ranked.append((sc, reason, r))
     ranked.sort(key=lambda x: x[0], reverse=True)
-    return [r for _, r in ranked]
+    return ranked
 
 
 def _search_wikimedia(query):
@@ -96,8 +253,8 @@ def _search_wikimedia(query):
         "action": "query",
         "generator": "search",
         "gsrnamespace": "6",
-        "gsrsearch": query,
-        "gsrlimit": "6",
+        "gsrsearch": f"{query} filetype:bitmap",
+        "gsrlimit": "12",
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|mime|size",
         "iiurlwidth": "1280",
@@ -108,7 +265,7 @@ def _search_wikimedia(query):
     with urllib.request.urlopen(req, timeout=12) as resp:
         d = json.loads(resp.read().decode("utf-8"))
     pages = list((d.get("query") or {}).get("pages", {}).values())
-    out = []
+    ranked = []
     for p in pages:
         ii = (p.get("imageinfo") or [{}])[0]
         mime = ii.get("mime", "")
@@ -120,19 +277,28 @@ def _search_wikimedia(query):
         meta = ii.get("extmetadata") or {}
         lic = (meta.get("LicenseShortName") or {}).get("value", "CC")
         artist = (meta.get("Artist") or {}).get("value", "Wikimedia Commons")
-        out.append({
+        desc = (meta.get("ImageDescription") or {}).get("value", "")
+        cand = {
             "title": p.get("title", query),
-            "creator": artist[:80],
+            "alt_text": re.sub(r"<[^>]+>", " ", desc)[:240],
+            "creator": re.sub(r"<[^>]+>", " ", artist).strip()[:80] or "Wikimedia Commons",
             "license": lic,
             "url": img_url,
+            "width": ii.get("width", 1280),
+            "height": ii.get("height", 960),
             "foreign_landing_url": ii.get("descriptionurl", img_url),
-        })
-    return out
+        }
+        sc, reason = score_candidate(query, cand)
+        if sc > 0:
+            ranked.append((sc, reason, cand))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    return ranked
 
 
 def fetch_image(query, cache_root):
-    """Fetch a CC0/CC-BY image for query into cache_root/images/, with offline fallback."""
-    key = hashlib.sha256(query.strip().lower().encode("utf-8")).hexdigest()[:16]
+    """Fetch a relevant, moody CC0/CC-BY photograph for query into cache_root/images/,
+    apply consistent brand color grade, or fall back to a designed abstract background."""
+    key = hashlib.sha256(f"{CACHE_VERSION}:{query.strip().lower()}".encode("utf-8")).hexdigest()[:16]
     idir = Path(cache_root) / "images"
     idir.mkdir(parents=True, exist_ok=True)
     img_path = idir / f"{key}.jpg"
@@ -143,42 +309,69 @@ def fetch_image(query, cache_root):
         meta["local_path"] = str(img_path)
         return meta
 
-    candidates = []
+    ranked = []
     try:
-        candidates.extend(_search_openverse(query))
+        ranked.extend(_search_openverse(query))
     except Exception as e:
         print(f"WARN: Openverse search failed for '{query}': {e}")
 
-    if not candidates and len(query.split()) > 2:
-        short_q = " ".join(query.split()[:2])
+    if len(ranked) < 2 and len(_tokenize(query)) > 2:
+        short_q = " ".join(_tokenize(query)[:2])
         try:
-            candidates.extend(_search_openverse(short_q))
+            ranked.extend(_search_openverse(short_q))
         except Exception:
             pass
 
-    if not candidates:
+    if len(ranked) < 2:
         try:
-            candidates.extend(_search_wikimedia(query))
+            ranked.extend(_search_wikimedia(query))
         except Exception as e:
             print(f"WARN: Wikimedia search failed for '{query}': {e}")
 
-    for cand in candidates[:5]:
+    # Deduplicate by URL and sort by relevance score
+    seen_urls = set()
+    unique_ranked = []
+    for sc, reason, cand in sorted(ranked, key=lambda x: x[0], reverse=True):
+        u = cand.get("url")
+        if u and u not in seen_urls:
+            seen_urls.add(u)
+            unique_ranked.append((sc, reason, cand))
+
+    # Inspect up to top 4 relevant candidates and pick the best combination of relevance + moody tone
+    best = None
+    for sc, reason, cand in unique_ranked[:4]:
         try:
-            _download_and_fit(cand["url"], img_path)
-            meta = {
-                "query": query,
-                "title": cand.get("title") or query,
-                "creator": cand.get("creator") or "Unknown",
-                "license": (cand.get("license") or "CC").upper(),
-                "source_url": cand.get("foreign_landing_url") or cand.get("url"),
-                "local_path": str(img_path),
-            }
-            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-            return meta
+            im = _download_image(cand["url"])
+            mood_bonus = _measure_moodiness(im)
+            total = sc + mood_bonus
+            if total < 25.0:
+                continue  # skip glaring white-box or weak matches
+            if best is None or total > best[0]:
+                best = (total, reason, cand, im)
+            if total >= 85.0:
+                break  # strong relevant moody photo found
         except Exception:
             continue
 
-    # Offline / empty fallback
+    if best is not None:
+        total, reason, cand, im = best
+        graded = _grade_image(im, target_w=1200, target_h=2133, seed_text=query)
+        graded.save(img_path, "JPEG", quality=88, optimize=True)
+        meta = {
+            "query": query,
+            "title": cand.get("title") or query,
+            "creator": cand.get("creator") or "Unknown",
+            "license": (cand.get("license") or "CC").upper(),
+            "source_url": cand.get("foreign_landing_url") or cand.get("url"),
+            "local_path": str(img_path),
+            "score": round(total, 1),
+            "match_reason": reason,
+            "is_abstract": False,
+        }
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return meta
+
+    # Designed abstract dark-emerald fallback instead of a bad/irrelevant photo
     meta = _generate_fallback_bg(img_path, query)
     meta["query"] = query
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -186,7 +379,7 @@ def fetch_image(query, cache_root):
 
 
 def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
-    """Resolve local images or fetch CC0/CC-BY images for all scenes in cfg.
+    """Resolve local images or fetch relevant graded CC0/CC-BY images for all scenes in cfg.
     Updates each scene's 'image_uri' (file:// URI) and returns attribution list."""
     attributions = []
     for sc in cfg.get("scenes") or []:
@@ -211,6 +404,7 @@ def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
         if query:
             meta = fetch_image(query, cache_root)
             sc["image_uri"] = Path(meta["local_path"]).resolve().as_uri()
+            sc["_is_abstract_bg"] = bool(meta.get("is_abstract"))
             attributions.append(meta)
 
     return attributions
@@ -220,7 +414,7 @@ def write_attribution(attributions, out_path):
     if not attributions:
         return
     lines = [
-        "Readers Mix Engine v3 — Image Attributions (CC0 / CC-BY)",
+        "Readers Mix Engine v4 — Image Attributions (CC0 / CC-BY)",
         "=" * 56,
         "",
     ]
