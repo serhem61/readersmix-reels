@@ -149,7 +149,7 @@ function dust(t){[...landT.map((lt,i)=>({t:lt,x:gx(J[i].fail?J[i].f:J[i].t),y:su
   const k=(t-d.t)/.55;if(k<0||k>1)return;for(let i=0;i<7;i++){const a=Math.PI*(i/6)+Math.PI,dx=Math.cos(a)*(30+70*k)*(i%2?1.1:.8),dy=Math.sin(a)*(10+26*k);
     ctx.fillStyle=`rgba(234,243,230,${.5*(1-k)})`;ctx.beginPath();ctx.arc(d.x+dx,d.y+dy-4,6+18*k,0,7);ctx.fill()}})}
 function sweat(t){SW.forEach((st,i)=>{const k=t-st;if(k<0||k>.8)return;const o=headOf(pose(st)).head,v=(i%2?1:-1)*(60+i*7);
-  const x=o.x+v*k+(i%2?30:-30),y=o.y-20+(-120*k+900*k*k);ctx.fillStyle=`rgba(190,226,255,${1-k/.8})`;ctx.beginPath();ctx.ellipse(x,y,5,8,0,0,7);ctx.fill()})}
+  const x=o.x+v*k+(i%2?30:-30),y=o.y-20+(-120*k+900*k*k);ctx.fillStyle=`rgba(234,243,230,${1-k/.8})`;ctx.beginPath();ctx.ellipse(x,y,5,8,0,0,7);ctx.fill()})}
 let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const CF=Array.from({length:110},()=>({a:-Math.PI*(.12+.76*rnd()),v:520+700*rnd(),r:rnd()*6,w:(rnd()-.5)*14,c:Math.floor(rnd()*4),s:.8+rnd()*.7}));
 function confetti(t){const k=t-T_CONF;if(k<0||k>3.4)return;const cols=[GR,CH,'#EAF3E6','#4BB42A'];

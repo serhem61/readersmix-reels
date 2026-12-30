@@ -210,7 +210,7 @@ class TestWorkflowFixes(unittest.TestCase):
         self.assertIn("python -m unittest discover", text)
         self.assertNotIn("gh release delete", text)
         self.assertIn("gh release upload", text)
-        self.assertIn("executable_path", text)
+        self.assertIn("p.chromium.launch", text)
         self.assertIn("Could not diff HEAD~1..HEAD", text)
 
 

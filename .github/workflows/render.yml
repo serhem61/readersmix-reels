@@ -145,25 +145,39 @@ jobs:
           # The cache key only hashes requirements.txt (playwright>=1.45 is unpinned), so a newer
           # Playwright may expect a Chromium build that is not in the restored cache. Verify it.
           PW_OK=0
+          PW_DEPS=0
           if [ "$PW_CACHE_HIT" = "true" ]; then
-            if python - <<'PYCHK'
-          import os, sys
+            # Install shared libraries first, so the launch test reflects the cached browser itself.
+            sudo env "PATH=$PATH" python -m playwright install-deps chromium >/dev/null
+            PW_DEPS=1
+            if timeout 20s python - <<'PYCHK'
+          import sys
           from playwright.sync_api import sync_playwright
-          with sync_playwright() as p:
-              sys.exit(0 if os.path.exists(p.chromium.executable_path) else 1)
+          try:
+              with sync_playwright() as p:
+                  b = p.chromium.launch(
+                      headless=True, timeout=10000,
+                      args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"],
+                  )
+                  b.close()
+          except Exception as e:
+              print(f"Cached Chromium launch failed: {e}", file=sys.stderr)
+              sys.exit(1)
           PYCHK
             then
               PW_OK=1
             else
-              echo "Cached Chromium does not match the installed Playwright; reinstalling."
+              echo "Cached Chromium is missing or failed to launch; reinstalling."
             fi
           fi
           if [ "$PW_OK" != "1" ]; then
-            sudo env "PATH=$PATH" python -m playwright install-deps chromium
-            python -m playwright install chromium
-          else
-            # Only install missing Chromium shared libs if not already present on runner
-            sudo env "PATH=$PATH" python -m playwright install-deps chromium >/dev/null
+            if [ "$PW_DEPS" = "1" ]; then
+              # Replace a cached browser that exists but cannot launch.
+              python -m playwright install --force chromium
+            else
+              sudo env "PATH=$PATH" python -m playwright install-deps chromium
+              python -m playwright install chromium
+            fi
           fi
           # apt creates root-only partial/ and lock; make saved .deb files readable by the cache step
           sudo chmod -R a+rX "$HOME/apt-cache" || true
