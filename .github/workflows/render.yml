@@ -82,26 +82,43 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
 
+      - name: Cache apt packages (ffmpeg, fluidsynth, emoji font, Chromium libs)
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-cache
+          key: apt-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v1
+          fail-on-cache-miss: false
+
       - name: Install system dependencies (ffmpeg, fluidsynth, emoji font)
         run: |
+          mkdir -p ~/apt-cache/archives/partial
+          sudo chmod -R a+rwX ~/apt-cache
+          # Keep downloaded .deb files so the cache above can reuse them next run.
+          printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\nDir::Cache::archives "%s/apt-cache/archives";\n' "$HOME" | sudo tee /etc/apt/apt.conf.d/01keep-debs >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fluidsynth fluid-soundfont-gm fonts-noto-color-emoji
 
       - name: Install Python requirements
         run: |
-          python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Cache Playwright Chromium
         id: pw-cache
+        continue-on-error: true
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          fail-on-cache-miss: false
 
       - name: Install Playwright Chromium
         run: |
-          python -m playwright install chromium --with-deps
+          mkdir -p ~/apt-cache/archives/partial
+          sudo chmod -R a+rwX ~/apt-cache
+          printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\nDir::Cache::archives "%s/apt-cache/archives";\n' "$HOME" | sudo tee /etc/apt/apt.conf.d/01keep-debs >/dev/null
+          sudo env "PATH=$PATH" python -m playwright install-deps chromium
+          python -m playwright install chromium
 
       - name: Prepare, write (if topic mode) & validate reel config
         env:
@@ -160,6 +177,17 @@ jobs:
               cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
               if (voice or "").strip().lower() == "clone":
                   cfg["voice_tts"] = "clone"
+                  # App v1.3.0 sends the cloned-voice tone as {"voice_style": "excited|calm|neutral"}
+                  # base64-encoded in config_b64 (topic mode otherwise ignores config_b64).
+                  if cfg_b64:
+                      try:
+                          extra = json.loads(base64.b64decode(cfg_b64).decode("utf-8"))
+                          style = str(extra.get("voice_style", "")).strip().lower() if isinstance(extra, dict) else ""
+                          if style in ("excited", "calm", "neutral"):
+                              cfg["voice_style"] = style
+                              print(f"Clone voice style: {style}")
+                      except Exception as e:
+                          print(f"Ignoring config_b64 in topic mode ({e}); using default voice style.")
                   cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               job_id = safe_id
           elif cfg_b64:
