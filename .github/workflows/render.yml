@@ -86,7 +86,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache@v4
         with:
-          path: ~/apt-cache
+          path: ~/apt-cache/archives/*.deb
           key: apt-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v2
           fail-on-cache-miss: false
 
@@ -137,6 +137,8 @@ jobs:
             # Only install missing Chromium shared libs if not already present on runner
             sudo env "PATH=$PATH" python -m playwright install-deps chromium >/dev/null
           fi
+          # apt creates root-only partial/ and lock; make saved .deb files readable by the cache step
+          sudo chmod -R a+rX "$HOME/apt-cache" || true
 
       - name: Prepare, write (if topic mode) & validate reel config
         env:
@@ -272,7 +274,10 @@ jobs:
           RMR_RENDER_WORKERS: "4"
           VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
           VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
-          VOXCPM_DEMO_BUDGET_S: "480"
+          PYTHONUNBUFFERED: "1"
+          VOXCPM_DEMO_BUDGET_S: "150"
+          VOXCPM_DEMO_CALL_TIMEOUT_S: "75"
+          RMR_CLONE_TIMEOUT_S: "180"
         run: |
           python engine.py "$CONFIG_FILE" --no-strict-qc
 
