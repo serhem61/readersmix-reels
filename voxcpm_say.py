@@ -19,7 +19,7 @@ Requires only Python 3 stdlib. ffmpeg is optional but recommended.
 Network access to huggingface.co Spaces is required.
 """
 import argparse, http.client, io, json, os, re, shutil, subprocess, sys
-import tempfile, time, urllib.parse, urllib.request, uuid, wave
+import tempfile, threading, time, urllib.parse, urllib.request, uuid, wave
 
 BASE = "https://openbmb-voxcpm-demo.hf.space"
 CHUNK_LIMIT = 120  # characters per generation chunk
@@ -215,13 +215,46 @@ def _demo_deadline():
     """Share one ~20 minute retry budget across all demo calls in this process."""
     global _DEMO_DEADLINE
     if _DEMO_DEADLINE is None:
-        budget = float(os.environ.get("VOXCPM_DEMO_BUDGET_S", "480"))
+        budget = float(os.environ.get("VOXCPM_DEMO_BUDGET_S", "150"))
         _DEMO_DEADLINE = time.time() + max(60.0, budget)
     return _DEMO_DEADLINE
 
 
+def _call_timeout_s():
+    """Wall-clock cap for one demo generation call.
+
+    The public demo can hold a request open for about 3 minutes and then answer
+    HTTP 503. urllib's timeout is per socket read, so keep-alives do not stop that.
+    """
+    try:
+        return max(15.0, float(os.environ.get("VOXCPM_DEMO_CALL_TIMEOUT_S", "75")))
+    except ValueError:
+        return 75.0
+
+
+def _generate_once_limited(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0):
+    """Run generate_once, but give up after VOXCPM_DEMO_CALL_TIMEOUT_S seconds."""
+    timeout_s = _call_timeout_s()
+    box = {}
+
+    def worker():
+        try:
+            box["data"] = generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_value)
+        except Exception as exc:
+            box["err"] = exc
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    thread.join(timeout_s)
+    if thread.is_alive():
+        raise TimeoutError("demo call timed out after %.0fs" % timeout_s)
+    if "err" in box:
+        raise box["err"]
+    return box.get("data")
+
+
 def generate(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0):
-    """Retry the public demo patiently on 503/queue errors, up to ~20 minutes total."""
+    """Retry the public demo on 503/queue errors, within the shared demo budget."""
     deadline = _demo_deadline()
     delay = 15.0
     attempt = 0
@@ -229,7 +262,7 @@ def generate(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0
     while time.time() < deadline:
         attempt += 1
         try:
-            return generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_value)
+            return _generate_once_limited(op, text, control, ref_path, use_prompt, prompt_text, cfg_value)
         except Exception as e:
             last = e
             remaining = deadline - time.time()

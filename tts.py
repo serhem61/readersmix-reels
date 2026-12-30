@@ -22,7 +22,7 @@ DEFAULT_EDGE_RATE = "+7%"
 DEFAULT_EDGE_PITCH = "+1Hz"
 CTA_MAX_DUR_S = 3.1
 # Reduced from 1800s (30m) to 540s (9m) default so a congested public demo never stalls a job for 25+ min.
-CLONE_TIMEOUT_S = int(os.environ.get("RMR_CLONE_TIMEOUT_S", "540"))
+CLONE_TIMEOUT_S = int(os.environ.get("RMR_CLONE_TIMEOUT_S", "180"))
 
 EDGE_STYLE_PROSODY = {
     "excited": ("+7%", "+1Hz"),
