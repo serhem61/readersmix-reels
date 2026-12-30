@@ -20,7 +20,7 @@ DEFAULT_VOICE = "pro"
 DEFAULT_EDGE_VOICE = "ar-SA-HamedNeural"
 DEFAULT_EDGE_RATE = "+7%"
 DEFAULT_EDGE_PITCH = "+1Hz"
-CTA_MAX_DUR_S = 3.1
+CTA_MAX_DUR_S = 1.95
 # Reduced from 1800s (30m) to 540s (9m) default so a congested public demo never stalls a job for 25+ min.
 CLONE_TIMEOUT_S = int(os.environ.get("RMR_CLONE_TIMEOUT_S", "180"))
 
@@ -375,7 +375,7 @@ def synthesize_scenes(cfg, cache_root):
         is_hook = idx == 0 or sc.get("type") == "hook"
         lead_s = 0.05 if is_hook else 0.08
         pause_s = float(sc.get("pause", 0.28 if is_cta else (0.14 if is_hook else 0.18)))
-        min_dur = float(sc.get("min_dur", 2.3 if is_cta else 1.5))
+        min_dur = float(sc.get("min_dur", 1.65 if is_cta else 1.5))
 
         tempo_scale = 1.0
         if mp3 and mp3.exists():

@@ -831,6 +831,25 @@ class Mixer:
             elif k == "flash":
                 w, pn = self.whoosh(0.22, 900, 3200, -0.2, 0.2)
                 self.add(w, t, pn, 0.22)
+            elif k == "sonic_logo":
+                # Warm, modern 3-note Readers Mix broadcast chime (D5 -> F#5 -> A5 + gentle D4 bloom)
+                notes = [(0.00, 587.33, 0.34, -0.18), (0.14, 739.99, 0.36, 0.0), (0.28, 880.00, 0.52, 0.18)]
+                for dt_n, freq, dur_n, pan_n in notes:
+                    n_s = int(dur_n * SR)
+                    tm = self.tt(n_s)
+                    atk = np.minimum(tm / 0.014, 1.0)
+                    dec = np.exp(-tm / (dur_n * 0.42))
+                    tone = (
+                        np.sin(2 * np.pi * freq * tm)
+                        + 0.24 * np.sin(2 * np.pi * (freq * 2.0) * tm) * np.exp(-tm / 0.09)
+                        + 0.10 * np.sin(2 * np.pi * (freq * 0.5) * tm)
+                    ) * atk * dec
+                    self.add(self.nrm(tone), t + dt_n, pan_n, 0.24)
+                # Subtle warm low broadcast pad underneath
+                n_b = int(0.65 * SR)
+                tb = self.tt(n_b)
+                bloom = np.sin(2 * np.pi * 293.66 * tb) * np.minimum(tb / 0.04, 1.0) * np.exp(-tb / 0.28)
+                self.add(self.nrm(bloom), t + 0.02, 0.0, 0.14)
             elif k == "cta":
                 # Subtle warm resolving chime on end card
                 self.add(self.thud(82, 36, 0.48, 0.18), t, 0, 0.50)
@@ -898,6 +917,37 @@ class Mixer:
         with wave.open(str(path), "wb") as w:
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
             w.writeframes((np.clip(self.out, -1.0, 1.0) * 32767).astype("<i2").tobytes())
+
+
+
+def compute_voice_envelope(voice_path, fps=30):
+    """Precompute a compact per-frame normalized voice amplitude envelope (0..1) for visual waves."""
+    try:
+        import voice as V
+        v = V.decode(str(voice_path), 16000, 1)
+        if v is None or len(v) == 0:
+            return []
+        mono = np.abs(v.reshape(-1).astype(np.float32))
+        hop = max(1, int(round(16000 / max(1, int(fps)))))
+        n_frames = max(1, int(np.ceil(len(mono) / hop)))
+        pad = n_frames * hop - len(mono)
+        if pad > 0:
+            mono = np.pad(mono, (0, pad))
+        rms = np.sqrt(np.mean(mono.reshape(n_frames, hop) ** 2, axis=1))
+        peak = float(np.percentile(rms, 96)) if len(rms) > 4 else float(rms.max())
+        if peak < 1e-5:
+            return [0.0] * n_frames
+        norm = np.clip(rms / (peak * 1.05), 0.0, 1.0)
+        # Gentle attack/release smoothing so waves feel fluid and organic
+        out = np.zeros_like(norm)
+        prev = 0.0
+        for i, val in enumerate(norm):
+            alpha = 0.55 if val > prev else 0.28
+            prev = prev + alpha * (float(val) - prev)
+            out[i] = prev
+        return [round(float(x), 2) for x in out]
+    except Exception:
+        return []
 
 
 def build(events, cfg, wav_path):

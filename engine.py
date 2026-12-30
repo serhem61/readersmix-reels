@@ -22,6 +22,7 @@ from playwright.sync_api import sync_playwright
 
 import audio
 import media
+import styles
 import qc
 import tts
 import validate
@@ -47,8 +48,8 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css",
-        "lib/readersmix-logo.svg", "tts.py", "gemini_tts.py", "media.py",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/motifs.js", "templates/mascot.js",
+        "lib/readersmix-logo.svg", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
         fp = ROOT / rel
@@ -64,6 +65,10 @@ def prepare_config(cfg_path, run_voice=True):
         raise FileNotFoundError(f"ملف الإعداد غير موجود: {cfg_file} / Config file not found: {cfg_file}")
     cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
     validate.assert_valid_config(cfg, cfg_path=cfg_file, root_dir=ROOT)
+    if cfg.get("template") == "pro":
+        st = styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT)
+        if isinstance(cfg.get("music"), str) and cfg["music"].strip().lower() == "auto":
+            cfg["music"] = st.get("suggested_music", "cinematic")
 
     cfg_dir = cfg_file.parent
     if cfg.get("voice"):
@@ -79,7 +84,7 @@ def prepare_config(cfg_path, run_voice=True):
         cfg["music"] = str(mp)
 
     need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
-    need_media = (cfg.get("template") == "pro")
+    need_media = (cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters")
 
     # Run independent TTS synthesis and CC0/CC-BY media fetching concurrently
     if need_tts and need_media:
@@ -107,6 +112,8 @@ def prepare_config(cfg_path, run_voice=True):
     if cfg.get("template") == "pro":
         cfg.setdefault("fps", 30)
         cfg.setdefault("crf", 21)
+        if cfg.get("voice") and not cfg.get("_voice_env"):
+            cfg["_voice_env"] = audio.compute_voice_envelope(cfg["voice"], fps=int(cfg.get("fps") or 30))
     else:
         cfg.setdefault("fps", 30)
 

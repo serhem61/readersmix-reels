@@ -27,10 +27,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+import styles
 import validate
 
-VALID_TRANSITIONS = ["cut", "zoom_blur", "whip_left", "whip_right", "flash", "light_leak"]
-VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off"}
+VALID_TRANSITIONS = ["cut", "zoom_blur", "zoom_punch", "whip_left", "whip_right", "flash", "light_leak", "fade_color", "mask_wipe", "glitch"]
+VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off", "auto"}
 
 GOAL_LABELS_AR = {
     "auto": "تلقائي (يحدّده المحرك حسب العنوان)",
@@ -141,6 +142,22 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
    - "question": سؤال تفاعلي قصير للتعليقات.
    - "hashtags": قائمة 5 إلى 7 وسوم عربية مناسبة تتضمن "#ReadersMix" و"#ريدرز_ميكس".
    - "pack": إحدى القيم ("mind", "discipline", "money") حسب طبيعة الموضوع.
+   - "motif" لكل مشهد: اختر رمزًا بصريًا يطابق فكرة المشهد من هذه القائمة فقط: brain, memory, book, clock, money, heart, chip, chart, target, lightbulb, eye, moon, sun, key, lock, ladder, mountain, path, hourglass, calendar, pen, speech, people, scale, flame, leaf, globe, rocket, shield, puzzle, headphones, microphone, star, compass, battery, checklist.
+   - "graphic" اختياري لكل مشهد من: motif, counter, ring, bars, timeline, checklist, versus.
+   - "mascot" اختياري لكل مشهد لتفاعل شخصية ريدرز ميكس: {"show": true/false, "expr": "happy|shocked|thinking|sad|talking", "gesture": "wave|point|think|celebrate|shrug|react"}.
+   - "style": اختر النمط البصري الأنسب للموضوع والهدف من بين:
+     * "cinematic_dark": لعلم النفس والغموض والفراسة والقصص العميقة والوثائقي.
+     * "bold_kinetic": للنصائح العملية والقوائم والعادات والإنتاجية والتحفيز السريع.
+     * "minimal_editorial": للاقتباسات وملخصات الكتب والفلسفة والحكم الهادئة.
+     * "split_story": للمقارنات (قبل/بعد، خطأ/صواب) والقصص والسير والتجارب.
+     * "notebook_card": للشرح التعليمي والدراسة والخطوات والملخصات المنظمة.
+     * "news_tech": للتقنية والذكاء الاصطناعي والخرافات والحقائق الصادمة والأخبار.
+     * "animated_characters": للمواقف اليومية المضحكة والطريفة والقصص السريعة والمواقف النفسية (شخصيات كرتونية ثنائية الأبعاد متحركة).
+   - إذا كان "style" هو "animated_characters": أضف لكل مشهد حقل "animation" فيه:
+     * "bg": إحدى الخلفيات ("forest", "room", "street", "night_sky", "office", "desert")
+     * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"skeleton|man|woman|cat|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
+     * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
+     * "props": قائمة اختيارية {"kind":"speech|thought|icon|arrow|desk", "text":"نص أو إيموجي", "x":0.5, "y":0.36, "start":0.1, "end":0.9}
 
 أعد JSON نقيًا فقط دون أي نص قبله أو بعده ودون علامات markdown."""
 
@@ -149,7 +166,7 @@ class WriterError(RuntimeError):
     """Raised when AI script generation fails."""
 
 
-def build_user_prompt(topic: str, goal: str, duration: str) -> str:
+def build_user_prompt(topic: str, goal: str, duration: str, style: str = "auto") -> str:
     duration = normalize_duration(duration)
     spec = DURATION_SPEC.get(duration, DURATION_SPEC["medium"])
     goal_desc = GOAL_LABELS_AR.get(goal, goal or GOAL_LABELS_AR["auto"])
@@ -158,9 +175,16 @@ def build_user_prompt(topic: str, goal: str, duration: str) -> str:
         if not goal or goal == "auto"
         else f"الهدف/النبرة المطلوبة: {goal_desc}. صمّم بنية المشاهد وأنواعها بما يخدم هذا الهدف."
     )
+    st_norm = styles.normalize_style(style)
+    style_instruction = (
+        f"النمط البصري المطلوب: {st_norm}."
+        if st_norm != "auto"
+        else "اختر أفضل نمط بصري في حقل style بما يناسب الموضوع ونبرته."
+    )
     return (
         f"عنوان الموضوع: {topic.strip()}\n"
         f"{goal_instruction}\n"
+        f"{style_instruction}\n"
         f"المدة المستهدفة: {spec['label_ar']} ({spec['target_sec']}) — "
         f"عدد المشاهد: من {spec['scenes_min']} إلى {spec['scenes_max']} مشاهد "
         f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) يجب أن يبقى بين "
@@ -213,13 +237,33 @@ def normalize_config(
     voice: str,
     music: str,
     duration: str = "medium",
+    style: str = "auto",
+    goal: str = "auto",
 ) -> dict[str, Any]:
     """Normalize LLM JSON into a clean, engine-v3-ready pro config dict."""
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or "reel").strip("-") or "reel"
     pack = _clean_str(raw.get("pack"), "mind")
     if pack not in validate.VALID_PACKS:
         pack = "mind"
-    music_val = music if music in VALID_MUSIC else "cinematic"
+    req_style = styles.normalize_style(style)
+    raw_style = styles.normalize_style(raw.get("style"))
+    if req_style in styles.STYLE_PACKS:
+        resolved_style = req_style
+    elif raw_style in styles.STYLE_PACKS:
+        resolved_style = raw_style
+    else:
+        resolved_style = styles.select_style(
+            topic=topic,
+            goal=goal,
+            tone=_clean_str(raw.get("inferred_goal")),
+            cfg=raw,
+            requested="auto",
+        )
+    suggested_music = styles.STYLE_PACKS[resolved_style]["suggested_music"]
+    if not music or music == "auto":
+        music_val = suggested_music
+    else:
+        music_val = music if music in VALID_MUSIC else suggested_music
     voice_clean = (voice or "pro").strip()
     if voice_clean.lower() == "clone":
         voice_tts = "clone"
@@ -324,6 +368,14 @@ def normalize_config(
                 if not out_sc.get("title"):
                     out_sc["title"] = question
 
+            if sc.get("motif"):
+                out_sc["motif"] = _clean_str(sc.get("motif")).lower()
+            if sc.get("mascot") is not None:
+                out_sc["mascot"] = sc.get("mascot")
+            if sc.get("graphic"):
+                out_sc["graphic"] = _clean_str(sc.get("graphic")).lower()
+            if isinstance(sc.get("animation"), dict):
+                out_sc["animation"] = sc.get("animation")
             out_sc["narr"] = _clean_str(sc.get("narr"))
             scenes.append(out_sc)
 
@@ -332,6 +384,7 @@ def normalize_config(
         "title": title,
         "inferred_goal": inferred_goal,
         "template": "pro",
+        "style": resolved_style,
         "pack": pack,
         "music": music_val,
         "sfx": "soft",
@@ -700,6 +753,7 @@ def generate_reel_config(
     duration: str = "medium",
     voice: str = "pro",
     music: str = "cinematic",
+    style: str = "auto",
     job_id: str = "reel",
     llm_call: Callable[[list[dict[str, str]]], str] | None = None,
     max_repairs: int = 2,
@@ -732,7 +786,7 @@ def generate_reel_config(
     for prov_name, caller in providers:
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_prompt(topic_clean, goal, duration)},
+            {"role": "user", "content": build_user_prompt(topic_clean, goal, duration, style=style)},
         ]
         for attempt in range(max_repairs + 1):
             try:
@@ -750,6 +804,8 @@ def generate_reel_config(
                     voice=voice,
                     music=music,
                     duration=duration,
+                    style=style,
+                    goal=goal,
                 )
                 errs = strict_validate_generated(cfg, duration=duration)
             except Exception as parse_err:
@@ -783,7 +839,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--goal", default="auto", help="Optional goal/tone")
     ap.add_argument("--duration", default="medium", help="Duration target: short, medium, long, or seconds")
     ap.add_argument("--voice", default="pro", help="Voice: pro (natural Gemini Arabic), clone (owner voice), or Edge-TTS voice ID")
-    ap.add_argument("--music", default="cinematic", help="Music mode")
+    ap.add_argument("--music", default="cinematic", help="Music mode (or auto)")
+    ap.add_argument("--style", default="auto", help="Visual style pack: auto or one of " + ", ".join(styles.STYLE_ORDER))
     ap.add_argument("--job-id", default="reel", help="Job ID / config name")
     ap.add_argument("--out-config", required=True, help="Output path for validated config.json")
     ap.add_argument("--out-script", default="", help="Optional output path for readable script.txt")
@@ -796,6 +853,7 @@ def main(argv: list[str] | None = None) -> int:
             duration=args.duration,
             voice=args.voice,
             music=args.music,
+            style=args.style,
             job_id=args.job_id,
         )
     except WriterError as e:

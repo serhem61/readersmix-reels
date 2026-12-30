@@ -39,9 +39,14 @@ on:
         default: "pro"
         type: string
       music:
-        description: "Background music mode (cinematic, ambient, lofi, pad, upbeat, tension, off)"
+        description: "Background music mode (auto, cinematic, ambient, lofi, pad, upbeat, tension, off)"
         required: false
         default: "cinematic"
+        type: string
+      style:
+        description: "Visual style pack (auto, cinematic_dark, bold_kinetic, minimal_editorial, split_story, notebook_card, news_tech, animated_characters)"
+        required: false
+        default: "auto"
         type: string
       config_b64:
         description: "Base64-encoded JSON reel configuration (used when mode=config)"
@@ -115,6 +120,7 @@ jobs:
       - name: Install system dependencies & Playwright Chromium
         env:
           INPUT_MUSIC: ${{ inputs.music }}
+          INPUT_STYLE: ${{ inputs.style }}
           PW_CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
         run: |
           mkdir -p ~/apt-cache/archives/partial
@@ -149,6 +155,7 @@ jobs:
           INPUT_DURATION: ${{ inputs.duration }}
           INPUT_VOICE: ${{ inputs.voice }}
           INPUT_MUSIC: ${{ inputs.music }}
+          INPUT_STYLE: ${{ inputs.style }}
           INPUT_CONFIG_B64: ${{ inputs.config_b64 }}
           INPUT_CONFIG_PATH: ${{ inputs.config_path }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
@@ -172,6 +179,7 @@ jobs:
           duration = (os.environ.get("INPUT_DURATION") or "medium").strip()
           voice = (os.environ.get("INPUT_VOICE") or "pro").strip()
           music = (os.environ.get("INPUT_MUSIC") or "cinematic").strip()
+          style_in = (os.environ.get("INPUT_STYLE") or "auto").strip()
           cfg_b64 = (os.environ.get("INPUT_CONFIG_B64") or "").strip()
           cfg_path_in = (os.environ.get("INPUT_CONFIG_PATH") or "configs/pro-habits.json").strip()
 
@@ -188,6 +196,7 @@ jobs:
                   "--duration", writer.normalize_duration(duration),
                   "--voice", voice or "pro",
                   "--music", music or "cinematic",
+                  "--style", style_in or "auto",
                   "--job-id", safe_id,
                   "--out-config", str(cfg_file),
                   "--out-script", str(script_file),
@@ -208,6 +217,10 @@ jobs:
                       if style in ("excited", "calm", "neutral"):
                           cfg["voice_style"] = style
                           print(f"Voice style: {style}")
+                      vis_style = str(extra.get("style", "")).strip() if isinstance(extra, dict) else ""
+                      if vis_style and vis_style.lower() != "auto":
+                          cfg["style"] = vis_style
+                          print(f"Visual style override from config_b64: {vis_style}")
                   except Exception as e:
                       print(f"Ignoring config_b64 in topic mode ({e}); using default voice style.")
               cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -219,6 +232,8 @@ jobs:
               cfg["name"] = safe_id
               if (voice or "").strip().lower() == "clone":
                   cfg["voice_tts"] = "clone"
+              if style_in and style_in.lower() != "auto":
+                  cfg["style"] = style_in
               cfg_file = Path("jobs") / f"{safe_id}.json"
               cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               script_file = Path("jobs") / f"{safe_id}_script.txt"
@@ -342,6 +357,7 @@ jobs:
               "script": script_text,
               "voice_engine": result.get("voice_engine") or "",
               "voice_style": result.get("voice_style") or cfg.get("voice_style") or "",
+              "style": cfg.get("resolved_style") or cfg.get("style") or "auto",
               "qc_warnings": qc_warnings,
               "qc_advisory": True,
           }
