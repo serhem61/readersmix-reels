@@ -163,6 +163,18 @@ class TestWriter(unittest.TestCase):
         errs = writer.strict_validate_generated(cfg, duration="short")
         self.assertEqual(errs, [])
 
+    def test_clone_voice_sets_voice_tts_clone(self):
+        cfg, _ = writer.generate_reel_config(
+            topic="خرافة تعدد المهام",
+            duration="short",
+            voice="clone",
+            job_id="rm-test-clone",
+            llm_call=lambda msgs: MOCK_MYTH_RESPONSE,
+        )
+        self.assertEqual(cfg["voice_tts"], "clone")
+        errs, _ = validate.validate_config(cfg)
+        self.assertEqual(errs, [])
+
     def test_repair_loop_recovers_from_bad_first_attempt(self):
         calls = []
         def flaky_llm(msgs):

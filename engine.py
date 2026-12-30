@@ -34,7 +34,7 @@ def compute_cache_hash(cfg, tmpl_name):
     }
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
-    for rel in (f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "lib/readersmix-logo.svg", "tts.py", "media.py"):
+    for rel in (f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "lib/readersmix-logo.svg", "tts.py", "media.py", "voxcpm_say.py", "clone_tts.py"):
         fp = ROOT / rel
         if fp.exists():
             h.update(fp.read_bytes())

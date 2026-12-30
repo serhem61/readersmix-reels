@@ -34,7 +34,7 @@ on:
         default: "medium"
         type: string
       voice:
-        description: "Arabic Edge-TTS voice ID"
+        description: "Arabic Edge-TTS voice ID, or clone for the owner's cloned voice (صوتي المستنسخ)"
         required: false
         default: "ar-SA-HamedNeural"
         type: string
@@ -158,12 +158,17 @@ jobs:
               if rc != 0:
                   sys.exit(rc)
               cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+              if (voice or "").strip().lower() == "clone":
+                  cfg["voice_tts"] = "clone"
+                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               job_id = safe_id
           elif cfg_b64:
               raw_bytes = base64.b64decode(cfg_b64)
               cfg = json.loads(raw_bytes.decode("utf-8"))
               safe_id = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or cfg.get("name") or "reel").strip("-") or "reel"
               cfg["name"] = safe_id
+              if (voice or "").strip().lower() == "clone":
+                  cfg["voice_tts"] = "clone"
               cfg_file = Path("jobs") / f"{safe_id}.json"
               cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               script_file = Path("jobs") / f"{safe_id}_script.txt"
@@ -181,6 +186,9 @@ jobs:
                   sys.exit(1)
               cfg_file = Path(changed[-1])
               cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+              if (voice or "").strip().lower() == "clone":
+                  cfg["voice_tts"] = "clone"
+                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               job_id = re.sub(r"[^a-zA-Z0-9_-]", "-", cfg.get("name") or cfg_file.stem).strip("-") or "reel"
               script_file = Path("jobs") / f"{job_id}_script.txt"
               script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
@@ -191,6 +199,10 @@ jobs:
                   sys.exit(1)
               cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
               job_id = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or cfg.get("name") or cfg_file.stem).strip("-") or "reel"
+              if (voice or "").strip().lower() == "clone":
+                  cfg["voice_tts"] = "clone"
+                  cfg_file = Path("jobs") / f"{job_id}.json"
+                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               script_file = Path("jobs") / f"{job_id}_script.txt"
               script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
 
@@ -208,6 +220,8 @@ jobs:
       - name: Render reel with engine v3
         env:
           NO_STRICT_QC: ${{ inputs.no_strict_qc }}
+          VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
+          VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
         run: |
           FLAGS=""
           if [ "$NO_STRICT_QC" = "true" ]; then

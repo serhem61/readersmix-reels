@@ -181,6 +181,14 @@ def normalize_config(
     if pack not in validate.VALID_PACKS:
         pack = "mind"
     music_val = music if music in VALID_MUSIC else "cinematic"
+    voice_clean = (voice or "ar-SA-HamedNeural").strip()
+    if voice_clean.lower() == "clone":
+        voice_tts = "clone"
+    else:
+        voice_tts = {
+            "voice": voice_clean or "ar-SA-HamedNeural",
+            "rate": "+14%",
+        }
 
     title = _clean_str(raw.get("title")) or topic.strip()
     inferred_goal = _clean_str(raw.get("inferred_goal")) or "تثقيفي"
@@ -287,10 +295,7 @@ def normalize_config(
         "sfx": "soft",
         "fps": 30,
         "crf": 22,
-        "voice_tts": {
-            "voice": voice or "ar-SA-HamedNeural",
-            "rate": "+14%",
-        },
+        "voice_tts": voice_tts,
         "emoji": emoji,
         "summary": summary,
         "question": question,
@@ -577,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--topic", required=True, help="Arabic topic title")
     ap.add_argument("--goal", default="auto", help="Optional goal/tone")
     ap.add_argument("--duration", default="medium", choices=["short", "medium"], help="Duration target")
-    ap.add_argument("--voice", default="ar-SA-HamedNeural", help="Edge-TTS Arabic voice ID")
+    ap.add_argument("--voice", default="ar-SA-HamedNeural", help="Edge-TTS Arabic voice ID, or clone for the owner's cloned voice")
     ap.add_argument("--music", default="cinematic", help="Music mode")
     ap.add_argument("--job-id", default="reel", help="Job ID / config name")
     ap.add_argument("--out-config", required=True, help="Output path for validated config.json")

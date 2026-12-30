@@ -5,11 +5,14 @@ import asyncio
 import hashlib
 import json
 import subprocess
+import threading
 import wave
 from pathlib import Path
 import numpy as np
 
 SR = 44100
+DEFAULT_EDGE_VOICE = "ar-SA-HamedNeural"
+CLONE_TIMEOUT_S = 420  # ~7 minutes total for the cloned-voice path
 
 RECOMMENDED_VOICES = {
     "ar-SA-HamedNeural": "سعودي — رجالي عميق وواثق (ممتاز للمحتوى المعرفي والتحفيزي)",
@@ -20,6 +23,7 @@ RECOMMENDED_VOICES = {
     "ar-DZ-AminaNeural": "جزائري — نسائي",
     "ar-AE-HamdanNeural": "إماراتي — رجالي فصيح",
     "ar-JO-TaimNeural": "أردني — رجالي متزن",
+    "clone": "صوتي (مستنسخ) — صوت صاحب القناة عبر VoxCPM",
 }
 
 
@@ -28,16 +32,52 @@ def _parse_tts_cfg(cfg):
     if not raw:
         return None
     if raw is True:
-        return {"voice": "ar-SA-HamedNeural", "rate": "+5%", "pitch": "+0Hz"}
+        return {"voice": DEFAULT_EDGE_VOICE, "rate": "+5%", "pitch": "+0Hz"}
     if isinstance(raw, str):
-        return {"voice": raw, "rate": "+5%", "pitch": "+0Hz"}
+        voice = raw.strip()
+        if voice.lower() == "clone":
+            return {"voice": "clone", "rate": "+5%", "pitch": "+0Hz"}
+        return {"voice": voice, "rate": "+5%", "pitch": "+0Hz"}
     if isinstance(raw, dict):
+        voice = str(raw.get("voice", DEFAULT_EDGE_VOICE)).strip()
+        if voice.lower() == "clone":
+            voice = "clone"
         return {
-            "voice": str(raw.get("voice", "ar-SA-HamedNeural")),
+            "voice": voice or DEFAULT_EDGE_VOICE,
             "rate": str(raw.get("rate", "+5%")),
             "pitch": str(raw.get("pitch", "+0Hz")),
         }
     return None
+
+
+def _clone_fallback_warning(reason):
+    print(
+        "تحذير: تعذّر استخدام الصوت المستنسخ (%s)؛ سيتم الرجوع لصوت edge-tts الافتراضي %s حتى لا يفشل الفيديو. / "
+        "WARNING: cloned voice failed (%s); falling back to default edge-tts voice %s so the video can finish."
+        % (reason, DEFAULT_EDGE_VOICE, reason, DEFAULT_EDGE_VOICE)
+    )
+
+
+def _run_clone_with_timeout(cfg, cache_root, timeout_s=CLONE_TIMEOUT_S):
+    """Run clone_tts in a daemon thread so a hung demo cannot stall the whole job."""
+    import clone_tts
+
+    box = {}
+
+    def worker():
+        try:
+            box["data"] = clone_tts.synthesize_scenes_clone(cfg, cache_root)
+        except Exception as exc:
+            box["err"] = exc
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    thread.join(timeout_s)
+    if thread.is_alive():
+        raise TimeoutError("cloned voice timed out after %ss" % timeout_s)
+    if "err" in box:
+        raise box["err"]
+    return box.get("data")
 
 
 def _decode_mp3_to_float(mp3_path, sr=SR):
@@ -170,6 +210,18 @@ def _offline_fallback(scenes):
 def synthesize_scenes(cfg, cache_root):
     """Synthesize per-scene Arabic TTS audio and return timing + caption data.
     Returns None if voice_tts is not enabled in cfg."""
+    import clone_tts
+    if clone_tts.is_clone_cfg(cfg):
+        try:
+            cloned = _run_clone_with_timeout(cfg, cache_root)
+            if cloned:
+                return cloned
+            _clone_fallback_warning("empty clone result")
+        except Exception as e:
+            _clone_fallback_warning(e)
+        cfg = dict(cfg)
+        cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": "+5%", "pitch": "+0Hz"}
+
     tcfg = _parse_tts_cfg(cfg)
     if not tcfg:
         return None
