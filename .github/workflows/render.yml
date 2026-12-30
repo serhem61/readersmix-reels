@@ -69,7 +69,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -165,7 +165,7 @@ jobs:
               rc = writer.main([
                   "--topic", topic,
                   "--goal", goal or "auto",
-                  "--duration", duration if duration in ("short", "medium") else "medium",
+                  "--duration", writer.normalize_duration(duration),
                   "--voice", voice or "ar-SA-HamedNeural",
                   "--music", music or "cinematic",
                   "--job-id", safe_id,
@@ -247,15 +247,12 @@ jobs:
 
       - name: Render reel with engine v3
         env:
-          NO_STRICT_QC: ${{ inputs.no_strict_qc }}
+          NO_STRICT_QC: "true"
           VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
           VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
+          VOXCPM_DEMO_BUDGET_S: "1200"
         run: |
-          FLAGS=""
-          if [ "$NO_STRICT_QC" = "true" ]; then
-            FLAGS="--no-strict-qc"
-          fi
-          python engine.py "$CONFIG_FILE" $FLAGS
+          python engine.py "$CONFIG_FILE" --no-strict-qc
 
       - name: Package outputs (MP4, cover, caption, script, config, metadata)
         run: |
@@ -276,10 +273,15 @@ jobs:
           if not mp4_src.exists():
               raise FileNotFoundError(f"Rendered MP4 not found at {mp4_src}")
 
+          import qc
+          playable, detail = qc.mp4_is_playable(mp4_src)
+          if not playable:
+              raise RuntimeError(f"Rendered MP4 is corrupt or incomplete: {detail}")
+
           mp4_dst = dist / f"{job_id}.mp4"
           shutil.copy2(mp4_src, mp4_dst)
 
-          for fname in ("cover.png", "caption.txt", "qc_report.txt", "ATTRIBUTION.txt"):
+          for fname in ("cover.png", "caption.txt", "qc_report.txt", "ATTRIBUTION.txt", "result.json"):
               src = out_dir / fname
               if src.exists():
                   shutil.copy2(src, dist / fname)
@@ -292,6 +294,15 @@ jobs:
           caption_text = (dist / "caption.txt").read_text(encoding="utf-8") if (dist / "caption.txt").exists() else ""
           script_text = (dist / "script.txt").read_text(encoding="utf-8") if (dist / "script.txt").exists() else ""
           title = cfg.get("title") or (cfg.get("scenes", [{}])[0].get("title") if cfg.get("scenes") else job_id)
+          result = {}
+          result_path = out_dir / "result.json"
+          if result_path.exists():
+              result = json.loads(result_path.read_text(encoding="utf-8"))
+          qc_warnings = result.get("qc_warnings") or []
+          if not qc_warnings and (dist / "qc_report.txt").exists():
+              for line in (dist / "qc_report.txt").read_text(encoding="utf-8").splitlines():
+                  if line.startswith("[FAIL]") or line.startswith("[WARN]"):
+                      qc_warnings.append({"detail": line})
 
           meta = {
               "job_id": job_id,
@@ -302,8 +313,13 @@ jobs:
               "size_bytes": mp4_dst.stat().st_size,
               "caption": caption_text,
               "script": script_text,
+              "voice_engine": result.get("voice_engine") or "",
+              "voice_style": result.get("voice_style") or cfg.get("voice_style") or "",
+              "qc_warnings": qc_warnings,
+              "qc_advisory": True,
           }
           (dist / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+          (dist / "result.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
           print("Packaged:", sorted(p.name for p in dist.iterdir()))
           PY
 

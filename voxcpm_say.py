@@ -208,20 +208,41 @@ def generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_valu
     return download(op, url)
 
 
+_DEMO_DEADLINE = None
+
+
+def _demo_deadline():
+    """Share one ~20 minute retry budget across all demo calls in this process."""
+    global _DEMO_DEADLINE
+    if _DEMO_DEADLINE is None:
+        budget = float(os.environ.get("VOXCPM_DEMO_BUDGET_S", "1200"))
+        _DEMO_DEADLINE = time.time() + max(60.0, budget)
+    return _DEMO_DEADLINE
+
+
 def generate(op, text, control, ref_path, use_prompt, prompt_text, cfg_value=2.0):
+    """Retry the public demo patiently on 503/queue errors, up to ~20 minutes total."""
+    deadline = _demo_deadline()
+    delay = 15.0
+    attempt = 0
     last = None
-    for attempt in (1, 2):
+    while time.time() < deadline:
+        attempt += 1
         try:
             return generate_once(op, text, control, ref_path, use_prompt, prompt_text, cfg_value)
         except Exception as e:
             last = e
-            if attempt == 1:
-                print("attempt 1 failed (%s); waiting 20s and retrying once…" % e,
-                      file=sys.stderr)
-                time.sleep(20)
-    raise RuntimeError("generation failed after 2 attempts: %s\n"
+            remaining = deadline - time.time()
+            if remaining <= 5:
+                break
+            wait = min(delay, remaining)
+            print("demo attempt %d failed (%s); waiting %.0fs before retry…" % (attempt, e, wait),
+                  file=sys.stderr)
+            time.sleep(wait)
+            delay = min(delay * 1.6, 120.0)
+    raise RuntimeError("generation failed after %d attempts: %s\n"
                        "The free public demo may be busy or down; wait a few "
-                       "minutes and run the same command again." % last)
+                       "minutes and run the same command again." % (attempt, last))
 
 
 def to_wav(data):

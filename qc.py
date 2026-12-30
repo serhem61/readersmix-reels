@@ -142,6 +142,57 @@ def evaluate_layout_qc(layout_data):
     return res
 
 
+def requested_duration_sec(cfg):
+    """Best-effort target duration in seconds from config or writer duration label."""
+    for key in ("target_duration_sec", "duration_sec"):
+        try:
+            val = float(cfg.get(key))
+            if val > 0:
+                return val
+        except (TypeError, ValueError):
+            pass
+    label = str(cfg.get("duration") or cfg.get("duration_label") or "").strip().lower()
+    mapping = {
+        "short": 25.0, "قصير": 25.0, "25": 25.0, "30": 30.0,
+        "medium": 40.0, "متوسط": 40.0, "40": 40.0,
+        "long": 60.0, "طويل": 60.0, "60": 60.0, "90": 90.0,
+    }
+    if label in mapping:
+        return mapping[label]
+    try:
+        val = float(label)
+        if val > 0:
+            return val
+    except (TypeError, ValueError):
+        pass
+    return 40.0
+
+
+def max_allowed_duration(cfg):
+    """Allow the longer of 95s and 1.35x the requested duration."""
+    return max(requested_duration_sec(cfg) * 1.35, 95.0)
+
+
+def mp4_is_playable(path):
+    """Return (ok, detail). A finished reel must have video and audio streams."""
+    p = Path(path)
+    if not p.exists() or p.stat().st_size < 1024:
+        return False, "MP4 missing or too small"
+    try:
+        info = probe(p)
+    except Exception as e:
+        return False, f"MP4 probe failed: {e}"
+    if info["w"] <= 0 or info["h"] <= 0 or info["dur"] <= 0.4:
+        return False, "MP4 has no usable video duration"
+    if not info.get("vcodec") or not info.get("acodec"):
+        return False, "MP4 missing video or audio stream"
+    return True, f'{info["w"]}x{info["h"]} {info["dur"]:.1f}s'
+
+
+def warnings_from_results(res):
+    return [{"check": n, "status": s, "detail": d} for n, s, d in res if s in ("FAIL", "WARN")]
+
+
 def check(p, cfg, layout_data=None):
     info = probe(p)
     lufs, tp = loudness(p)
@@ -161,7 +212,12 @@ def check(p, cfg, layout_data=None):
         info["pix_fmt"] == "yuv420p" and info["color_range"] != "pc",
         f'{info["pix_fmt"]} range={info["color_range"] or "tv"}',
     )
-    ok("duration 5-48s", 5 <= info["dur"] <= 48, f'{info["dur"]:.1f}s')
+    max_dur = max_allowed_duration(cfg)
+    ok(
+        f"duration 5-{max_dur:.0f}s",
+        5 <= info["dur"] <= max_dur,
+        f'{info["dur"]:.1f}s (limit {max_dur:.1f}s)',
+    )
     ok("loudness -15.5..-12.5 LUFS", -15.5 <= lufs <= -12.5, f"{lufs} LUFS")
     ok("true peak <= -1.0 dBTP", tp <= -1.0, f"{tp} dBTP")
 

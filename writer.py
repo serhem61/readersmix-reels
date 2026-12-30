@@ -59,19 +59,51 @@ DURATION_SPEC = {
         "label_ar": "قصير (~25 ثانية)",
         "scenes_min": 4,
         "scenes_max": 5,
-        "words_min": 45,
-        "words_max": 90,
+        "words_min": 42,
+        "words_max": 68,
         "target_sec": "22 إلى 28 ثانية",
+        "target_sec_num": 25,
     },
     "medium": {
         "label_ar": "متوسط (~40 ثانية)",
-        "scenes_min": 6,
+        "scenes_min": 5,
         "scenes_max": 7,
-        "words_min": 75,
-        "words_max": 145,
+        "words_min": 62,
+        "words_max": 105,
         "target_sec": "35 إلى 45 ثانية",
+        "target_sec_num": 40,
+    },
+    "long": {
+        "label_ar": "طويل (~60 ثانية)",
+        "scenes_min": 6,
+        "scenes_max": 8,
+        "words_min": 100,
+        "words_max": 150,
+        "target_sec": "55 إلى 70 ثانية",
+        "target_sec_num": 60,
     },
 }
+
+
+def normalize_duration(raw: str) -> str:
+    """Map app/workflow duration labels onto short/medium/long."""
+    s = str(raw or "medium").strip().lower()
+    aliases = {
+        "short": "short", "قصير": "short", "25": "short", "30": "short",
+        "medium": "medium", "متوسط": "medium", "40": "medium", "45": "medium",
+        "long": "long", "طويل": "long", "60": "long", "90": "long",
+    }
+    if s in aliases:
+        return aliases[s]
+    try:
+        sec = float(s)
+    except ValueError:
+        return "medium"
+    if sec <= 32:
+        return "short"
+    if sec <= 50:
+        return "medium"
+    return "long"
 
 SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز محترف لقناة Readers Mix (@readersmix | readersmix.com).
 مهمتك: استلام عنوان موضوع بالعربية (ومعلومات اختيارية عن الهدف والمدة) ثم إنتاج ملف إعداد JSON كامل وصالح لمحرك Readers Mix Reels (قالب pro).
@@ -115,6 +147,7 @@ class WriterError(RuntimeError):
 
 
 def build_user_prompt(topic: str, goal: str, duration: str) -> str:
+    duration = normalize_duration(duration)
     spec = DURATION_SPEC.get(duration, DURATION_SPEC["medium"])
     goal_desc = GOAL_LABELS_AR.get(goal, goal or GOAL_LABELS_AR["auto"])
     goal_instruction = (
@@ -127,8 +160,9 @@ def build_user_prompt(topic: str, goal: str, duration: str) -> str:
         f"{goal_instruction}\n"
         f"المدة المستهدفة: {spec['label_ar']} ({spec['target_sec']}) — "
         f"عدد المشاهد: من {spec['scenes_min']} إلى {spec['scenes_max']} مشاهد "
-        f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) نحو "
-        f"{spec['words_min']} إلى {spec['words_max']} كلمة عربية.\n"
+        f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) يجب أن يبقى بين "
+        f"{spec['words_min']} و {spec['words_max']} كلمة عربية حتى لا يتجاوز الفيديو المدة المطلوبة.\n"
+        f"لا تطل التعليق الصوتي. كل مشهد جملة قصيرة واحدة غالبًا.\n"
         f"أعد كائن JSON كاملًا مطابقًا للمواصفات."
     )
 
@@ -175,6 +209,7 @@ def normalize_config(
     job_id: str,
     voice: str,
     music: str,
+    duration: str = "medium",
 ) -> dict[str, Any]:
     """Normalize LLM JSON into a clean, engine-v3-ready pro config dict."""
     safe_name = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or "reel").strip("-") or "reel"
@@ -297,6 +332,8 @@ def normalize_config(
         "fps": 30,
         "crf": 22,
         "voice_tts": voice_tts,
+        "duration": normalize_duration(duration),
+        "target_duration_sec": DURATION_SPEC[normalize_duration(duration)]["target_sec_num"],
         "emoji": emoji,
         "summary": summary,
         "question": question,
@@ -308,9 +345,16 @@ def normalize_config(
 def strict_validate_generated(cfg: dict[str, Any], duration: str = "medium") -> list[str]:
     """Run validate.validate_config + strict AI-writer quality checks."""
     errors, _warnings = validate.validate_config(cfg)
+    duration = normalize_duration(duration)
+    spec = DURATION_SPEC.get(duration, DURATION_SPEC["medium"])
     scenes = cfg.get("scenes") or []
     if len(scenes) < 3 or len(scenes) > 8:
         errors.append(f"عدد المشاهد يجب أن يكون بين 3 و 8 (الموجود: {len(scenes)}).")
+    elif len(scenes) < spec["scenes_min"] or len(scenes) > spec["scenes_max"]:
+        errors.append(
+            f"عدد المشاهد لمدة {duration} يجب أن يكون بين {spec['scenes_min']} و {spec['scenes_max']} "
+            f"(الموجود: {len(scenes)})."
+        )
     if scenes:
         if scenes[0].get("type") != "hook":
             errors.append("المشهد الأول يجب أن يكون من نوع 'hook'.")
@@ -345,8 +389,13 @@ def strict_validate_generated(cfg: dict[str, Any], duration: str = "medium") -> 
             if not iq or not re.fullmatch(r"[A-Za-z0-9 ,\-]+", iq):
                 errors.append(f"المشهد {i} ({st}): حقل 'image_query' يجب أن يكون كلمات مفتاحية بالإنجليزية.")
 
-    if total_words < 25:
+    if total_words < max(25, spec["words_min"] - 8):
         errors.append(f"مجموع كلمات التعليق الصوتي قصير جدًا ({total_words} كلمة).")
+    if total_words > spec["words_max"]:
+        errors.append(
+            f"مجموع كلمات التعليق الصوتي طويل جدًا لمدة {duration} "
+            f"({total_words} كلمة، الحد {spec['words_max']}). اختصر التعليق حتى لا يتجاوز الفيديو المدة المطلوبة."
+        )
 
     return errors
 
@@ -656,6 +705,7 @@ def generate_reel_config(
     topic_clean = (topic or "").strip()
     if not topic_clean:
         raise WriterError("خطأ: عنوان الموضوع فارغ. اكتب عنوان الموضوع أولًا.")
+    duration = normalize_duration(duration)
 
     if llm_call is not None:
         providers: list[tuple[str, Callable[[list[dict[str, str]]], str]]] = [("injected", llm_call)]
@@ -693,6 +743,7 @@ def generate_reel_config(
                     job_id=job_id,
                     voice=voice,
                     music=music,
+                    duration=duration,
                 )
                 errs = strict_validate_generated(cfg, duration=duration)
             except Exception as parse_err:
@@ -724,7 +775,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Readers Mix Reels — AI Topic-to-Config Writer")
     ap.add_argument("--topic", required=True, help="Arabic topic title")
     ap.add_argument("--goal", default="auto", help="Optional goal/tone")
-    ap.add_argument("--duration", default="medium", choices=["short", "medium"], help="Duration target")
+    ap.add_argument("--duration", default="medium", help="Duration target: short, medium, long, or seconds")
     ap.add_argument("--voice", default="ar-SA-HamedNeural", help="Edge-TTS Arabic voice ID, or clone for the owner's cloned voice")
     ap.add_argument("--music", default="cinematic", help="Music mode")
     ap.add_argument("--job-id", default="reel", help="Job ID / config name")

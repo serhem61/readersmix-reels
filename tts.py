@@ -12,7 +12,7 @@ import numpy as np
 
 SR = 44100
 DEFAULT_EDGE_VOICE = "ar-SA-HamedNeural"
-CLONE_TIMEOUT_S = 420  # ~7 minutes total for the cloned-voice path
+CLONE_TIMEOUT_S = 1800  # 30 minutes for patient demo retries, then edge-tts fallback
 
 RECOMMENDED_VOICES = {
     "ar-SA-HamedNeural": "سعودي — رجالي عميق وواثق (ممتاز للمحتوى المعرفي والتحفيزي)",
@@ -211,16 +211,19 @@ def synthesize_scenes(cfg, cache_root):
     """Synthesize per-scene Arabic TTS audio and return timing + caption data.
     Returns None if voice_tts is not enabled in cfg."""
     import clone_tts
-    if clone_tts.is_clone_cfg(cfg):
+    requested_clone = clone_tts.is_clone_cfg(cfg)
+    if requested_clone:
         try:
             cloned = _run_clone_with_timeout(cfg, cache_root)
             if cloned:
+                cloned.setdefault("voice_engine", "demo_clone")
                 return cloned
             _clone_fallback_warning("empty clone result")
         except Exception as e:
             _clone_fallback_warning(e)
         cfg = dict(cfg)
         cfg["voice_tts"] = {"voice": DEFAULT_EDGE_VOICE, "rate": "+5%", "pitch": "+0Hz"}
+        cfg["_requested_voice"] = "clone"
 
     tcfg = _parse_tts_cfg(cfg)
     if not tcfg:
@@ -343,6 +346,7 @@ def synthesize_scenes(cfg, cache_root):
         "captions": [ph for s in timings for ph in chunk_captions(s["words"])],
         "total_dur": round(len(full_audio) / SR, 3),
         "mode": "edge_tts",
+        "voice_engine": "edge_fallback" if str(cfg.get("_requested_voice") or "") == "clone" else "edge_tts",
     }
     meta_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data
