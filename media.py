@@ -380,32 +380,61 @@ def fetch_image(query, cache_root):
 
 def resolve_scene_media(cfg, cfg_dir, root_dir, cache_root):
     """Resolve local images or fetch relevant graded CC0/CC-BY images for all scenes in cfg.
+    Runs network fetches concurrently across scenes while preserving deterministic order.
     Updates each scene's 'image_uri' (file:// URI) and returns attribution list."""
-    attributions = []
-    for sc in cfg.get("scenes") or []:
+    from concurrent.futures import ThreadPoolExecutor
+
+    scenes = cfg.get("scenes") or []
+    local_results = {}
+    fetch_jobs = []
+
+    for idx, sc in enumerate(scenes):
         img_spec = sc.get("image")
         query = sc.get("image_query")
         if isinstance(img_spec, dict):
             query = img_spec.get("query") or query
             img_spec = img_spec.get("path")
 
-        if img_spec and isinstance(img_spec, str):
-            p = Path(img_spec)
-            if not p.is_absolute():
-                for base in (cfg_dir, root_dir):
-                    cand = (base / p).resolve()
-                    if cand.exists():
-                        p = cand
-                        break
-            if p.exists():
-                sc["image_uri"] = p.resolve().as_uri()
-                continue
+        if isinstance(img_spec, str) and img_spec.strip():
+            raw = img_spec.strip()
+            if raw.startswith("auto:"):
+                query = raw[5:].strip()
+            else:
+                p = Path(raw)
+                if not p.is_absolute():
+                    cand = (Path(cfg_dir) / p).resolve()
+                    if not cand.exists():
+                        cand = (Path(root_dir) / p).resolve()
+                    p = cand
+                if p.exists():
+                    local_results[idx] = (p.as_uri(), False, None)
+                    continue
+                elif not query:
+                    query = raw
 
         if query:
-            meta = fetch_image(query, cache_root)
+            fetch_jobs.append((idx, query))
+
+    fetched = {}
+    if fetch_jobs:
+        max_w = min(4, len(fetch_jobs))
+        with ThreadPoolExecutor(max_workers=max_w) as ex:
+            futs = {ex.submit(fetch_image, q, cache_root): idx for idx, q in fetch_jobs}
+            for fut, idx in futs.items():
+                fetched[idx] = fut.result()
+
+    attributions = []
+    for idx, sc in enumerate(scenes):
+        if idx in local_results:
+            uri, is_abs, _ = local_results[idx]
+            sc["image_uri"] = uri
+            sc["_is_abstract_bg"] = is_abs
+        elif idx in fetched:
+            meta = fetched[idx]
             sc["image_uri"] = Path(meta["local_path"]).resolve().as_uri()
             sc["_is_abstract_bg"] = bool(meta.get("is_abstract"))
-            attributions.append(meta)
+            if meta.get("license") != "GENERATED":
+                attributions.append(meta)
 
     return attributions
 

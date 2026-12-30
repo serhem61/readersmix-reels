@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Readers Mix reels engine v2.
+"""Readers Mix reels engine v5 (fast parallel renderer + natural Arabic voice).
 Usage:
   python engine.py configs/focus-pro.json
   python engine.py configs/*.json                 # batch mode
   python engine.py configs/focus-pro.json --preview
   python engine.py configs/focus-pro.json --keep-temp
   python engine.py configs/focus-pro.json --audio-only
+  python engine.py configs/focus-pro.json --workers 4
 """
 import argparse
+import base64
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +30,14 @@ ROOT = Path(__file__).resolve().parent
 FPS = 60
 
 
+def default_render_workers():
+    env_w = (os.environ.get("RMR_RENDER_WORKERS") or "").strip()
+    if env_w.isdigit() and int(env_w) >= 1:
+        return int(env_w)
+    cpus = os.cpu_count() or 2
+    return max(1, min(cpus, 6))
+
+
 def compute_cache_hash(cfg, tmpl_name):
     """Hash visual config fields + template + shared brand files to detect stale cached renders."""
     visual_cfg = {
@@ -34,7 +46,11 @@ def compute_cache_hash(cfg, tmpl_name):
     }
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
-    for rel in (f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "lib/readersmix-logo.svg", "tts.py", "media.py", "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py"):
+    for rel in (
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css",
+        "lib/readersmix-logo.svg", "tts.py", "gemini_tts.py", "media.py",
+        "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
+    ):
         fp = ROOT / rel
         if fp.exists():
             h.update(fp.read_bytes())
@@ -42,7 +58,7 @@ def compute_cache_hash(cfg, tmpl_name):
 
 
 def prepare_config(cfg_path, run_voice=True):
-    """Load, validate, resolve relative asset paths, and compute voice timing if configured."""
+    """Load, validate, resolve relative asset paths, and run TTS + media concurrently."""
     cfg_file = Path(cfg_path).resolve()
     if not cfg_file.exists():
         raise FileNotFoundError(f"ملف الإعداد غير موجود: {cfg_file} / Config file not found: {cfg_file}")
@@ -50,7 +66,6 @@ def prepare_config(cfg_path, run_voice=True):
     validate.assert_valid_config(cfg, cfg_path=cfg_file, root_dir=ROOT)
 
     cfg_dir = cfg_file.parent
-    # Resolve voice path relative to config file in EVERY mode
     if cfg.get("voice"):
         vp = validate.resolve_asset(cfg["voice"], cfg_dir, ROOT)
         cfg["voice"] = str(vp)
@@ -58,24 +73,38 @@ def prepare_config(cfg_path, run_voice=True):
             import voice
             cfg["sceneDurs"], _ = voice.scene_durs(vp, [len(s["narr"].split()) for s in cfg["scenes"]])
 
-    # Resolve custom music file path relative to config file
     mus = cfg.get("music", True)
     if isinstance(mus, str) and mus.lower() not in validate.MUSIC_MODES:
         mp = validate.resolve_asset(mus, cfg_dir, ROOT)
         cfg["music"] = str(mp)
 
-    # v3: Arabic neural TTS (edge-tts) with WordBoundary timestamps & offline fallback
-    if run_voice and cfg.get("voice_tts") and not cfg.get("voice"):
-        tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
+    need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
+    need_media = (cfg.get("template") == "pro")
+
+    # Run independent TTS synthesis and CC0/CC-BY media fetching concurrently
+    if need_tts and need_media:
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            tts_fut = ex.submit(tts.synthesize_scenes, cfg, ROOT / ".cache")
+            med_fut = ex.submit(media.resolve_scene_media, cfg, cfg_dir, ROOT, ROOT / ".cache")
+            tts_res = tts_fut.result()
+            cfg["_attributions"] = med_fut.result()
         if tts_res:
             cfg["_tts"] = tts_res
             cfg["captions"] = tts_res.get("captions") or []
             if tts_res.get("voice_path"):
                 cfg["voice"] = tts_res["voice_path"]
+    else:
+        if need_tts:
+            tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
+            if tts_res:
+                cfg["_tts"] = tts_res
+                cfg["captions"] = tts_res.get("captions") or []
+                if tts_res.get("voice_path"):
+                    cfg["voice"] = tts_res["voice_path"]
+        if need_media:
+            cfg["_attributions"] = media.resolve_scene_media(cfg, cfg_dir, ROOT, ROOT / ".cache")
 
-    # v3: Free CC0/CC-BY image sourcing (Openverse / Wikimedia) with offline fallback
     if cfg.get("template") == "pro":
-        cfg["_attributions"] = media.resolve_scene_media(cfg, cfg_dir, ROOT, ROOT / ".cache")
         cfg.setdefault("fps", 30)
         cfg.setdefault("crf", 21)
     else:
@@ -89,7 +118,7 @@ def prepare_config(cfg_path, run_voice=True):
 
 
 def _open_page(p, cfg):
-    b = p.chromium.launch(args=["--allow-file-access-from-files"])
+    b = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
     pg = b.new_page(viewport={"width": 1080, "height": 1920})
     console_errors = []
     pg.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
@@ -103,39 +132,197 @@ def _open_page(p, cfg):
     return b, pg, console_errors
 
 
-def render(cfg, out):
-    cap_fps = int(cfg.get("fps", 30)) if cfg.get("template") == "pro" else FPS
-    raw = out / "render60.mp4"
-    ff = subprocess.Popen(
-        [
-            "ffmpeg", "-y", "-v", "error", "-f", "image2pipe", "-framerate", str(cap_fps), "-i", "-",
+def _probe_timing_and_events(cfg):
+    """Quickly load template once to read exact window.TIMING and window.EVENTS before parallel split."""
+    with sync_playwright() as p:
+        b, pg, console_errors = _open_page(p, cfg)
+        events = pg.evaluate("window.EVENTS || []")
+        dur, end_t = float(cfg["dur"]), float(cfg["endT"])
+        b.close()
+    return dur, end_t, events, console_errors
+
+
+def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
+    cmd = [
+        "ffmpeg", "-y", "-v", "error",
+        "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(cap_fps), "-i", "-",
+    ]
+    if final_encode:
+        cmd.extend([
+            "-vf", "scale=in_range=full:out_range=tv,eq=contrast=1.04:saturation=1.06,format=yuv420p",
+            "-c:v", "libx264", "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+            "-color_range", "tv",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-crf", str(int(round(crf))), "-maxrate", "8M", "-bufsize", "16M",
+            "-preset", "faster",
+            "-g", str(cap_fps * 2),
+        ])
+    else:
+        cmd.extend([
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
-            "-crf", "15", "-preset", "veryfast", str(raw),
-        ],
+            "-crf", "15", "-preset", "veryfast",
+        ])
+    cmd.append(str(out_path))
+    return cmd
+
+
+def _render_chunk_worker(task):
+    """Top-level worker: render [start_f, end_f) in its own Chromium via fast CDP capture -> ffmpeg."""
+    cfg = task["cfg"]
+    start_f = task["start_f"]
+    end_f = task["end_f"]
+    cap_fps = task["cap_fps"]
+    sample_set = set(task["sample_frames"])
+    chunk_path = Path(task["chunk_path"])
+    final_encode = task["final_encode"]
+    crf = task["crf"]
+
+    ff = subprocess.Popen(
+        _ffmpeg_chunk_cmd(cap_fps, chunk_path, final_encode=final_encode, crf=crf),
         stdin=subprocess.PIPE,
     )
     samples = []
-    with sync_playwright() as p:
-        b, pg, console_errors = _open_page(p, cfg)
-        total_frames = int(round(cfg["dur"] * cap_fps))
-        sample_frames = {0, min(total_frames - 1, int(round((cfg["endT"] + 0.6) * cap_fps)))}
+    console_errors = []
+    events = None
+    try:
+        with sync_playwright() as p:
+            b, pg, console_errors = _open_page(p, cfg)
+            cdp = pg.context.new_cdp_session(pg)
+            for i in range(start_f, end_f):
+                t = i / cap_fps
+                pg.evaluate(f"setT({t:.6f})")
+                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
+                ff.stdin.write(base64.b64decode(shot["data"]))
+                if i in sample_set:
+                    boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
+                    samples.append({"t": round(t, 2), "boxes": boxes})
+            if task.get("collect_events"):
+                events = pg.evaluate("window.EVENTS || []")
+            b.close()
+    finally:
+        if ff.stdin:
+            try:
+                ff.stdin.close()
+            except Exception:
+                pass
+        rc = ff.wait()
+    if rc != 0:
+        raise RuntimeError(f"ffmpeg chunk worker failed for frames [{start_f}, {end_f}) (exit {rc})")
+    return {
+        "chunk_path": str(chunk_path),
+        "samples": samples,
+        "console_errors": console_errors,
+        "events": events,
+    }
+
+
+def _can_direct_final_encode(cfg):
+    grain_cfg = cfg.get("grain", 0)
+    grain = 2 if grain_cfg is True else (0 if grain_cfg is False else float(grain_cfg))
+    return cfg.get("template") == "pro" and grain == 0
+
+
+def render(cfg, out, workers=None):
+    cap_fps = int(cfg.get("fps", 30)) if cfg.get("template") == "pro" else FPS
+    raw = out / "render60.mp4"
+    direct_final = _can_direct_final_encode(cfg)
+    crf = int(round(cfg.get("crf", 21)))
+    n_workers = max(1, int(workers if workers is not None else default_render_workers()))
+
+    if n_workers == 1:
+        # Single-process fast CDP path (no extra probe needed)
+        samples = []
+        ff = subprocess.Popen(
+            _ffmpeg_chunk_cmd(cap_fps, raw, final_encode=direct_final, crf=crf),
+            stdin=subprocess.PIPE,
+        )
+        with sync_playwright() as p:
+            b, pg, console_errors = _open_page(p, cfg)
+            cdp = pg.context.new_cdp_session(pg)
+            total_frames = int(round(cfg["dur"] * cap_fps))
+            sample_frames = {0, min(total_frames - 1, int(round((cfg["endT"] + 0.6) * cap_fps)))}
+            step = max(1, int(round(1.25 * cap_fps)))
+            for fi in range(0, int(round(cfg["endT"] * cap_fps)), step):
+                sample_frames.add(fi)
+
+            for i in range(total_frames):
+                t = i / cap_fps
+                pg.evaluate(f"setT({t:.6f})")
+                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
+                ff.stdin.write(base64.b64decode(shot["data"]))
+                if i in sample_frames:
+                    boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
+                    samples.append({"t": round(t, 2), "boxes": boxes})
+            events = pg.evaluate("window.EVENTS || []")
+            b.close()
+        ff.stdin.close()
+        rc = ff.wait()
+        if rc != 0:
+            raise RuntimeError(f"ffmpeg failed during capture (exit {rc})")
+    else:
+        # Multi-process parallel frame capture across CPU cores
+        dur, end_t, events, probe_errs = _probe_timing_and_events(cfg)
+        cfg["dur"], cfg["endT"] = dur, end_t
+        total_frames = max(1, int(round(dur * cap_fps)))
+        eff_workers = min(n_workers, max(1, total_frames // 45))
+
+        sample_frames = {0, min(total_frames - 1, int(round((end_t + 0.6) * cap_fps)))}
         step = max(1, int(round(1.25 * cap_fps)))
-        for fi in range(0, int(round(cfg["endT"] * cap_fps)), step):
+        for fi in range(0, int(round(end_t * cap_fps)), step):
             sample_frames.add(fi)
 
-        for i in range(total_frames):
-            t = i / cap_fps
-            pg.evaluate(f"setT({t:.6f})")
-            ff.stdin.write(pg.screenshot(type="jpeg", quality=93))
-            if i in sample_frames:
-                boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
-                samples.append({"t": round(t, 2), "boxes": boxes})
-        events = pg.evaluate("window.EVENTS || []")
-        b.close()
-    ff.stdin.close()
-    rc = ff.wait()
-    if rc != 0:
-        raise RuntimeError(f"ffmpeg failed during 60fps capture (exit {rc})")
+        tasks = []
+        base_chunk = total_frames // eff_workers
+        rem = total_frames % eff_workers
+        cur = 0
+        for w_idx in range(eff_workers):
+            cnt = base_chunk + (1 if w_idx < rem else 0)
+            s_f, e_f = cur, cur + cnt
+            cur = e_f
+            tasks.append({
+                "cfg": cfg,
+                "start_f": s_f,
+                "end_f": e_f,
+                "cap_fps": cap_fps,
+                "sample_frames": sorted(f for f in sample_frames if s_f <= f < e_f),
+                "chunk_path": str(out / f"_chunk_{w_idx:02d}.mp4"),
+                "final_encode": direct_final,
+                "crf": crf,
+                "collect_events": False,
+            })
+
+        with ProcessPoolExecutor(max_workers=eff_workers) as pool:
+            worker_results = list(pool.map(_render_chunk_worker, tasks))
+
+        samples = []
+        console_errors = list(probe_errs)
+        chunk_paths = []
+        for wr in worker_results:
+            samples.extend(wr["samples"])
+            console_errors.extend(wr["console_errors"])
+            chunk_paths.append(Path(wr["chunk_path"]))
+        samples.sort(key=lambda x: x["t"])
+
+        if len(chunk_paths) == 1:
+            chunk_paths[0].replace(raw)
+        else:
+            list_file = out / "_chunks.txt"
+            list_file.write_text(
+                "\n".join(f"file '{p.name}'" for p in chunk_paths) + "\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-f", "concat", "-safe", "0", "-i", str(list_file),
+                    "-c", "copy", str(raw),
+                ],
+                check=True,
+            )
+            list_file.unlink(missing_ok=True)
+            for p in chunk_paths:
+                p.unlink(missing_ok=True)
 
     layout_qc = {"console_errors": console_errors, "samples": samples}
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -144,6 +331,10 @@ def render(cfg, out):
         "dur": cfg["dur"],
         "endT": cfg["endT"],
         "template": cfg["template"],
+        "final_encoded": bool(direct_final),
+        "final_crf": crf,
+        "final_fps": cap_fps,
+        "final_grain": 0.0 if direct_final else float(cfg.get("grain", 0) or 0),
     }
     (out / "render_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return raw, events, cfg, layout_qc
@@ -166,7 +357,6 @@ def preview(cfg, out):
             round(end_t * 0.78, 2),
             round(min(dur - 0.1, end_t + 0.65), 2),
         ]
-        # Deduplicate while preserving order
         seen = []
         for t in times:
             if not seen or abs(t - seen[-1]) > 0.05:
@@ -189,9 +379,7 @@ def preview(cfg, out):
 
 
 def _two_pass_loudnorm_filter(wav):
-    """Run pass 1 of ffmpeg loudnorm targeting -14 LUFS / -1.5 dBTP, returning pass 2 filter string.
-    Note: voice is already compressed on its own stem before mixing so we do NOT squash the master
-    (master compression would pump the quiet music bed up during speech pauses)."""
+    """Run pass 1 of ffmpeg loudnorm targeting -14 LUFS / -1.5 dBTP, returning pass 2 filter string."""
     pre = "highpass=f=30"
     p1 = subprocess.run(
         [
@@ -221,9 +409,42 @@ def _two_pass_loudnorm_filter(wav):
 def post(raw, wav, final, cfg):
     grain_cfg = cfg.get("grain", 0)
     grain = 2 if grain_cfg is True else (0 if grain_cfg is False else float(grain_cfg))
-    crf = str(int(round(cfg.get("crf", 22))))
-
+    crf_int = int(round(cfg.get("crf", 22)))
+    crf = str(crf_int)
     out_fps = int(cfg.get("fps", 30))
+
+    af = _two_pass_loudnorm_filter(wav)
+
+    # Fast path: skip video re-encode when render() already produced final BT.709 H.264 stream
+    meta_path = Path(raw).parent / "render_meta.json"
+    can_copy_video = False
+    if meta_path.exists() and cfg.get("template") == "pro" and grain == 0:
+        try:
+            rmeta = json.loads(meta_path.read_text(encoding="utf-8"))
+            can_copy_video = (
+                bool(rmeta.get("final_encoded"))
+                and int(rmeta.get("final_crf", -1)) == crf_int
+                and int(rmeta.get("final_fps", -1)) == out_fps
+            )
+        except Exception:
+            can_copy_video = False
+
+    if can_copy_video:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(raw), "-i", str(wav),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy",
+                "-af", af,
+                "-movflags", "+faststart",
+                "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
+                str(final),
+            ],
+            check=True,
+        )
+        return
+
     use_tmix = (cfg.get("template") != "pro" and out_fps == 30)
     vf_parts = []
     if use_tmix:
@@ -240,7 +461,6 @@ def post(raw, wav, final, cfg):
     vf_parts.append("format=yuv420p")
     vf = ",".join(vf_parts)
 
-    af = _two_pass_loudnorm_filter(wav)
     subprocess.run(
         [
             "ffmpeg", "-y", "-v", "error",
@@ -250,7 +470,7 @@ def post(raw, wav, final, cfg):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", crf, "-maxrate", "8M", "-bufsize", "16M", "-preset", "medium",
+            "-crf", crf, "-maxrate", "8M", "-bufsize", "16M", "-preset", "faster",
             "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
             str(final),
@@ -276,7 +496,7 @@ def caption(cfg, path):
     Path(path).write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
 
 
-def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None):
+def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
     cfg = prepare_config(cfg_path, run_voice=True)
     if fps_override in (30, 60):
         cfg["fps"] = fps_override
@@ -317,8 +537,9 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         cfg["endT"] = float(meta["endT"])
         layout_qc = json.loads(layout_path.read_text(encoding="utf-8")) if layout_path.exists() else None
     else:
-        print("1/5 render 60fps...")
-        raw, events, cfg, layout_qc = render(cfg, out)
+        eff_w = workers if workers is not None else default_render_workers()
+        print(f"1/5 render ({cfg.get('fps', 30)}fps, {eff_w} workers)...")
+        raw, events, cfg, layout_qc = render(cfg, out, workers=eff_w)
         ev_path.write_text(json.dumps(events), encoding="utf-8")
 
     print("2/5 sound...")
@@ -364,7 +585,6 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     }
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # Clean up intermediate temp files by default unless --keep-temp
     if not keep_temp and not audio_only:
         for tmp_f in (raw, wav):
             if tmp_f.exists():
@@ -378,13 +598,14 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Readers Mix Reels Engine v3")
+    ap = argparse.ArgumentParser(description="Readers Mix Reels Engine v5")
     ap.add_argument("configs", nargs="+", help="One or more JSON config files (supports batch rendering)")
     ap.add_argument("--preview", action="store_true", help="Fast preview: render key PNG frames + layout QC in seconds")
     ap.add_argument("--audio-only", action="store_true", help="Rebuild audio & final MP4 from verified cached render60.mp4")
     ap.add_argument("--keep-temp", action="store_true", help="Keep intermediate render60.mp4 and audio.wav")
     ap.add_argument("--no-strict-qc", action="store_true", help="Do not exit non-zero on QC failures")
     ap.add_argument("--fps", type=int, choices=[30, 60], default=None, help="Override export FPS (30 or 60)")
+    ap.add_argument("--workers", type=int, default=None, help="Parallel Playwright render workers (default: auto up to 6)")
     args = ap.parse_args(argv)
 
     failures = []
@@ -397,6 +618,7 @@ def main(argv=None):
                 preview_mode=args.preview,
                 strict_qc=not args.no_strict_qc,
                 fps_override=args.fps,
+                workers=args.workers,
             )
         except Exception as exc:
             print(f"[ERROR] {cp}: {exc}", file=sys.stderr)

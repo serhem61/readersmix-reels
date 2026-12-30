@@ -215,7 +215,7 @@ def _demo_deadline():
     """Share one ~20 minute retry budget across all demo calls in this process."""
     global _DEMO_DEADLINE
     if _DEMO_DEADLINE is None:
-        budget = float(os.environ.get("VOXCPM_DEMO_BUDGET_S", "1200"))
+        budget = float(os.environ.get("VOXCPM_DEMO_BUDGET_S", "480"))
         _DEMO_DEADLINE = time.time() + max(60.0, budget)
     return _DEMO_DEADLINE
 

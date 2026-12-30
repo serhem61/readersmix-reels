@@ -34,9 +34,9 @@ on:
         default: "medium"
         type: string
       voice:
-        description: "Arabic Edge-TTS voice ID, or clone for the owner's cloned voice (صوتي المستنسخ)"
+        description: "Voice: pro (natural Gemini Arabic), clone (صوتي المستنسخ), or Edge-TTS voice ID"
         required: false
-        default: "ar-SA-HamedNeural"
+        default: "pro"
         type: string
       music:
         description: "Background music mode (cinematic, ambient, lofi, pad, upbeat, tension, off)"
@@ -82,26 +82,22 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
 
-      - name: Cache apt packages (ffmpeg, fluidsynth, emoji font, Chromium libs)
+      - name: Cache apt packages (emoji font, fluidsynth, Chromium libs)
         continue-on-error: true
         uses: actions/cache@v4
         with:
           path: ~/apt-cache
-          key: apt-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v1
+          key: apt-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v2
           fail-on-cache-miss: false
 
-      - name: Install system dependencies (ffmpeg, fluidsynth, emoji font)
-        run: |
-          mkdir -p ~/apt-cache/archives/partial
-          sudo chmod -R a+rwX ~/apt-cache
-          # Keep downloaded .deb files so the cache above can reuse them next run.
-          printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\nDir::Cache::archives "%s/apt-cache/archives";\n' "$HOME" | sudo tee /etc/apt/apt.conf.d/01keep-debs >/dev/null
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fluidsynth fluid-soundfont-gm fonts-noto-color-emoji
-
-      - name: Install Python requirements
-        run: |
-          pip install -r requirements.txt
+      - name: Cache engine media & TTS cache
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: rmr-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            rmr-cache-${{ runner.os }}-
 
       - name: Cache Playwright Chromium
         id: pw-cache
@@ -112,13 +108,35 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
           fail-on-cache-miss: false
 
-      - name: Install Playwright Chromium
+      - name: Install Python requirements
+        run: |
+          pip install --no-cache-dir -q -r requirements.txt
+
+      - name: Install system dependencies & Playwright Chromium
+        env:
+          INPUT_MUSIC: ${{ inputs.music }}
+          PW_CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
         run: |
           mkdir -p ~/apt-cache/archives/partial
           sudo chmod -R a+rwX ~/apt-cache
           printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\nDir::Cache::archives "%s/apt-cache/archives";\n' "$HOME" | sudo tee /etc/apt/apt.conf.d/01keep-debs >/dev/null
-          sudo env "PATH=$PATH" python -m playwright install-deps chromium
-          python -m playwright install chromium
+          PKGS="fonts-noto-color-emoji"
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            PKGS="$PKGS ffmpeg"
+          fi
+          case "${INPUT_MUSIC:-lofi}" in
+            off|synth) ;;
+            *) PKGS="$PKGS fluidsynth fluid-soundfont-gm" ;;
+          esac
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $PKGS
+          if [ "$PW_CACHE_HIT" != "true" ]; then
+            sudo env "PATH=$PATH" python -m playwright install-deps chromium
+            python -m playwright install chromium
+          else
+            # Only install missing Chromium shared libs if not already present on runner
+            sudo env "PATH=$PATH" python -m playwright install-deps chromium >/dev/null
+          fi
 
       - name: Prepare, write (if topic mode) & validate reel config
         env:
@@ -150,7 +168,7 @@ jobs:
           topic = (os.environ.get("INPUT_TOPIC") or "").strip()
           goal = (os.environ.get("INPUT_GOAL") or "auto").strip()
           duration = (os.environ.get("INPUT_DURATION") or "medium").strip()
-          voice = (os.environ.get("INPUT_VOICE") or "ar-SA-HamedNeural").strip()
+          voice = (os.environ.get("INPUT_VOICE") or "pro").strip()
           music = (os.environ.get("INPUT_MUSIC") or "cinematic").strip()
           cfg_b64 = (os.environ.get("INPUT_CONFIG_B64") or "").strip()
           cfg_path_in = (os.environ.get("INPUT_CONFIG_PATH") or "configs/pro-habits.json").strip()
@@ -166,7 +184,7 @@ jobs:
                   "--topic", topic,
                   "--goal", goal or "auto",
                   "--duration", writer.normalize_duration(duration),
-                  "--voice", voice or "ar-SA-HamedNeural",
+                  "--voice", voice or "pro",
                   "--music", music or "cinematic",
                   "--job-id", safe_id,
                   "--out-config", str(cfg_file),
@@ -175,20 +193,22 @@ jobs:
               if rc != 0:
                   sys.exit(rc)
               cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-              if (voice or "").strip().lower() == "clone":
+              vlow = (voice or "").strip().lower()
+              if vlow == "clone":
                   cfg["voice_tts"] = "clone"
-                  # App v1.3.0 sends the cloned-voice tone as {"voice_style": "excited|calm|neutral"}
-                  # base64-encoded in config_b64 (topic mode otherwise ignores config_b64).
-                  if cfg_b64:
-                      try:
-                          extra = json.loads(base64.b64decode(cfg_b64).decode("utf-8"))
-                          style = str(extra.get("voice_style", "")).strip().lower() if isinstance(extra, dict) else ""
-                          if style in ("excited", "calm", "neutral"):
-                              cfg["voice_style"] = style
-                              print(f"Clone voice style: {style}")
-                      except Exception as e:
-                          print(f"Ignoring config_b64 in topic mode ({e}); using default voice style.")
-                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+              elif vlow in ("pro", "gemini", "gemini-pro", "gemini-tts", "natural", "احترافي"):
+                  cfg["voice_tts"] = "pro"
+              # Propagate voice_style from config_b64 for clone, pro (Gemini), and edge-tts
+              if cfg_b64:
+                  try:
+                      extra = json.loads(base64.b64decode(cfg_b64).decode("utf-8"))
+                      style = str(extra.get("voice_style", "")).strip().lower() if isinstance(extra, dict) else ""
+                      if style in ("excited", "calm", "neutral"):
+                          cfg["voice_style"] = style
+                          print(f"Voice style: {style}")
+                  except Exception as e:
+                      print(f"Ignoring config_b64 in topic mode ({e}); using default voice style.")
+              cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
               job_id = safe_id
           elif cfg_b64:
               raw_bytes = base64.b64decode(cfg_b64)
@@ -245,12 +265,14 @@ jobs:
               envf.write(f"SCRIPT_FILE={script_file}\n")
           PY
 
-      - name: Render reel with engine v3
+      - name: Render reel with engine v5 (parallel + natural voice)
         env:
           NO_STRICT_QC: "true"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RMR_RENDER_WORKERS: "4"
           VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
           VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
-          VOXCPM_DEMO_BUDGET_S: "1200"
+          VOXCPM_DEMO_BUDGET_S: "480"
         run: |
           python engine.py "$CONFIG_FILE" --no-strict-qc
 

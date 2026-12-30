@@ -76,8 +76,8 @@ class TestTtsAndWriterOverhaul(unittest.TestCase):
     def test_default_edge_tuning_is_energetic(self):
         parsed = tts._parse_tts_cfg({"voice_tts": True})
         self.assertEqual(parsed["voice"], tts.DEFAULT_EDGE_VOICE)
-        self.assertEqual(parsed["rate"], "+11%")
-        self.assertEqual(parsed["pitch"], "+2Hz")
+        self.assertEqual(parsed["rate"], tts.DEFAULT_EDGE_RATE)
+        self.assertEqual(parsed["pitch"], tts.DEFAULT_EDGE_PITCH)
 
     def test_writer_accepts_new_music_modes(self):
         for mode in ("ambient", "lofi", "pad", "cinematic", "upbeat", "tension", "off"):
