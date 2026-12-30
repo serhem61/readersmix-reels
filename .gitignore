@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 dist_out/
 .DS_Store
+VOICE_REF_B64.txt
+VOICE_REF_TEXT.txt
+readersmix-voice-clone.zip
+rm-voice-clone-pack/
