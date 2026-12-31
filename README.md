@@ -43,7 +43,8 @@
    - **Repository access:** اختر `readersmix-reels` فقط.
    - **Repository permissions:** فعّل صلاحيتين فقط (**لا تحتاج أي صلاحية إضافية للذكاء الاصطناعي**):
      - **Actions:** `Read and write`
-     - **Contents:** `Read and write`
+     - **Contents:** `Read-only`
+     - **Metadata:** `Read-only` (يُفعَّل تلقائيًا)
 3. اضغط **Generate token** وانسخ الرمز (يبدأ بـ `github_pat_`).
 
 ### 5. ربط التطبيق والبدء
