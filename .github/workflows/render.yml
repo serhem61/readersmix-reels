@@ -337,6 +337,7 @@ jobs:
         env:
           NO_STRICT_QC: "true"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
           RMR_RENDER_WORKERS: "4"
           VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
           VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
@@ -374,7 +375,7 @@ jobs:
           mp4_dst = dist / f"{job_id}.mp4"
           shutil.copy2(mp4_src, mp4_dst)
 
-          for fname in ("cover.png", "caption.txt", "qc_report.txt", "ATTRIBUTION.txt", "result.json"):
+          for fname in ("cover.png", "caption.txt", "publish.json", "qc_report.txt", "ATTRIBUTION.txt", "result.json"):
               src = out_dir / fname
               if src.exists():
                   shutil.copy2(src, dist / fname)
@@ -412,6 +413,31 @@ jobs:
               "qc_warnings": qc_warnings,
               "qc_advisory": True,
           }
+          # Publishing pack (TITLE / CAPTION / HASHTAGS). Existing fields above are kept unchanged.
+          publish = {}
+          publish_path = out_dir / "publish.json"
+          if publish_path.exists():
+              try:
+                  publish = json.loads(publish_path.read_text(encoding="utf-8"))
+              except Exception:
+                  publish = {}
+          if not publish.get("publish_title"):
+              try:
+                  import caption_pack
+                  parsed = caption_pack.parse_pack(caption_text)
+                  if parsed and not parsed.get("prose"):
+                      publish = {
+                          "publish_title": parsed["title"],
+                          "publish_caption": parsed["caption"],
+                          "publish_hashtags": caption_pack._split_tags(parsed["hashtags_text"]),
+                          "publish_pack": caption_text,
+                          "publish_source": "caption.txt",
+                      }
+              except Exception as e:
+                  print(f"publish pack fields skipped: {e}")
+          for key in ("publish_title", "publish_caption", "publish_hashtags", "publish_pack", "publish_source"):
+              if key in publish:
+                  meta[key] = publish[key]
           (dist / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
           (dist / "result.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
           print("Packaged:", sorted(p.name for p in dist.iterdir()))
