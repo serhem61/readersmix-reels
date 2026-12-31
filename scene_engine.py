@@ -69,6 +69,25 @@ ALL_LAYOUTS: set[str] = {
     lay for lays in CATEGORY_LAYOUTS.values() for lay in lays
 }
 
+CONCEPTS = (
+    "hook_collision",
+    "phone_mockup",
+    "counter_flip",
+    "steps_podium",
+    "glass_cards",
+    "stamp_wrong",
+    "progress_ring",
+    "checklist",
+    "compare_split",
+    "cta_follow",
+    "icon_glyph",
+)
+
+_PHONE_RE = re.compile(r"هاتف|تطبيق|جوال|موبايل|شاشة|تصفح|تطبيقات")
+_STEP_RE = re.compile(r"الخطوة\s*[0-9\u0660-\u0669]+|الخطوة\s+(?:الاولي|الاولى|الثانية|الثالثة|الرابعة|الاخيرة)")
+_PERCENT_RE = re.compile(r"%|٪|بالمئة|بالمائة")
+_PHONE_FALLBACKS = ("glass_cards", "icon_glyph", "counter_flip", "phone_mockup")
+
 CAMERA_MOTIONS = (
     "push_in",
     "pull_out",
@@ -506,6 +525,150 @@ def select_layout(
     return rng.choice(candidates)
 
 
+def _step_meta(sc: dict[str, Any], idx: int, total: int, step_total: int) -> dict[str, Any]:
+    badge = str(sc.get("badge") or "")
+    m = re.search(r"[0-9\u0660-\u0669]+", badge)
+    step = None
+    if m:
+        digits = m.group(0).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+        try:
+            step = int(digits)
+        except ValueError:
+            step = None
+    if step is None:
+        step = max(1, min(4, idx))
+    return {"step": max(1, min(4, step)), "total": max(1, min(4, step_total or 3))}
+
+
+def select_concept(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    prev_concept: str,
+    rng: random.Random,
+    scene_idx: int,
+    total_scenes: int,
+    step_total: int = 0,
+) -> tuple[str, dict[str, Any]]:
+    """Map scene meaning onto one of the 11 concept motion-graphics layouts.
+
+    Deterministic Arabic semantic heuristics + optional validated per-scene hint
+    (sc['concept']); avoids repeating the previous scene's concept.
+    Returns (concept, concept_meta).
+    """
+    st = str(sc.get("type") or "image").strip().lower()
+    text = _scene_text(sc)
+    title = str(sc.get("title") or "")
+
+    def alt(*options: str, avoid: str = "") -> str:
+        for opt in options:
+            if opt in CONCEPTS and opt != prev_concept and opt != avoid:
+                return opt
+        return options[0]
+
+    # 1) Validated optional writer hint
+    hint = str(sc.get("concept") or "").strip().lower()
+    if hint in CONCEPTS and hint != prev_concept:
+        if hint == "hook_collision" and category != "hook":
+            hint = ""
+        elif hint == "cta_follow" and category != "impact_ending" and not sc.get("cta_text"):
+            hint = ""
+        elif hint == "steps_podium" and category == "impact_ending":
+            hint = ""
+        if hint:
+            meta = _step_meta(sc, scene_idx, total_scenes, step_total) if hint == "steps_podium" else {}
+            return hint, meta
+
+    # 2) Hook: always open with a high-conflict collision
+    if category == "hook":
+        if prev_concept != "hook_collision":
+            return "hook_collision", {}
+        return alt("icon_glyph", "counter_flip", "phone_mockup"), {}
+
+    # 3) Ending / CTA
+    if category == "impact_ending":
+        if st == "cta" or sc.get("cta_text") or (scene_idx == total_scenes - 1 and layout and layout.startswith("ending_")):
+            if prev_concept != "cta_follow":
+                return "cta_follow", {}
+            return alt("icon_glyph", "glass_cards"), {}
+        return alt("icon_glyph", "glass_cards"), {}
+
+    # 4) Step badges ("الخطوة 01" ...): a numbered series keeps the podium and moves
+    #    the active step; standalone step scenes alternate away from the podium.
+    badge_txt = str(sc.get("badge") or "")
+    if _STEP_RE.search(badge_txt) and (prev_concept != "steps_podium" or step_total >= 2):
+        return "steps_podium", _step_meta(sc, scene_idx, total_scenes, step_total)
+
+    # 5) Explicit analytical types
+    if st == "checklist" or (isinstance(sc.get("items"), list) and len(sc.get("items") or []) >= 2):
+        if prev_concept != "checklist":
+            return "checklist", {}
+        return alt("glass_cards", "steps_podium", "icon_glyph"), {}
+
+    if st == "compare":
+        rw = layout == "cmp_right_wrong" or (
+            has_right_wrong_cue(sc) and not has_two_column_cue(sc) and not has_before_after_cue(sc)
+        )
+        if rw and not has_before_after_cue(sc):
+            if prev_concept != "stamp_wrong":
+                return "stamp_wrong", {}
+            return alt("compare_split", "glass_cards"), {}
+        if prev_concept != "compare_split":
+            return "compare_split", {}
+        if rw and prev_concept != "stamp_wrong":
+            return "stamp_wrong", {}
+        return alt("glass_cards", "icon_glyph"), {}
+
+    if st == "stat":
+        numeric = bool(_NUMBER_RE.search(text)) or sc.get("value") is not None or sc.get("ring_pct") is not None
+        wants_ring = bool(sc.get("ring_pct") is not None or _PERCENT_RE.search(text))
+        if numeric:
+            first = "progress_ring" if wants_ring else "counter_flip"
+            second = "counter_flip" if wants_ring else "progress_ring"
+            if prev_concept != first:
+                return first, {}
+            return alt(second, "glass_cards"), {}
+        return alt("glass_cards", "icon_glyph"), {}
+
+    # 6) Phone / app / screen cues
+    if _PHONE_RE.search(text):
+        if prev_concept != "phone_mockup":
+            return "phone_mockup", {}
+        return alt("glass_cards", "icon_glyph", "counter_flip"), {}
+
+    # 7) Right/wrong, before/after, comparison splits
+    if category != "story" and (has_right_wrong_cue(sc) or layout == "cmp_right_wrong"):
+        if prev_concept != "stamp_wrong":
+            return "stamp_wrong", {}
+        return alt("compare_split", "glass_cards"), {}
+    if category != "story" and (has_before_after_cue(sc) or has_two_column_cue(sc) or layout in ("cmp_before_after", "cmp_two_column")):
+        if prev_concept != "compare_split":
+            return "compare_split", {}
+        return alt("stamp_wrong", "glass_cards"), {}
+
+    # 8) Numeric title in a story/explanation scene
+    if _NUMBER_RE.search(title) or sc.get("value") is not None:
+        if _PERCENT_RE.search(text):
+            if prev_concept != "progress_ring":
+                return "progress_ring", {}
+        elif prev_concept != "counter_flip":
+            return "counter_flip", {}
+
+    # 9) Story / quote: concept glyph first, then list/diagram cues
+    if category == "story":
+        if st == "quote" or layout in ("story_quote_cinema", "story_typographic_stage"):
+            return alt("icon_glyph", "glass_cards", "stamp_wrong"), {}
+        hints = [c for c in ("glass_cards", "icon_glyph", "phone_mockup", "counter_flip") if c != prev_concept]
+        return (rng.choice(hints[:2]) if hints else "icon_glyph"), {}
+    if has_list_cue(sc) and prev_concept != "checklist":
+        return "checklist", {}
+    if has_diagram_cue(sc) and prev_concept != "glass_cards":
+        return "glass_cards", {}
+
+    # 10) Explanation fallback: alternate glass cards and spotlight glyph
+    return alt("glass_cards", "icon_glyph", "phone_mockup", "counter_flip"), {}
+
+
 def _pick_non_repeating(options: tuple[str, ...], prev: str, rng: random.Random) -> str:
     cands = [o for o in options if o != prev] or list(options)
     return rng.choice(cands)
@@ -634,6 +797,11 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     prev_cam = ""
     prev_entrance = ""
     prev_tr = ""
+    prev_concept = ""
+    step_total = sum(
+        1 for sc in scenes
+        if isinstance(sc, dict) and _STEP_RE.search(str(sc.get("badge") or ""))
+    )
     used_queries: set[str] = set()
     category_counts: dict[str, int] = {c: 0 for c in SCENE_CATEGORIES}
     plans: list[dict[str, Any]] = []
@@ -658,6 +826,9 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             tr_cursor += 1
 
         emphasis = extract_emphasis_words(sc)
+        concept, concept_meta = select_concept(
+            sc, category, layout, prev_concept, rng, idx, total, step_total=step_total
+        )
         visual_mode = decide_visual_mode(sc, layout, used_queries)
 
         extra: dict[str, Any] = {}
@@ -683,6 +854,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "transition": transition,
             "emphasis": emphasis,
             "visual_mode": visual_mode,
+            "concept": concept,
+            "concept_meta": concept_meta,
             "emphasis_beats": [],
             "pacing_beats": [0.0],
             **extra,
@@ -701,6 +874,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                     break
 
         prev_layout = layout
+        prev_concept = concept
         prev_cam = cam_motion
         prev_entrance = text_entrance
         if idx > 0:
@@ -714,6 +888,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "layout": layout,
             "camera_motion": cam_motion,
             "visual_mode": visual_mode,
+            "concept": concept,
         })
 
     balance_visuals(scenes, used_queries)

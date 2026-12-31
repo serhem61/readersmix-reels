@@ -823,6 +823,33 @@ class Mixer:
                 tt = self.tt(n)
                 tk = np.sin(2 * np.pi * 1120 * tt) * np.exp(-tt / 0.011) + 0.35 * np.sin(2 * np.pi * 1680 * tt) * np.exp(-tt / 0.009)
                 self.add(self.nrm(tk), t, 0.10, 0.22)
+            elif k == "click":
+                # Crisp UI tap for simulated button/card clicks
+                n = int(0.055 * SR)
+                tt = self.tt(n)
+                ck = np.sin(2 * np.pi * 920 * tt) * np.exp(-tt / 0.008) + 0.5 * np.sin(2 * np.pi * 1380 * tt) * np.exp(-tt / 0.005)
+                ck += 0.35 * self.nrm(self.hp(self.noise(0.055), 2800)) * np.exp(-tt / 0.004)
+                self.add(self.nrm(ck), t, float(e.get("pan", 0.0)), 0.28)
+            elif k == "check":
+                # Two-note bright confirm blip
+                for dt_c, f_c, g_c in ((0.0, 880.0, 0.20), (0.055, 1318.51, 0.18)):
+                    self.add(self.bell(f_c, 0.20, 0.07, [(1, 1), (2, 0.25)]), t + dt_c, float(e.get("pan", 0.0)), g_c)
+            elif k == "stamp":
+                # Heavy rubber-stamp punch: sub thud + mid knock + noise smack
+                self.add(self.thud(190, 88, 0.28, 0.075), t, 0, 0.78)
+                n = int(0.07 * SR)
+                tt = self.tt(n)
+                smack = self.bp(self.noise(0.07), 520, 2600) * np.exp(-tt / 0.016)
+                self.add(self.nrm(smack), t, 0, 0.34)
+                self.add(np.sin(2 * np.pi * 142 * tt) * np.exp(-tt / 0.03), t, 0, 0.30)
+            elif k == "ding":
+                # Clean UI confirmation bell
+                self.add(self.bell(1174.66, 0.55, 0.17, [(1, 1), (2, 0.28), (3, 0.08)]), t, float(e.get("pan", 0.0)), 0.17)
+                self.add(self.bell(587.33, 0.40, 0.16, [(1, 1), (2, 0.2)]), t, 0, 0.10)
+            elif k == "sweep":
+                # Short airy upward sweep for graphic entrances
+                w, pn = self.whoosh(0.34, 520, 3600, -0.35, 0.35)
+                self.add(w, t, pn, 0.26)
             elif k == "glitch":
                 n = int(0.09 * SR)
                 tt = self.tt(n)
