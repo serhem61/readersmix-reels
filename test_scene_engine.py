@@ -118,6 +118,18 @@ def _sample_reel_cfg(name="test-memory-reel", title="لماذا يجب عليك 
 
 
 class TestIntelligentSceneEngine(unittest.TestCase):
+    def test_concept_visual_archetypes_are_semantic_and_valid(self):
+        cfg = _sample_reel_cfg()
+        scene_engine.plan_scenes(cfg)
+        archetypes = [sc["_scene_plan"]["visual_archetype"] for sc in cfg["scenes"]]
+        self.assertEqual(archetypes[0], "collision")
+        self.assertEqual(archetypes[2], "versus")
+        self.assertEqual(archetypes[3], "counter")
+        self.assertEqual(archetypes[4], "steps")
+        self.assertEqual(archetypes[6], "flow")
+        self.assertEqual(archetypes[-1], "ring")
+        self.assertTrue(all(a in {"collision", "phone", "counter", "steps", "versus", "stamp", "flow", "ring", "editorial"} for a in archetypes))
+
     def test_four_categories_classified_by_meaning(self):
         cfg = _sample_reel_cfg()
         summary = scene_engine.plan_scenes(cfg)
