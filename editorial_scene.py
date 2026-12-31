@@ -127,10 +127,10 @@ def illustration_for(design, text):
     """Only select reviewed schematic relationships supported by the full beat.
     Counts of decorative marks are not measured quantities or graph values.
     """
-    from director import normalize_ar
-    s=normalize_ar(text)
+    from director import _phrase_key
+    s=" "+_phrase_key(text)+" "
     def has(*terms):
-        return any(" "+normalize_ar(t)+" " in " "+s+" " for t in terms)
+        return any(" "+_phrase_key(t)+" " in s for t in terms)
     if design["kind"]=="statement" and has("تعمل","العمل","work") and has("ليل نهار","طوال اليوم","ساعات","all day") and has("لا تنتج","بلا نتيجه","دون نتيجه","no results"):
         return "workload_question"
     if design["kind"]=="sequence" and has("تشتت طاقتك","تشتت الانتباه","distraction") and has("مهمه واحده","هدف واحد","single task"):
