@@ -594,7 +594,7 @@ def resolve_style_runtime(
                 sc["_use_animation"] = bool(authored and sc.get("type") not in {"stat", "compare", "quote", "checklist", "cta"})
                 if sc["_use_animation"]:
                     sc["animation"] = normalize_scene_animation(sc, idx)
-            elif style_id == "animated_characters":
+            elif style_id == "animated_characters" and sc.get("type") != "cta":
                 sc["animation"] = normalize_scene_animation(sc, idx)
                 sc["_use_animation"] = True
             else:
@@ -643,7 +643,7 @@ def resolve_style_runtime(
 # =============================================================================
 # Animated Characters (2D Puppet Rig) Action-Script Normalizer & Fallback
 # =============================================================================
-VALID_ANIM_BGS = {"forest", "room", "street", "night_sky", "office", "desert"}
+VALID_ANIM_BGS = {"studio", "forest", "room", "street", "night_sky", "office", "desert"}
 VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird", "robot"}
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",

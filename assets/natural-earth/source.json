@@ -1,0 +1,10 @@
+{
+  "source": "https://github.com/nvkelso/natural-earth-vector",
+  "commit": "ca96624a56bd078437bca8184e78163e5039ad19",
+  "path": "geojson/ne_110m_land.geojson",
+  "blob": "04811d72fff2701ec67587e30ad8942675b511e3",
+  "license": "public domain",
+  "layer": "land",
+  "scale": "1:110m",
+  "projection": "equirectangular"
+}

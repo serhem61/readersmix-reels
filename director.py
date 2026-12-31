@@ -1575,13 +1575,15 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # Phase 1: registry audit only. The proven renderer remains authoritative.
     # External providers cannot execute, and unresolved skills are never advertised.
-    from creative_skills import load_registry, resolve_svg, select_composition
+    from creative_skills import load_registry, resolve_svg, select_composition, resolve_capability
     registry = load_registry()
     for beat in beats:
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["composition_id"] = select_composition(
             beat["text_span"], beat["editorial_role"], beat["dur"],
         ) if beat["metaphor"] not in {"stat_callout", "cta_arcs"} else None
+        if beat["composition_id"] and not resolve_capability(registry, "svg_composer", beat["composition_id"], beat["editorial_role"]):
+            beat["composition_id"] = None
         beat["creative_skill_id"] = resolve_svg(
             registry, beat["metaphor"], role=beat["editorial_role"],
             valid_metaphors=VALID_METAPHORS,
@@ -1590,7 +1592,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
 
     from creative_brain import educational_intent
     for index, beat in enumerate(beats):
-        beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index)
+        beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"

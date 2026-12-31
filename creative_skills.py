@@ -9,6 +9,10 @@ from typing import Any
 REGISTRY_PATH = Path(__file__).resolve().with_name("creative_skills.json")
 ROLES = frozenset({"hook", "develop", "hold", "close"})
 READY_RENDERERS = frozenset({"svg"})
+CAPABILITY_ENTRYPOINTS = {
+    "svg_composer": frozenset(["attention_conflict","recall_comparison","device_security","saving_wallet","historical_records","pendulum_motion","cube_rotation","world_geography"]),
+    "canvas": frozenset(["stickman","skeleton","man","woman","cat","dog","bird","robot"]),
+}
 APPROVED_LICENSE_STATUS = frozenset({"first_party_existing"})
 ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
 
@@ -45,6 +49,28 @@ def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Any]:
             raise ValueError("Missing network policy")
         if skill["state"] == "ready" and not is_approved(skill):
             raise ValueError(f"Unapproved executable skill: {sid}")
+    capabilities = data.get("capabilities")
+    if not isinstance(capabilities, list):
+        raise ValueError("Missing approved capabilities")
+    expected = {("composition" if r=="svg_composer" else "canvas")+"."+name
+                for r,names in CAPABILITY_ENTRYPOINTS.items() for name in names}
+    seen = set()
+    for cap in capabilities:
+        if not isinstance(cap,dict):
+            raise ValueError("Invalid capability")
+        rid = cap.get("renderer")
+        entry = cap.get("entrypoint")
+        sid = cap.get("id")
+        if (rid not in CAPABILITY_ENTRYPOINTS or entry not in CAPABILITY_ENTRYPOINTS[rid]
+                or sid != ("composition" if rid=="svg_composer" else "canvas")+"."+entry
+                or sid in seen or cap.get("state")!="ready"
+                or cap.get("origin")!="repository" or cap.get("license_status")!="first_party_existing"
+                or cap.get("network") is not False or cap.get("numeric_policy")!="no_added_quantities"
+                or set(cap.get("allowed_roles",[]))!={"hook","develop","hold"}):
+            raise ValueError("Unapproved runtime capability")
+        seen.add(sid)
+    if seen != expected:
+        raise ValueError("Incomplete capability catalog")
     providers = data.get("providers")
     if not isinstance(providers, list):
         raise ValueError("Invalid providers list")
@@ -102,6 +128,13 @@ def resolve_svg(registry: dict[str, Any], metaphor: str, *, role: str,
     return None
 
 
+def resolve_capability(registry, renderer, entrypoint, role):
+    for cap in registry["capabilities"]:
+        if cap["renderer"] == renderer and cap["entrypoint"] == entrypoint and role in cap["allowed_roles"]:
+            return cap["id"]
+    return None
+
+
 def select_composition(text: str, role: str, duration: float) -> str | None:
     """Bounded semantic routing: require evidence for every depicted object."""
     if role not in {"hook", "develop", "hold"} or duration < 1.5:
@@ -135,4 +168,10 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "document", "record"})
     if history and documents and evidence:
         return "historical_records"
+    if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","swing","swings","oscillates"}:
+        return "pendulum_motion"
+    if tokens & {"مكعب","cube"} and tokens & {"يدور","دوران","rotate","rotates","rotation"}:
+        return "cube_rotation"
+    if any(phrase in normalized for phrase in ("خريطه العالم","خريطه الارض","world map")):
+        return "world_geography"
     return None

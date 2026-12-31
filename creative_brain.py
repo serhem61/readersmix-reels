@@ -37,12 +37,20 @@ def offline_animation(scene):
         return None
     text = str(scene.get("narr") or "")
     words = set(tokenize_normalized(text))
-    norm = " " + normalize_ar(text) + " "
     if words & {"لا","لم","لن","ليس","ليست","never","not","دون","بدون","مثل","كانه","اذا","لو"}:
         return None
-    subjects = [kind for kind, aliases in SUBJECTS.items()
-                if any(((" "+alias+" ") in norm) if " " in alias else alias in words
-                       for alias in aliases)]
+    raw = normalize_ar(text).split()
+    token_forms = [set(tokenize_normalized(word)) for word in raw]
+    def subject_end(aliases):
+        ends = []
+        for alias in aliases:
+            parts = alias.split()
+            for i in range(len(token_forms)-len(parts)+1):
+                if all(part in token_forms[i+j] for j,part in enumerate(parts)):
+                    ends.append(i+len(parts))
+        return ends
+    subject_hits = {kind:subject_end(aliases) for kind,aliases in SUBJECTS.items()}
+    subjects = [kind for kind,ends in subject_hits.items() if ends]
     actions = [act for act, aliases in ACTIONS.items() if words & aliases]
     if len(subjects)!=1 or len(actions)!=1:
         return None
@@ -51,26 +59,20 @@ def offline_animation(scene):
         return None
     # Require adjacent subject and action in actual narration, to avoid
     # treating a distant mention or an unrelated verb as the same event.
-    raw = normalize_ar(text).split()
-    matched = False
-    for i in range(len(raw)-1):
-        left = set(tokenize_normalized(raw[i]))
-        right = set(tokenize_normalized(raw[i+1]))
-        if left & SUBJECTS[kind] and right & ACTIONS[action]:
-            matched=True
-            break
-    if not matched:
+    if not any(end < len(token_forms) and token_forms[end] & ACTIONS[action]
+               for end in subject_hits[kind]):
         return None
     motion = {"char":"c1","action":action,"start":0,"end":1}
     if action in {"walk","run","fly"}:
         motion.update(from_x=.72,to_x=.28)
-    return {"bg":"room","characters":[{"id":"c1","kind":kind,"x":.55,"facing":-1}],
+    return {"bg":"studio","characters":[{"id":"c1","kind":kind,"x":.55,"facing":-1}],
             "actions":[motion],"props":[]}
 
 
-def educational_intent(scene, beat, index):
+def educational_intent(scene, beat, index, registry):
     """Use the existing scene planner's role and evidence; metadata is not a claim."""
     from director import extract_script_numbers
+    from creative_skills import resolve_capability
     text = str(beat.get("text_span") or "")
     role = beat.get("editorial_role")
     plan = scene.get("_scene_plan") or {}
@@ -80,7 +82,7 @@ def educational_intent(scene, beat, index):
         goal = "quantify"
     elif beat.get("composition_id") == "recall_comparison" or scene.get("type") == "compare":
         goal = "compare"
-    elif scene.get("_use_animation") is True:
+    elif scene.get("_use_animation") is True or beat.get("composition_id") in {"pendulum_motion","cube_rotation","world_geography"}:
         goal = "demonstrate"
     elif index == 0 or role == "hook":
         goal = "engage"
@@ -90,13 +92,13 @@ def educational_intent(scene, beat, index):
         goal = "explain"
     if scene.get("_use_animation") is True and not beat.get("is_cta"):
         renderer = "canvas"
-        skills = ["canvas."+c["kind"] for c in (scene.get("animation") or {}).get("characters", [])
+        skills = [resolve_capability(registry,"canvas",c["kind"],role) for c in (scene.get("animation") or {}).get("characters", [])
                   if isinstance(c,dict) and c.get("kind") in SUBJECTS]
     elif beat.get("composition_id"):
         renderer = "svg_composer"
-        skills = ["composition."+beat["composition_id"]]
+        skills = [resolve_capability(registry,"svg_composer",beat["composition_id"],role)]
     else:
         renderer = "svg"
         skills = [beat["creative_skill_id"]] if beat.get("creative_skill_id") else []
-    return {"goal":goal,"renderer":renderer,"skills":list(dict.fromkeys(skills)),
+    return {"goal":goal,"renderer":renderer,"skills":list(dict.fromkeys(s for s in skills if s)),
             "evidence":text,"start":beat["start"],"end":beat["end"]}

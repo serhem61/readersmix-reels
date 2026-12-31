@@ -5,7 +5,7 @@ import copy
 import math
 
 TARGETS = frozenset({"memory_decay", "active_recall", "spaced_review",
-                     "attention_conflict", "recall_comparison", "device_security", "saving_wallet", "historical_records"})
+                     "attention_conflict", "recall_comparison", "device_security", "saving_wallet", "historical_records", "pendulum_motion", "cube_rotation", "world_geography"})
 GEOMETRY = """() => {
     const el = document.querySelector('#v4-slot-curr [data-composed-scene], #v4-slot-curr [data-narrative-scene]');
     if (!el || el.getClientRects().length === 0 || getComputedStyle(document.getElementById('v4-camera')).display === 'none') return null;

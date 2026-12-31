@@ -120,6 +120,13 @@ class CreativeSkillsTests(unittest.TestCase):
                 self.assertIsNone(cs.select_composition("لا "+text, "develop", 3))
         self.assertIsNone(cs.select_composition("حماية بيانات الحاسوب","develop",3))
 
+    def test_science_and_geography_capabilities_are_registered(self):
+        for text, name in (("البندول يتأرجح","pendulum_motion"),("المكعب يدور","cube_rotation"),("خريطة العالم","world_geography")):
+            self.assertEqual(cs.select_composition(text,"develop",3),name)
+            self.assertEqual(cs.resolve_capability(self.registry,"svg_composer",name,"develop"),"composition."+name)
+            self.assertIsNone(cs.resolve_capability(self.registry,"svg_composer",name,"close"))
+        self.assertIsNone(cs.resolve_capability(self.registry,"svg_composer","arbitrary","develop"))
+
     def test_expanded_assets_match_original_pinned_paths(self):
         import hashlib
         import re

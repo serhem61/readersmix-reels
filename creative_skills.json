@@ -1016,5 +1016,247 @@
       "license_status": "unverified",
       "network": false
     }
+  ],
+  "capabilities": [
+    {
+      "id": "composition.attention_conflict",
+      "renderer": "svg_composer",
+      "entrypoint": "attention_conflict",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.recall_comparison",
+      "renderer": "svg_composer",
+      "entrypoint": "recall_comparison",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.device_security",
+      "renderer": "svg_composer",
+      "entrypoint": "device_security",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.saving_wallet",
+      "renderer": "svg_composer",
+      "entrypoint": "saving_wallet",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.historical_records",
+      "renderer": "svg_composer",
+      "entrypoint": "historical_records",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.pendulum_motion",
+      "renderer": "svg_composer",
+      "entrypoint": "pendulum_motion",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.cube_rotation",
+      "renderer": "svg_composer",
+      "entrypoint": "cube_rotation",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "composition.world_geography",
+      "renderer": "svg_composer",
+      "entrypoint": "world_geography",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.stickman",
+      "renderer": "canvas",
+      "entrypoint": "stickman",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.skeleton",
+      "renderer": "canvas",
+      "entrypoint": "skeleton",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.man",
+      "renderer": "canvas",
+      "entrypoint": "man",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.woman",
+      "renderer": "canvas",
+      "entrypoint": "woman",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.cat",
+      "renderer": "canvas",
+      "entrypoint": "cat",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.dog",
+      "renderer": "canvas",
+      "entrypoint": "dog",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.bird",
+      "renderer": "canvas",
+      "entrypoint": "bird",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "canvas.robot",
+      "renderer": "canvas",
+      "entrypoint": "robot",
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    }
   ]
 }

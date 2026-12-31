@@ -68,6 +68,10 @@
       ctx.shadowBlur = 0;
     };
 
+    if (name === "studio") {
+      ground("#0B1A0E", "#050805");
+      return;
+    }
     if (name === "room") {
       // Architectural depth behind the existing window and frame. Low
       // contrast preserves the silhouette and avoids competing with captions.
