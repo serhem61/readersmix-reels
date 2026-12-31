@@ -533,7 +533,7 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
     candidate = Path(final).with_name(Path(final).stem + ".qc-repair.mp4")
     try:
         # Start from the original uncompressed mix, not the AAC output.
-        af = _two_pass_loudnorm_filter(wav) + ",alimiter=limit=0.80:level=false:latency=true"
+        af = "highpass=f=30,loudnorm=I=-14:TP=-2:LRA=7,aresample=48000,alimiter=limit=0.80:level=false:latency=true"
         subprocess.run([
             "ffmpeg", "-y", "-v", "error", "-i", str(final), "-i", str(wav),
             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
@@ -544,7 +544,11 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
         if not playable:
             report["reason"] = "candidate_unplayable"
             return baseline, report
-        _, _, _, repaired = qc.check(candidate, cfg, layout_data=layout_qc)
+        info, _, _, repaired = qc.check(candidate, cfg, layout_data=layout_qc)
+        original_info = qc.probe(final)
+        if abs(info["dur"] - original_info["dur"]) > 1 / float(cfg.get("fps", 30)) + 0.002:
+            report["reason"] = "duration_changed"
+            return baseline, report
         # Do not accept a missing check, new warning or new failure.
         rank = {"PASS": 0, "WARN": 1, "FAIL": 2}
         before = {n: rank[s] for n, s, _ in baseline}
@@ -562,7 +566,10 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
         print(f"[WARN] Audio QC repair failed: {type(exc).__name__}; preserving original.")
         return baseline, report
     finally:
-        candidate.unlink(missing_ok=True)
+        try:
+            candidate.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
