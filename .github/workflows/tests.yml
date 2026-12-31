@@ -63,6 +63,19 @@ jobs:
         # binary does not turn into FileNotFoundError failures. This workflow
         # still installs ffmpeg above so those tests run on the required gate.
 
+      - name: Capture character prototype preview
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/stickman-stage-prototype'
+        run: python tests/preview_stickman.py
+
+      - name: Upload character preview
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/stickman-stage-prototype'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickman-preview
+          path: preview-output/
+          retention-days: 3
+          compression-level: 0
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'
