@@ -1389,8 +1389,8 @@
         <path d="M70 90V550H580" fill="none" stroke="#C9D6C9" stroke-width="3" opacity=".35"/>
         <path d="M90 110 C150 370 280 465 550 495" fill="none" stroke="#7FE35A" stroke-width="9" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${f(1-u)}"/>
         ${cards}
-        ${global.RMTabler ? global.RMTabler.render("book", 480, 70, 82, "#EAF3E6") : ""}
-        <circle cx="${f(90+460*u)}" cy="${f(110+385*(1-Math.pow(1-u,3)))}" r="12" fill="#EAF3E6"/>
+        ${global.RMTabler ? global.RMTabler.render("book", 490, 98, 70, "#EAF3E6") : ""}
+        ${u >= .999 ? '<circle cx="550" cy="495" r="12" fill="#EAF3E6"/>' : ""}
       </g>`;
     },
 
@@ -1413,7 +1413,7 @@
     spaced_review(p, t) {
       const progress = smooth(clamp(p/.88));
       return `<g data-narrative-scene="spaced_review">
-        ${global.RMTabler ? global.RMTabler.render("calendar", 485, 65, 82, "#EAF3E6") : ""}
+        ${global.RMTabler ? global.RMTabler.render("clock", 485, 65, 82, "#EAF3E6") : ""}
         <path d="M555 500H85" stroke="#AEB9AE" stroke-width="5" stroke-linecap="round"/>
         ${[535,425,280,95].map((x,i)=>{
           const u=smooth(clamp((progress-i*.19)/.28));
