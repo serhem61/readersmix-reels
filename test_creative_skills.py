@@ -70,6 +70,44 @@ class CreativeSkillsTests(unittest.TestCase):
             self.assertEqual(beat["creative_skill_id"], "svg." + beat["metaphor"])
         self.assertEqual(sb["beats"][-1]["creative_skill_id"], "svg.cta_arcs")
 
+    def test_composition_selection_requires_explicit_meaning(self):
+        self.assertEqual(cs.select_composition("الهاتف يشتت قراءة الكتاب", "develop", 3), "attention_conflict")
+        self.assertEqual(cs.select_composition("الاسترجاع النشط بدلا من قراءة الكتاب", "hook", 3), "recall_comparison")
+        for text in ("الهاتف", "القراءة", "الهاتف لا يشتت قراءة الكتاب"):
+            self.assertIsNone(cs.select_composition(text, "develop", 3))
+        self.assertIsNone(cs.select_composition("الهاتف يشتت قراءة الكتاب", "close", 3))
+
+    def test_composer_renders_multiple_real_assets_and_seeks(self):
+        from playwright.sync_api import sync_playwright
+        root = Path(__file__).resolve().parent
+        cfg = {"template":"pro","resolved_style":"cinematic_dark","dur":6,
+               "scenes":[{"type":"image","narr":text,"start":3*i,"end":3*(i+1)}
+                         for i,text in enumerate(("الهاتف يشتت قراءة الكتاب",
+                         "الاسترجاع النشط بدلا من قراءة الكتاب"))]}
+        director.plan_storyboard(cfg)
+        self.assertEqual([b["composition_id"] for b in cfg["_v4_storyboard"]["beats"]],
+                         ["attention_conflict","recall_comparison"])
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files","--disable-dev-shm-usage","--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width":1080,"height":1920})
+                page.add_init_script("window.CFG="+json.dumps(cfg,ensure_ascii=False))
+                page.goto((root/"templates"/"pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                for i,kind in enumerate(("attention_conflict","recall_comparison")):
+                    el = page.locator('#v4-slot-curr [data-composed-scene="'+kind+'"]')
+                    page.evaluate("(t)=>setT(t)",i*3+.6)
+                    early = el.inner_html()
+                    self.assertGreaterEqual(el.locator("[data-asset]").count(),2)
+                    page.evaluate("(t)=>setT(t)",i*3+2.4)
+                    self.assertNotEqual(early,el.inner_html())
+                    page.evaluate("(t)=>setT(t)",i*3+.6)
+                    self.assertEqual(early,el.inner_html())
+                self.assertEqual(page.evaluate("RMTabler.render('bad<script>',0,0,24)"),"")
+                self.assertEqual(page.evaluate("RMTabler.render('book',0,0,24,'red')"),"")
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
