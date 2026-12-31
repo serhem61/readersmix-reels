@@ -131,7 +131,7 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     if saving and money:
         return "saving_wallet"
     history = tokens.intersection({"تاريخ", "تاريخيه", "history", "historical"})
-    documents = tokens.intersection({"وثائق", "وثيقه", "مخطوطات", "documents", "records"})
+    documents = tokens.intersection({"وثايق", "وثيقه", "مخطوطات", "documents", "records"})
     evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "document", "record"})
     if history and documents and evidence:
         return "historical_records"
