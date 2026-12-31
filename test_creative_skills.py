@@ -108,6 +108,33 @@ class CreativeSkillsTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_new_compositions_route_conservatively(self):
+        cases = (
+            ("تشفير بيانات الهاتف","device_security"),
+            ("الادخار يعني حفظ جزء من المال","saving_wallet"),
+            ("الوثائق توثق تاريخ المجتمع","historical_records"),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(cs.select_composition(text, "develop", 3), expected)
+                self.assertIsNone(cs.select_composition("لا "+text, "develop", 3))
+        self.assertIsNone(cs.select_composition("حماية بيانات الحاسوب","develop",3))
+
+    def test_expanded_assets_match_original_pinned_paths(self):
+        import hashlib
+        import re
+        root=Path(__file__).resolve().parent
+        pack=json.loads((root/"assets/tabler/pack.json").read_text())
+        self.assertEqual(pack["commit"],"e8fcec66034d15fa893d4d3c740e584f8518ed44")
+        source=(root/"templates/tabler_assets.js").read_text()
+        start=source.index("const paths = ")+len("const paths = ")
+        actual,_=json.JSONDecoder().raw_decode(source[start:])
+        self.assertEqual(set(actual),set(pack["assets"]))
+        for name,item in pack["assets"].items():
+            raw=item["svg"].encode("utf-8")
+            self.assertEqual(hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest(),item["blob"])
+            self.assertEqual(actual[name],re.findall(r'<path d="([^"]+)" />',item["svg"]))
+
 
 if __name__ == "__main__":
     unittest.main()
