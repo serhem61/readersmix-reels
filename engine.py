@@ -345,6 +345,8 @@ def render(cfg, out, workers=None):
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
     meta = {
         "cache_hash": compute_cache_hash(cfg, cfg["template"]),
+        "compact_beats": [i for i, b in enumerate((cfg.get("_v4_storyboard") or {}).get("beats") or [])
+                          if b.get("visual_fit") == "compact"],
         "dur": cfg["dur"],
         "endT": cfg["endT"],
         "template": cfg["template"],
@@ -598,7 +600,22 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     except Exception:
         experience = {}
     # Audio-only cache compatibility must not depend on changing experience.
-    fit_report = preflight(cfg, _open_page, sync_playwright, experience={} if audio_only else experience)
+    fit_report = []
+    if audio_only:
+        # Restore the verified render's exact visual variant rather than making
+        # new decisions from a ledger that may have changed since rendering.
+        cached_meta = out / "render_meta.json"
+        if cached_meta.is_file():
+            stored = json.loads(cached_meta.read_text(encoding="utf-8"))
+            beats = (cfg.get("_v4_storyboard") or {}).get("beats") or []
+            from visual_preflight import TARGETS
+            for i in stored.get("compact_beats", []):
+                if type(i) is int and 0 <= i < len(beats):
+                    b = beats[i]
+                    if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS:
+                        b["visual_fit"] = "compact"
+    else:
+        fit_report = preflight(cfg, _open_page, sync_playwright, experience=experience)
     expected_hash = compute_cache_hash(cfg, cfg["template"])
     raw = out / "render60.mp4"
     meta_path = out / "render_meta.json"
