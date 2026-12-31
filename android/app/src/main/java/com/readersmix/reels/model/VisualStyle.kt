@@ -2,15 +2,15 @@ package com.readersmix.reels.model
 
 import org.json.JSONObject
 
-enum class VisualStyle(val key: String, val arLabel: String) {
-    AUTO("auto", "تلقائي (حسب الموضوع)"),
-    CINEMATIC_DARK("cinematic_dark", "سينمائي داكن"),
-    BOLD_KINETIC("bold_kinetic", "حركي جريء"),
-    MINIMAL_EDITORIAL("minimal_editorial", "تحريري هادئ"),
-    SPLIT_STORY("split_story", "قصصي مقسّم"),
-    NOTEBOOK_CARD("notebook_card", "بطاقات ودفتر"),
-    NEWS_TECH("news_tech", "أخبار وتقنية"),
-    ANIMATED_CHARACTERS("animated_characters", "رسوم متحركة");
+enum class VisualStyle(val key: String, val arLabel: String, val description: String) {
+    AUTO("auto", "إخراج ذكي تلقائي", "يختار المحرك الأسلوب والتمثيل البصري وفق معنى المحتوى."),
+    CINEMATIC_DARK("cinematic_dark", "سينمائي داكن", "للقصص العميقة وعلم النفس والغموض."),
+    BOLD_KINETIC("bold_kinetic", "نصوص حركية", "للنصائح العملية والإيقاع السريع."),
+    MINIMAL_EDITORIAL("minimal_editorial", "تحريري هادئ", "للكتب والفلسفة والاقتباسات."),
+    SPLIT_STORY("split_story", "قصصي ومقارنات", "للقصص والمقارنات والتضاد."),
+    NOTEBOOK_CARD("notebook_card", "شرح تعليمي", "للمفاهيم والخطوات والتعلم."),
+    NEWS_TECH("news_tech", "أخبار وتقنية", "للمحتوى العلمي والتقني والإخباري."),
+    ANIMATED_CHARACTERS("animated_characters", "شخصيات متحركة", "شخصيات بشرية وStickman وحيوانات وروبوتات حسب المشهد.");
 
     companion object {
         fun find(key: String?): VisualStyle? =
