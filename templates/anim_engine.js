@@ -546,31 +546,54 @@
   // Original line-art rig. Existing action poses supply the joint angles;
   // each frame is a pure function of time, including the contact shadow.
   function drawStickman(ctx, ch, pose, localT, isSpeaking) {
-    const scale = Math.max(0.6, Math.min(1.5, Number(ch.scale) || 1.12));
+    // Larger solo staging; keep room for other actors in ensemble scenes.
+    const solo = ch.actorCount === 1;
+    const scale = Math.max(0.65, Math.min(solo ? 2.0 : 1.45,
+      (Number(ch.scale) || 1.12) * (solo ? 1.65 : 1.15)));
     const facing = ch.facing < 0 ? -1 : 1;
-    const x = Math.max(150, Math.min(W - 150, ch.cx + pose.dx * facing));
+    const margin = Math.min(360, 145 * scale);
+    const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
     const y = GROUND_Y + pose.dy;
-    const limb = (sx, sy, l1, l2, a, b, foot) => {
+    const endpoint = (sx, sy, l1, l2, a, b) => {
       const ex = sx - Math.sin(a) * l1, ey = sy + Math.cos(a) * l1;
-      const hx = ex - Math.sin(a + b) * l2, hy = ey + Math.cos(a + b) * l2;
+      return [ex, ey, ex - Math.sin(a + b) * l2, ey + Math.cos(a + b) * l2];
+    };
+    const limb = (sx, sy, l1, l2, a, b, foot) => {
+      const [ex, ey, hx, hy] = endpoint(sx, sy, l1, l2, a, b);
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy);
       if (foot) ctx.lineTo(hx + 18, hy);
       ctx.stroke();
     };
+    // Keep the lowest foot at floor level in upright locomotion. This is
+    // vertical grounding, not full inverse-kinematic foot locking.
+    const grounded = ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
+    const left = endpoint(-10, 0, 67, 67, pose.legLA, pose.legLB);
+    const right = endpoint(10, 0, 67, 67, pose.legRA, pose.legRB);
+    const hipY = grounded ? GROUND_Y - (Math.max(left[3], right[3]) + 6.5) * scale : y - 138 * scale;
     ctx.save();
-    ctx.fillStyle = "rgba(5,8,5,0.65)";
-    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 8, 75 * scale, 14 * scale, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.translate(x, y - 138 * scale);
+    const glow = ctx.createRadialGradient(x, hipY - 90 * scale, 15, x, hipY - 90 * scale, 190 * scale);
+    glow.addColorStop(0, "rgba(127,227,90,0.16)");
+    glow.addColorStop(1, "rgba(127,227,90,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 190 * scale, hipY - 280 * scale, 380 * scale, 380 * scale);
+    const air = Math.max(0.4, 1 + Math.min(0, pose.dy) / 280);
+    ctx.fillStyle = "rgba(5,8,5,0.68)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 69 * scale * air, 12 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(127,227,90,0.22)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 82 * scale * air, 19 * scale * air, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.translate(x, hipY);
     ctx.scale(scale * facing * pose.squashX, scale * pose.squashY);
     ctx.rotate(pose.bodyRot);
     ctx.lineWidth = 13; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.strokeStyle = "#AEB9AE";
     limb(-10, 0, 67, 67, pose.legLA, pose.legLB, true);
+    ctx.strokeStyle = "#EAF3E6";
     limb(10, 0, 67, 67, pose.legRA, pose.legRB, true);
     ctx.rotate(pose.torsoRot);
+    ctx.strokeStyle = "#AEB9AE";
+    limb(0, -105, 58, 53, pose.armLA, pose.armLB, false);
     ctx.strokeStyle = "#EAF3E6";
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -125); ctx.stroke();
-    limb(0, -105, 58, 53, pose.armLA, pose.armLB, false);
     ctx.strokeStyle = "#7FE35A";
     limb(0, -105, 58, 53, pose.armRA, pose.armRB, false);
     ctx.translate(0, -172);
@@ -582,7 +605,7 @@
     if (ch.label) {
       ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#EAF3E6";
-      ctx.fillText(String(ch.label), x, Math.max(560, y - 390 * scale), 250);
+      ctx.fillText(String(ch.label), x, Math.max(560, hipY - 245 * scale), 250);
       ctx.restore();
     }
   }
@@ -1129,7 +1152,7 @@
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
-      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing }), pose, localT, charSpeaking);
+      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length }), pose, localT, charSpeaking);
     }
 
     // 3. Props
