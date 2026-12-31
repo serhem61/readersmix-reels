@@ -166,7 +166,8 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
      * "news_tech": للتقنية والذكاء الاصطناعي والخرافات والحقائق الصادمة والأخبار.
      * "animated_characters": للمواقف اليومية المضحكة والطريفة والقصص السريعة والمواقف النفسية (شخصيات كرتونية ثنائية الأبعاد متحركة).
    - الإخراج البصري: اختر الاستعارة بحسب معنى كل فقرة، لا بحسب الزخرفة. خصص map_pin للمسار التخطيطي فقط (ليس خريطة حقيقية)، وstat_callout لكمية موثقة في السرد، وvault_lock للأمان أو الحماية، وweights_strength للقوة أو التدريب. نوّع التكوين والحركة دون اختراع حقائق أو أرقام.
-   - إذا كان "style" هو "animated_characters": أضف لكل مشهد حقل "animation" فيه:
+   - في الوضع التلقائي اختر الشخصيات فقط للمشاهد التي تعرض فعلًا أو موقفًا ملموسًا. أضف animation لهذه المشاهد فقط، واترك بقية المشاهد للاستعارات والرسوم الدلالية؛ الإحصائيات والمقارنات والاقتباسات والختام أولى بالإخراج الدلالي. عند اختيار animated_characters يدويًا استخدم الشخصيات حسب الحاجة، لا تملأ المشاهد بحركات لا تخدم المعنى.
+   - حقل "animation" الاختياري لكل مشهد يحتوي على:
      * "bg": إحدى الخلفيات ("forest", "room", "street", "night_sky", "office", "desert")
      * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"stickman|skeleton|man|woman|cat|dog|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
      * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk|fly", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
@@ -411,6 +412,7 @@ def normalize_config(
         "inferred_goal": inferred_goal,
         "template": "pro",
         "style": resolved_style,
+        "requested_style": req_style,
         "pack": pack,
         "music": music_val,
         "sfx": "soft",
