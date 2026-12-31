@@ -359,6 +359,11 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 {"type": "image", "narr": "المعرفة توسع مداركك", "start": 4, "end": 8},
                 {"type": "image", "narr": "التفكير يصنع الفرق", "start": 8, "end": 12},
             ],
+            "storyboard": [
+                {"scene_index": 0, "metaphor": "brain", "text_span": "اقرأ كل يوم"},
+                {"scene_index": 1, "metaphor": "seed_tree", "text_span": "المعرفة توسع مداركك"},
+                {"scene_index": 2, "metaphor": "road_fork", "text_span": "التفكير يصنع الفرق"},
+            ],
             "captions": [{"text": "اقرأ كل يوم", "start": 0.2, "end": 1.0}],
         }
         director.plan_storyboard(cfg)
@@ -375,10 +380,18 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 pg.evaluate("setT(2)")
                 self.assertFalse(pg.locator("#v4-caption-pill").is_visible())
                 transforms = []
+                families = []
                 for t in (2, 6, 10, 2):
                     pg.evaluate("(t) => setT(t)", t)
                     transforms.append(pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform"))
+                    families.append(pg.locator("#v4-stage").get_attribute("data-composition"))
+                self.assertEqual(families, ["focus", "growth", "journey", "focus"])
                 self.assertEqual(len(set(transforms[:3])), 3)
+                pg.evaluate("setT(5)")
+                growth_start = pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform")
+                pg.evaluate("setT(7)")
+                growth_end = pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform")
+                self.assertNotEqual(growth_start, growth_end)
                 self.assertEqual(transforms[0], transforms[3])
             finally:
                 browser.close()
