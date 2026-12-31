@@ -515,6 +515,19 @@
   // =========================================================================
   // 4. HIERARCHICAL FLAT-VECTOR CHARACTER RIGS
   // =========================================================================
+  // Shared forward kinematics in Canvas coordinates. Joint angles are
+  // relative to their parent; no dependence on the preceding rendered frame.
+  function limbEndpoints(sx, sy, l1, l2, a, b) {
+    const ex = sx - Math.sin(a) * l1, ey = sy + Math.cos(a) * l1;
+    return [ex, ey, ex - Math.sin(a+b)*l2, ey + Math.cos(a+b)*l2];
+  }
+
+  // Analytic support height including root rotation and nonuniform squash.
+  function supportHeight(legs, rootAngle, sx, sy, padding) {
+    const sin = Math.sin(rootAngle), cos = Math.cos(rootAngle);
+    return Math.max(...legs.map(([x,y]) => sy * (x*sin+y*cos))) + padding*Math.max(sx,sy);
+  }
+
   function drawBoneLimb(ctx, x0, y0, len1, len2, a1, a2, thickness, fillCol, isFoot) {
     ctx.save();
     ctx.translate(x0, y0);
@@ -528,6 +541,8 @@
 
     // Joint -> Lower segment
     ctx.translate(0, len1);
+    // Visible joint cap keeps the elbow/knee connected at steep bends.
+    ctx.beginPath(); ctx.arc(0,0,thickness*0.49,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.rotate(a2);
     roundRectPath(ctx, -thickness * 0.46, -thickness * 0.25, thickness * 0.92, len2 + thickness * 0.45, thickness / 2);
     ctx.fill(); ctx.stroke();
@@ -554,10 +569,7 @@
     const margin = Math.min(360, 145 * scale);
     const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
     const y = GROUND_Y + pose.dy;
-    const endpoint = (sx, sy, l1, l2, a, b) => {
-      const ex = sx - Math.sin(a) * l1, ey = sy + Math.cos(a) * l1;
-      return [ex, ey, ex - Math.sin(a + b) * l2, ey + Math.cos(a + b) * l2];
-    };
+    const endpoint = limbEndpoints;
     const limb = (sx, sy, l1, l2, a, b, foot) => {
       const [ex, ey, hx, hy] = endpoint(sx, sy, l1, l2, a, b);
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy);
@@ -569,7 +581,10 @@
     const grounded = ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
     const left = endpoint(-10, 0, 67, 67, pose.legLA, pose.legLB);
     const right = endpoint(10, 0, 67, 67, pose.legRA, pose.legRB);
-    const hipY = grounded ? GROUND_Y - (Math.max(left[3], right[3]) + 6.5) * scale : y - 138 * scale;
+    const support = supportHeight([[left[2],left[3]],[left[2]+18,left[3]],
+      [right[2],right[3]],[right[2]+18,right[3]]],
+      pose.bodyRot, pose.squashX, pose.squashY, 6.5);
+    const hipY = grounded ? GROUND_Y - support * scale : y - 138 * scale;
     ctx.save();
     const glow = ctx.createRadialGradient(x, hipY - 90 * scale, 15, x, hipY - 90 * scale, 190 * scale);
     glow.addColorStop(0, "rgba(127,227,90,0.16)");
@@ -765,11 +780,12 @@
       (Number(ch.scale) || 1.12) * (solo ? 1.5 : 1.08))) : Number(ch.scale || 1.12);
     const margin = human ? Math.min(320, 145 * scale) : 0;
     const baseX = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
-    const upright = human && ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
-    const lowerFoot = Math.max(
-      68 * Math.cos(pose.legLA) + 68 * Math.cos(pose.legLA + pose.legLB),
-      68 * Math.cos(pose.legRA) + 68 * Math.cos(pose.legRA + pose.legRB));
-    const baseY = upright ? GROUND_Y + (148 - lowerFoot - 14) * scale : GROUND_Y + pose.dy;
+    const upright = (human || kind === "skeleton" || kind === "robot") && ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
+    const leftFoot = limbEndpoints(-14,-148,68,68,pose.legLA,pose.legLB);
+    const rightFoot = limbEndpoints(14,-148,68,68,pose.legRA,pose.legRB);
+    const lowerFoot = supportHeight([[leftFoot[2],leftFoot[3]],[rightFoot[2],rightFoot[3]]],
+      pose.bodyRot,pose.squashX,pose.squashY,kind==="skeleton"?11:16);
+    const baseY = upright ? GROUND_Y - lowerFoot * scale : GROUND_Y + pose.dy;
 
     // Ground contact shadow (shrinks when jumping)
     const airFactor = Math.max(0.35, 1 + Math.min(0, pose.dy) / 280);
@@ -1267,6 +1283,9 @@
           break;
         } else if (localT > en && a.to_x != null) {
           cx = Number(a.to_x) * W;
+          if (a.from_x != null && Math.abs(Number(a.to_x)-Number(a.from_x)) > 0.01) {
+            facing = Number(a.to_x) >= Number(a.from_x) ? 1 : -1;
+          }
         }
       }
 
@@ -1276,7 +1295,7 @@
       // Ease in/out of human and stickman gestures without blending jumps,
       // impacts or falls, whose authored timing must remain exact.
       const smoothActions = ["idle", "walk", "run", "talk", "point", "think", "shrug"];
-      const smoothKind = ["man", "woman", "stickman"].includes(ch.kind);
+      const smoothKind = ["man", "woman", "stickman", "skeleton", "robot"].includes(ch.kind);
       if (smoothKind && activeAct && smoothActions.includes(actName)) {
         const start = Number(activeAct.start ?? 0) * dur;
         const end = Number(activeAct.end ?? 1) * dur;
