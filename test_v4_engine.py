@@ -324,6 +324,32 @@ class TestV4AudioAndBrowser(unittest.TestCase):
             browser.close()
 
 
+    def test_kinetic_headline_tracks_actual_spoken_word_and_pauses(self):
+        from playwright.sync_api import sync_playwright
+        cfg = {
+            "template": "pro", "dur": 4,
+            "scenes": [{"type": "hook", "narr": "اقرأ كل يوم", "start": 0, "end": 4}],
+            "_tts": {"words": [
+                {"text": "إقرأْ", "start": 0.2, "end": 0.6},
+                {"word": "كل", "start": 2.0, "end": 2.2},
+                {"text": "يوم", "start": 2.3, "end": 3.8},
+            ]},
+        }
+        director.plan_storyboard(cfg)
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+                for t, expected in [(2.1, ["كل"]), (0.4, ["اقرأ"]), (1.5, []), (3.0, ["يوم"]), (2.1, ["كل"])]:
+                    pg.evaluate("(t) => setT(t)", t)
+                    self.assertEqual(pg.locator(".v4-kword.tracked").all_text_contents(), expected)
+            finally:
+                browser.close()
+
     def test_official_logo_svg_silhouette_iou(self):
         """Verify lib/readersmix-logo.svg matches the exact official Readers Mix logo silhouette (IoU >= 0.92)."""
         svg_path = ROOT / "lib" / "readersmix-logo.svg"
