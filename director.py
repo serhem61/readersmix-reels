@@ -562,50 +562,41 @@ def _align_clauses_to_time(
 ) -> list[tuple[float, float]]:
     """Map each clause to [start, end] using exact TTS word timestamps when available."""
     n = len(clauses)
-    total_dur = max(0.5, scene_end - scene_start)
-    if n <= 1:
+    if n == 0:
+        return []
+    if n == 1:
         return [(round(scene_start, 3), round(scene_end, 3))]
 
+    total_dur = max(0.0, scene_end - scene_start)
+    # Reserve a positive share for every beat, even in very short scenes.
+    min_dur = min(0.5, total_dur / n)
     word_counts = [max(1, len(c.split())) for c in clauses]
     total_words = sum(word_counts)
-
-    if scene_words and len(scene_words) >= n:
-        ranges: list[tuple[float, float]] = []
-        cursor = 0
-        w_total = len(scene_words)
-        for idx, wc in enumerate(word_counts):
-            if idx == n - 1:
-                end_idx = w_total - 1
-            else:
-                share = max(1, int(round(w_total * (wc / total_words))))
-                end_idx = min(w_total - (n - idx), cursor + share - 1)
-            t0 = scene_start if idx == 0 else float(scene_words[cursor].get("start", scene_start))
-            t1 = scene_end if idx == n - 1 else float(scene_words[end_idx].get("end", scene_end))
-            t0 = max(scene_start, min(scene_end - 0.4, t0))
-            t1 = max(t0 + 0.5, min(scene_end, t1))
-            if ranges and t0 < ranges[-1][1]:
-                t0 = ranges[-1][1]
-            ranges.append((round(t0, 3), round(t1, 3)))
-            cursor = min(w_total - 1, end_idx + 1)
-        # Ensure contiguous coverage
-        if ranges:
-            ranges[0] = (round(scene_start, 3), ranges[0][1])
-            ranges[-1] = (ranges[-1][0], round(scene_end, 3))
-            for i in range(1, len(ranges)):
-                if ranges[i][0] != ranges[i - 1][1]:
-                    ranges[i] = (ranges[i - 1][1], max(ranges[i - 1][1] + 0.4, ranges[i][1]))
-        return ranges
-
-    # Proportional character/word fallback
     weights = [max(4, len(c)) for c in clauses]
     w_sum = sum(weights)
-    ranges = []
-    cur = scene_start
-    for idx, w in enumerate(weights):
-        nxt = scene_end if idx == n - 1 else cur + total_dur * (w / w_sum)
-        ranges.append((round(cur, 3), round(nxt, 3)))
-        cur = nxt
-    return ranges
+    boundaries = [scene_start]
+    cumulative_words = 0
+    cumulative_weight = 0
+    for i in range(n - 1):
+        cumulative_words += word_counts[i]
+        cumulative_weight += weights[i]
+        target = scene_start + total_dur * cumulative_weight / w_sum
+        if scene_words and len(scene_words) >= n:
+            # Cut at the start of the next clause's first spoken word.
+            idx = min(len(scene_words) - 1, max(1, round(len(scene_words) * cumulative_words / total_words)))
+            try:
+                timestamp = float(scene_words[idx]["start"])
+                if math.isfinite(timestamp) and scene_start <= timestamp <= scene_end:
+                    target = timestamp
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+        earliest = boundaries[-1] + min_dur
+        latest = scene_end - min_dur * (n - i - 1)
+        boundaries.append(min(latest, max(earliest, target)))
+    boundaries.append(scene_end)
+    # Round each shared boundary once to preserve contiguous coverage.
+    rounded = [round(t, 3) for t in boundaries]
+    return list(zip(rounded, rounded[1:]))
 
 
 # ---------------------------------------------------------------------------
