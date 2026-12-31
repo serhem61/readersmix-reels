@@ -134,8 +134,14 @@ jobs:
 
       - name: Render editorial regression and unseen scenarios
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/editorial-scene-direction'
-        timeout-minutes: 5
-        run: python tests/preview_editorial.py
+        timeout-minutes: 7
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/editorial-base" "$BASE_SHA"
+          python tests/preview_editorial.py --root "$RUNNER_TEMP/editorial-base" --mode before
+          python tests/preview_editorial.py --root . --mode after
+          python tests/preview_editorial.py --root . --mode summary
       - name: Upload editorial visual evidence
         if: always() && github.event_name == 'pull_request' && github.head_ref == 'feat/editorial-scene-direction'
         uses: actions/upload-artifact@v4

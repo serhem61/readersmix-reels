@@ -10,7 +10,7 @@ KINDS={"statement","contrast","sequence","proportions"}
 SPECIAL={"memory_decay","active_recall","spaced_review"}
 CONTRAST=re.compile(r"\s+(?:ولكن|لكن|بل|بدلا من|بدلاً من|بدلًا من|وليس|مقابل|whereas|but|rather than|versus)\s+",re.I)
 SEQUENCE=re.compile(r"\s+(?:ثم|وبعد ذلك|بعد ذلك|then|after that)\s+",re.I)
-PUNCT=re.compile(r"[،,؛;.!؟?]+\s*")
+
 
 def _clean(text):
     return " ".join(str(text or "").split()).strip(" ،,؛;")
@@ -94,13 +94,29 @@ def plan_editorial(beat,scene,index):
     # Preserve actual single verified statistical callout; no fabricated chart.
     if beat.get("metaphor")=="stat_callout":
         return None
+    # Explicit physical mechanisms should remain visual rather than become a
+    # typography slide. The known scene recipes and actual animations win above.
+    from director import normalize_ar
+    literal = {
+        "heart_pulse": ("القلب ينبض","نبض القلب","heart beats","heartbeat"),
+        "neurons": ("الخلايا العصبيه","الخليه العصبيه","neurons"),
+        "brain": ("الدماغ","تشريح المخ","brain anatomy"),
+        "battery_charge": ("شحن البطاريه","battery charging"),
+        "gears": ("تروس تدور","دوران التروس","gears rotate"),
+        "magnet": ("المغناطيس يجذب","magnetic attraction"),
+        "seed_tree": ("تنبت البذره","نمو النبات","seed germination"),
+        "water_ripples": ("تموجات الماء","water ripples"),
+    }
+    phrase=" "+normalize_ar(text)+" "
+    if any(" "+normalize_ar(x)+" " in phrase for x in literal.get(beat.get("metaphor"),())):
+        return None
     hint=validate_hint(beat.get("scene_design_hint"))
     if hint and hint["kind"]=="statement" and _grounded(hint["phrases"],text):
         # Model phrases must cover the whole spoken span, not omit qualifiers.
         from director import _phrase_key
         if _phrase_key(" ".join(hint["phrases"]))==_phrase_key(text):
             return {**hint,"treatment":"poster" if index%2==0 else "editorial"}
-    parts=[_clean(s) for s in re.findall(r"[^،,؛;.!؟?]+[،,؛;.!؟?]*",text) if _clean(s)]
+    parts=[_clean(s) for s in re.split(r"(?<=[،؛])\s+|(?<=[.!?؟])\s+(?!\d)",text) if _clean(s)]
     if 1<len(parts)<=3 and all(_short(s) for s in parts) and len(text)<=160:
         return {"kind":"statement","phrases":parts,"treatment":"poster" if index%2==0 else "editorial"}
     if _short(text):

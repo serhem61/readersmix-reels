@@ -44,6 +44,15 @@ class EditorialSceneTests(unittest.TestCase):
         self.assertTrue(plan["phrases"][0].startswith("تقريبا"))
         self.assertEqual(" ".join(plan["phrases"]),text)
 
+    def test_writer_hint_survives_revalidation_and_preserves_literal_mechanism(self):
+        raw={"metaphor":"quote_type","scene_design":{"kind":"statement","phrases":["فكرة واضحة"]}}
+        validated=director.validate_storyboard_entry(raw)
+        self.assertEqual(director.validate_storyboard_entry(validated)["scene_design_hint"],validated["scene_design_hint"])
+        self.assertIsNone(plan_editorial({"dur":3,"metaphor":"heart_pulse","text_span":"القلب ينبض"}, {},0))
+        text="تبلغ القيمة 3.5 وحدات"
+        design=plan_editorial({"dur":3,"metaphor":"quote_type","text_span":text},{},0)
+        self.assertEqual(design["phrases"],[text])
+
     def test_center_icon_repetition_detected_even_when_pixels_differ(self):
         frames=np.random.default_rng(4).integers(0,256,size=(40,100,80),dtype=np.uint8)
         beats=[{"start":i,"end":i+1,"metaphor":m} for i,m in enumerate(("brain","book_open","clock_hourglass","trophy"))]

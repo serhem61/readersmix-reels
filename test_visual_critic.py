@@ -14,7 +14,10 @@ class VisualCriticTests(unittest.TestCase):
         result = inspect_visual_frames(self.frames,self.beats)
         self.assertEqual(result["low_detail"],[0,1])
         self.assertEqual(result["near_duplicates"],[[0,1]])
-        self.assertTrue(all(s=="WARN" for _,s,_ in advisory_checks(result)))
+        checks={name:status for name,status,_ in advisory_checks(result)}
+        self.assertEqual(checks["hero pixel detail"],"WARN")
+        self.assertEqual(checks["distinct scene pixel change"],"WARN")
+        self.assertEqual(checks["central icon repetition"],"PASS")
 
     def test_distinct_detailed_frames_not_flagged(self):
         self.frames[:10,150:330,30:120]=200

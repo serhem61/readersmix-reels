@@ -1257,7 +1257,7 @@ def validate_storyboard_entry(entry: Any) -> dict[str, Any] | None:
         "headline": str(entry.get("headline") or "").strip()[:48],
         "metaphor": meta,
         "params": entry.get("params") if isinstance(entry.get("params"), dict) else {},
-        "scene_design_hint": validate_hint(entry.get("scene_design")),
+        "scene_design_hint": validate_hint(entry.get("scene_design", entry.get("scene_design_hint"))),
         "camera": cam,
         "transition": trans,
         "emphasis": emphasis,
