@@ -543,8 +543,53 @@
     ctx.restore();
   }
 
+  // Original line-art rig. Existing action poses supply the joint angles;
+  // each frame is a pure function of time, including the contact shadow.
+  function drawStickman(ctx, ch, pose, localT, isSpeaking) {
+    const scale = Math.max(0.6, Math.min(1.5, Number(ch.scale) || 1.12));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const x = Math.max(150, Math.min(W - 150, ch.cx + pose.dx * facing));
+    const y = GROUND_Y + pose.dy;
+    const limb = (sx, sy, l1, l2, a, b, foot) => {
+      const ex = sx - Math.sin(a) * l1, ey = sy + Math.cos(a) * l1;
+      const hx = ex - Math.sin(a + b) * l2, hy = ey + Math.cos(a + b) * l2;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy);
+      if (foot) ctx.lineTo(hx + 18, hy);
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.fillStyle = "rgba(5,8,5,0.65)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 8, 75 * scale, 14 * scale, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, y - 138 * scale);
+    ctx.scale(scale * facing * pose.squashX, scale * pose.squashY);
+    ctx.rotate(pose.bodyRot);
+    ctx.lineWidth = 13; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = "#AEB9AE";
+    limb(-10, 0, 67, 67, pose.legLA, pose.legLB, true);
+    limb(10, 0, 67, 67, pose.legRA, pose.legRB, true);
+    ctx.rotate(pose.torsoRot);
+    ctx.strokeStyle = "#EAF3E6";
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -125); ctx.stroke();
+    limb(0, -105, 58, 53, pose.armLA, pose.armLB, false);
+    ctx.strokeStyle = "#7FE35A";
+    limb(0, -105, 58, 53, pose.armRA, pose.armRB, false);
+    ctx.translate(0, -172);
+    ctx.rotate(pose.headRot);
+    ctx.fillStyle = "#EAF3E6"; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(0, 0, 43, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawFace(ctx, "man", pose.expr, localT, isSpeaking);
+    ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, y - 390 * scale), 250);
+      ctx.restore();
+    }
+  }
+
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
     let kind = String(ch.kind || "skeleton").toLowerCase();
+    if (kind === "stickman") { drawStickman(ctx, ch, pose, localT, isSpeaking); return; }
     // The headphones mascot is retired: draw a human character instead.
     if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
