@@ -260,12 +260,12 @@
       return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
     // Narrative layouts are intentionally different from pedestal icons.
     if (beat.composition_id === "attention_conflict")
-      return { name:"editorial", x:0, y:-22, scale:1, headlineTop:316 };
+      return { name:"editorial", x:0, y:-194, scale:0.96, headlineTop:1126 };
     if (beat.composition_id === "recall_comparison")
-      return { name:"contrast", x:0, y:-12, scale:1, headlineTop:316 };
+      return { name:"contrast", x:0, y:15, scale:1.06, headlineTop:316 };
     const narrative = {
-      memory_decay: {name:"editorial", x:0, y:-42, scale:1.02, headlineTop:316},
-      active_recall: {name:"contrast", x:65, y:-10, scale:1.03, headlineTop:400},
+      memory_decay: {name:"editorial", x:0, y:12, scale:1.05, headlineTop:316},
+      active_recall: {name:"contrast", x:0, y:32, scale:1.08, headlineTop:316},
       spaced_review: {name:"journey", x:-28, y:22, scale:1.04, headlineTop:330},
     }[beat.metaphor];
     if (narrative) return narrative;
