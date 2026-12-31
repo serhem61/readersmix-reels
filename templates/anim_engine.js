@@ -610,15 +610,34 @@
     }
   }
 
+  // Blend numeric joint channels across action boundaries, independent of seek order.
+  function blendPose(a, b, mix) {
+    const out = Object.assign({}, b);
+    for (const key of Object.keys(b)) {
+      if (typeof a[key] === "number" && typeof b[key] === "number") {
+        out[key] = lerp(a[key], b[key], mix);
+      }
+    }
+    return out;
+  }
+
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
     let kind = String(ch.kind || "skeleton").toLowerCase();
     if (kind === "stickman") { drawStickman(ctx, ch, pose, localT, isSpeaking); return; }
     // The headphones mascot is retired: draw a human character instead.
     if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
-    const scale = Number(ch.scale || 1.12);
-    const baseX = ch.cx + pose.dx * facing;
-    const baseY = GROUND_Y + pose.dy;
+    const human = kind === "man" || kind === "woman";
+    const solo = ch.actorCount === 1;
+    const scale = human ? Math.max(0.65, Math.min(solo ? 1.85 : 1.35,
+      (Number(ch.scale) || 1.12) * (solo ? 1.5 : 1.08))) : Number(ch.scale || 1.12);
+    const margin = human ? Math.min(320, 145 * scale) : 0;
+    const baseX = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
+    const upright = human && ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
+    const lowerFoot = Math.max(
+      68 * Math.cos(pose.legLA) + 68 * Math.cos(pose.legLA + pose.legLB),
+      68 * Math.cos(pose.legRA) + 68 * Math.cos(pose.legRA + pose.legRB));
+    const baseY = upright ? GROUND_Y + (148 - lowerFoot - 14) * scale : GROUND_Y + pose.dy;
 
     // Ground contact shadow (shrinks when jumping)
     const airFactor = Math.max(0.35, 1 + Math.min(0, pose.dy) / 280);
@@ -749,7 +768,7 @@
       // Humanoid / Skeleton / Upright Cat / Robot hierarchical rig
       const hipY = -148;
       const torsoH = 104;
-      const limbW = kind === "skeleton" ? 17 : 22;
+      const limbW = kind === "skeleton" ? 17 : (human ? 26 : 22);
 
       // Back arm & back leg first
       drawBoneLimb(ctx, -14, hipY, 68, 68, pose.legLA, pose.legLB, limbW, pants, true);
@@ -812,6 +831,10 @@
         // Man / Cat rounded torso
         ctx.fillStyle = primary;
         roundRectPath(ctx, -30, -torsoH, 60, torsoH + 8, 22); ctx.fill(); ctx.stroke();
+        if (human) {
+          ctx.fillStyle = "rgba(7,20,10,0.16)";
+          roundRectPath(ctx, 12, -torsoH + 13, 14, torsoH - 18, 7); ctx.fill();
+        }
       }
 
       // Brand accent: green scarf / collar band at the neck (all humanoids)
@@ -1147,7 +1170,22 @@
       }
 
       const actName = activeAct ? activeAct.action : "idle";
-      const pose = evalActionPose(actName, actP, localT, isSpeaking && (actName === "talk" || chars.length === 1));
+      const speaking = isSpeaking && (actName === "talk" || chars.length === 1);
+      let pose = evalActionPose(actName, actP, localT, speaking);
+      // Ease in/out of human and stickman gestures without blending jumps,
+      // impacts or falls, whose authored timing must remain exact.
+      const smoothActions = ["idle", "walk", "run", "talk", "point", "think", "shrug"];
+      const smoothKind = ["man", "woman", "stickman"].includes(ch.kind);
+      if (smoothKind && activeAct && smoothActions.includes(actName)) {
+        const start = Number(activeAct.start ?? 0) * dur;
+        const end = Number(activeAct.end ?? 1) * dur;
+        const width = Math.min(0.18, (end - start) * 0.25);
+        if (width > 0) {
+          const idle = evalActionPose("idle", 0, localT, speaking);
+          const weight = easeInOutCubic(clamp01(Math.min((localT - start) / width, (end - localT) / width)));
+          pose = blendPose(idle, pose, weight);
+        }
+      }
       pose.actName = actName;
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
