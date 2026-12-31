@@ -202,6 +202,18 @@
     }
   }
 
+  // Prefer large, readable captions; shrink only when the actual rendered
+  // text would exceed the mobile-safe subtitle area.
+  function fitCaption(el) {
+    let fs = 48;
+    el.style.fontSize = fs + "px";
+    while (fs > 30 && (el.scrollWidth > el.clientWidth + 2 ||
+           el.getBoundingClientRect().height > 110)) {
+      fs -= 2;
+      el.style.fontSize = fs + "px";
+    }
+  }
+
   // Each visual family has an independent staging and motion language.
   // No new narrative claims, text, external assets or random state.
   const VISUAL_FAMILIES = [
@@ -370,7 +382,13 @@
       fgParticles.innerHTML = renderParticlesSvg(t, 2, 7, 36);
 
       // 2. Continuity ribbon + outgoing/incoming illustrated metaphors
-      ribbonSvg.innerHTML = renderSemanticScenery(composition.name, p) +
+      const sceneryMix = prevBeat ? easeInOutCubic(tu) : 1;
+      const incomingScenery = renderSemanticScenery(composition.name, p);
+      const outgoingScenery = prevBeat && sceneryMix < 0.999
+        ? renderSemanticScenery(compositionForBeat(prevBeat, bi - 1, 1).name, 1) : "";
+      ribbonSvg.innerHTML =
+        (outgoingScenery ? `<g opacity="${(1 - sceneryMix).toFixed(3)}">${outgoingScenery}</g>` : "") +
+        (incomingScenery ? `<g opacity="${sceneryMix.toFixed(3)}">${incomingScenery}</g>` : "") +
         (prevBeat ? renderContinuityRibbon(trans, tu, t) : "");
 
       if (prevBeat && tu < 0.99) {
@@ -472,6 +490,7 @@
           captionEl.innerHTML = cWords.map((w, idx) =>
             `<span class="v4-cword${idx === activeW ? " active" : ""}">${formatTokenHtml(w)}</span>`
           ).join(" ");
+          fitCaption(captionEl);
         }
       } else {
         captionPill.style.visibility = "hidden";
