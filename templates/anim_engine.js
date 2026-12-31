@@ -698,10 +698,64 @@
     }
   }
 
+  // Bird flight uses the same scene clock and horizontal path as other actors.
+  function drawBird(ctx, ch, pose, localT) {
+    const p = clamp01(pose.actionProgress || 0);
+    const flying = pose.actName === "fly";
+    const height = flying ? 235 * Math.sin(Math.PI * p) : Math.max(0, -pose.dy);
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.5 : 1)));
+    const margin = 150 * scale;
+    const x = Math.max(margin, Math.min(W - margin, ch.cx));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const air = Math.max(0.35, 1 - height / 350);
+    ctx.save();
+    ctx.fillStyle = "rgba(5,8,5,0.65)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 62 * scale * air, 12 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, GROUND_Y - height - 76 * scale);
+    ctx.scale(facing * scale, scale);
+    const flap = flying ? Math.sin(localT * 15) * Math.sin(Math.PI * p) : 0;
+    ctx.rotate(flying ? -0.18 * Math.cos(Math.PI * p) * Math.sin(Math.PI * p) : 0);
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5; ctx.lineJoin = "round";
+    const walking = ["walk", "run"].includes(pose.actName);
+    const stride = walking ? Math.sin(localT * 10) * 13 : 0;
+    const tuck = flying ? Math.sin(Math.PI * p) : 0;
+    for (const [lx, s] of [[-13, stride], [14, -stride]]) {
+      ctx.strokeStyle = "#AEB9AE"; ctx.lineWidth = 7; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(lx, 37);
+      ctx.lineTo(lx - 12 * tuck, 51);
+      ctx.lineTo(lx + s - 20 * tuck, 72 - 20 * tuck);
+      ctx.lineTo(lx + s + 13 - 20 * tuck, 72 - 20 * tuck); ctx.stroke();
+    }
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5;
+    ctx.fillStyle = "#AEB9AE";
+    ctx.beginPath(); ctx.moveTo(-37, 4); ctx.lineTo(-100, -14); ctx.lineTo(-70, 24); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#EAF3E6";
+    ctx.beginPath(); ctx.ellipse(-7, 0, 61, 43, -0.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(-9, -10); ctx.rotate(-0.4 - flap * 1.1);
+    ctx.fillStyle = "#C9D6C9";
+    ctx.beginPath(); ctx.moveTo(17, 0); ctx.quadraticCurveTo(-20,-38,-77,-9);
+    ctx.quadraticCurveTo(-47,32,17,0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#7FE35A"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(2,2); ctx.quadraticCurveTo(-29,9,-55,-6); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#EAF3E6"; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(43,-29,32,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#7FE35A"; ctx.beginPath(); ctx.moveTo(70,-36); ctx.lineTo(98,-23); ctx.lineTo(70,-16); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#07140A"; ctx.beginPath();
+    ctx.ellipse(53,-35,5,Math.floor(localT*10)%34===0?1.5:6,0,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, GROUND_Y-height-160*scale), 250); ctx.restore();
+    }
+  }
+
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
     let kind = String(ch.kind || "skeleton").toLowerCase();
     if (kind === "stickman") { drawStickman(ctx, ch, pose, localT, isSpeaking); return; }
     if (kind === "cat" || kind === "dog") { drawQuadruped(ctx, ch, pose, localT, kind); return; }
+    if (kind === "bird") { drawBird(ctx, ch, pose, localT); return; }
     // The headphones mascot is retired: draw a human character instead.
     if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
@@ -811,39 +865,8 @@
     const skin = kind === "skeleton" ? "#FFFFFF" : (kind === "robot" ? "#C9D6C9" : "#EAF3E6");
     const ACCENT = "#7FE35A";
 
-    if (kind === "bird") {
-      // Plump expressive cartoon bird rig
-      const hipY = -88;
-      // Legs
-      drawBoneLimb(ctx, -14, hipY + 34, 28, 28, pose.legLA * 0.7, pose.legLB * 0.5, 11, "#AEB9AE", true);
-      drawBoneLimb(ctx, 14, hipY + 34, 28, 28, pose.legRA * 0.7, pose.legRB * 0.5, 11, "#AEB9AE", true);
-      // Body + head
-      ctx.save();
-      ctx.translate(0, hipY);
-      ctx.rotate(pose.torsoRot);
-      ctx.fillStyle = primary; ctx.strokeStyle = INK; ctx.lineWidth = 6.5;
-      ctx.beginPath(); ctx.ellipse(0, -10, 62, 54, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Belly patch
-      ctx.fillStyle = "rgba(127,227,90,0.35)";
-      ctx.beginPath(); ctx.ellipse(14, 4, 34, 30, 0, 0, Math.PI * 2); ctx.fill();
-      // Crest feather
-      ctx.fillStyle = primary;
-      ctx.beginPath(); ctx.ellipse(-8, -68, 12, 22, -0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Beak (brand green)
-      ctx.fillStyle = ACCENT;
-      ctx.beginPath(); ctx.moveTo(54, -18); ctx.lineTo(86, -6); ctx.lineTo(54, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Wing (flaps with armRA!)
-      ctx.save();
-      ctx.translate(-12, -8);
-      ctx.rotate(pose.armRA * 0.75);
-      ctx.fillStyle = primary;
-      ctx.beginPath(); ctx.ellipse(-18, 16, 36, 20, -0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      // Face
-      ctx.save(); ctx.translate(18, -16); drawFace(ctx, kind, pose.expr, localT, isSpeaking); ctx.restore();
-      ctx.restore();
-    } else {
-      // Humanoid / Skeleton / Upright Cat / Robot hierarchical rig
+    {
+      // Humanoid / Skeleton / Robot hierarchical rig
       const hipY = -148;
       const torsoH = 104;
       const limbW = kind === "skeleton" ? 17 : (human ? 26 : 22);
@@ -1265,6 +1288,7 @@
         }
       }
       pose.actName = actName;
+      pose.actionProgress = actP;
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
