@@ -67,6 +67,9 @@ METAPHOR_CATALOG: tuple[str, ...] = (
     "weights_strength",
     "stat_callout",
     "quote_type",
+    "memory_decay",
+    "active_recall",
+    "spaced_review",
     "cta_arcs",
 )
 VALID_METAPHORS = frozenset(METAPHOR_CATALOG)
@@ -680,6 +683,19 @@ _FALLBACK_POOL: tuple[str, ...] = (
 )
 
 
+def narrative_scene(text: str) -> str | None:
+    """Specific educational processes outrank generic object metaphors."""
+    words = set(tokenize_normalized(text))
+    norm = normalize_ar(text)
+    if any(p in norm for p in ("مراجعه متباعد", "فترات متباعد", "توزع اوقات المراجعه", "spaced repetition", "spaced review")):
+        return "spaced_review"
+    if any(p in norm for p in ("استرجاع نشط", "الاسترجاع النشط", "تختبر نفسك", "اختبر نفسك", "active recall", "retrieval practice")):
+        return "active_recall"
+    if words.intersection({"نسيان", "نسي", "تنسى", "تنسي", "ينسي", "نسيت", "forgetting", "forget"}) or any(p in norm for p in ("فقدان المعلومات", "تفقد المعلومات", "يتبخر كل شيء")):
+        return "memory_decay"
+    return None
+
+
 def pick_metaphor_deterministic(
     text: str,
     scene_type: str,
@@ -691,6 +707,9 @@ def pick_metaphor_deterministic(
     if scene_type == "cta":
         return "cta_arcs"
 
+    process = narrative_scene(text)
+    if process:
+        return process
     ranked = score_metaphors_for_text(text, scene_type=scene_type)
     # Meaning outranks novelty. A related repeat is preferable to an unrelated icon.
     ranked = [(m, s) for m, s in ranked if m != "cta_arcs"]
@@ -713,6 +732,9 @@ def direct_metaphor(text: str, scene_type: str, proposed: str,
     """Keep plausible model choices; override strong contradictory lexical evidence."""
     if scene_type == "cta":
         return "cta_arcs"
+    process = narrative_scene(text)
+    if process:
+        return process
     ranked = dict(score_metaphors_for_text(text, scene_type))
     if proposed == "cta_arcs" or (proposed == "stat_callout" and not extract_script_numbers(text)):
         return pick_metaphor_deterministic(text, scene_type, used, previous, index)
