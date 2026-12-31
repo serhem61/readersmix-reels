@@ -22,6 +22,6 @@ class FrameMemoryTests(unittest.TestCase):
               "size_mb":1,"pix_fmt":"yuv420p","color_range":"tv","dur":8}
         def run(a):
             with patch.object(qc,"frames",return_value=a),patch.object(qc,"probe",return_value=info),patch.object(qc,"loudness",return_value=(-14,-2)):
-                return qc.check("unused.mp4",cfg)[2]
+                return qc.check("unused.mp4",cfg)[3]
         self.assertEqual(run(fr),run(fr.astype(float)))
         self.assertEqual(run(fr)[6][1],"PASS")
