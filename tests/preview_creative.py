@@ -11,6 +11,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import director
+import qc
+from visual_critic import inspect_visual_frames
 
 OUT = ROOT / "creative-preview"
 FPS = 24
@@ -63,6 +65,8 @@ def main():
     report = {"scope":"Synthetic silent visual preview, no TTS or production quality claim",
               "fps":FPS,"frames":FPS*cfg["dur"],"elapsed_s":round(time.monotonic()-start,2),
               "beats":[{k:b.get(k) for k in ("text_span","metaphor","composition_id","start","end")} for b in sb["beats"]]}
+    report["visual_diagnostics"] = inspect_visual_frames(
+        qc.frames(OUT/"silent-creative-preview.mp4", fps=5), sb["beats"], fps=5)
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 
