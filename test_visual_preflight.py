@@ -1,0 +1,62 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from visual_preflight import accept_fit, geometry_risk, preflight
+from creative_experience import record_experience, summarize_experience
+
+
+class VisualPreflightTests(unittest.TestCase):
+    def test_accept_only_measured_improvement_without_regression(self):
+        self.assertTrue(accept_fit([.2,.1,.03],[.02,.02,.03]))
+        self.assertFalse(accept_fit([.2,.1,0],[.02,.02,.02]))
+        self.assertFalse(accept_fit([.2,.1,.03],[.05,.02,.03]))
+        self.assertFalse(accept_fit([.2,None,.03],[.02,.02,.03]))
+        self.assertFalse(accept_fit([.02],[.01]))
+
+    def test_geometry_measures_text_overlap_and_rejects_clipped_text(self):
+        sample={"x":200,"y":500,"w":500,"h":400,
+                "texts":[{"x":300,"y":850,"w":300,"h":100,"clipped":False}]}
+        self.assertAlmostEqual(geometry_risk(sample),.5)
+        sample["h"]=300
+        self.assertEqual(geometry_risk(sample),0)
+        sample["texts"][0]["clipped"]=True
+        self.assertIsNone(geometry_risk(sample))
+
+    def test_browser_variant_changes_real_geometry_without_changing_text(self):
+        import json
+        from playwright.sync_api import sync_playwright
+        import director
+        from visual_preflight import GEOMETRY
+        cfg={"template":"pro","dur":3,"resolved_style":"dark_cinematic",
+             "scenes":[{"type":"image","narr":"الهاتف يشتت قراءة الكتاب","start":0,"end":3}]}
+        director.plan_storyboard(cfg)
+        self.assertEqual(cfg["_v4_storyboard"]["beats"][0]["composition_id"],"attention_conflict")
+        with sync_playwright() as p:
+            browser=p.chromium.launch(args=["--allow-file-access-from-files","--disable-dev-shm-usage","--disable-gpu"])
+            try:
+                page=browser.new_page(viewport={"width":1080,"height":1920})
+                page.add_init_script("window.CFG="+json.dumps(cfg,ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent/"templates"/"pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                page.evaluate("setT(1.5)")
+                before=page.evaluate(GEOMETRY)
+                page.evaluate("window.CFG._v4_storyboard.beats[0].visual_fit='compact';setT(1.5)")
+                after=page.evaluate(GEOMETRY)
+                self.assertLess(after["w"],before["w"])
+                self.assertEqual(after["texts"],before["texts"])
+                self.assertAlmostEqual(after["w"]/before["w"],.86,places=2)
+            finally:
+                browser.close()
+
+    def test_ledger_deduplicates_and_rejects_untrusted_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"experience.sqlite3"
+            report=[{"beat":0,"visual":"attention_conflict","accepted":True},
+                    {"beat":1,"visual":"recall_comparison","accepted":False},
+                    {"beat":2,"visual":"private text","accepted":True}]
+            self.assertEqual(record_experience(path,"job",report),2)
+            self.assertEqual(record_experience(path,"job",report),0)
+            self.assertEqual(summarize_experience(path),{
+                "attention_conflict":{"attempts":1,"accepted":1},
+                "recall_comparison":{"attempts":1,"accepted":0}})
