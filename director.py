@@ -1337,11 +1337,19 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         narr = str(sc.get("narr") or sc.get("title") or "").strip()
         title = str(sc.get("title") or "").strip()
 
-        # Words belonging to this scene window
-        sc_words = [
-            w for w in tts_words_all
-            if isinstance(w, dict) and float(w.get("start", -1)) >= t0 - 0.12 and float(w.get("start", 9999)) < t1 + 0.08
-        ]
+        # A word belongs to exactly one adjacent scene; malformed timestamps
+        # must not crash storyboard construction before the timing fallback.
+        sc_words = []
+        for w in tts_words_all:
+            if not isinstance(w, dict):
+                continue
+            try:
+                start = float(w["start"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(start) and t0 <= start < t1:
+                sc_words.append(w)
+        sc_words.sort(key=lambda w: float(w["start"]))
 
         llm_entries = llm_by_scene.get(si) or []
         if llm_entries:
