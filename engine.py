@@ -51,7 +51,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
@@ -92,7 +92,8 @@ def prepare_config(cfg_path, run_voice=True):
     if need_tts:
         tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
         if tts_res:
-            cfg["_tts"] = tts_res
+            from timeline_audit import timeline_words
+            cfg["_tts"] = {**tts_res, "words": timeline_words(tts_res)}
             cfg["captions"] = tts_res.get("captions") or []
             if tts_res.get("voice_path"):
                 cfg["voice"] = tts_res["voice_path"]

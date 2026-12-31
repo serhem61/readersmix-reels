@@ -57,6 +57,12 @@
     return matches.length === 1 ? matches[0] : null;
   }
 
+  function wordTimeline(cfg) {
+    const tts=cfg._tts || {};
+    if (Array.isArray(tts.words) && tts.words.length) return tts.words;
+    return Array.isArray(tts.scenes) ? tts.scenes.flatMap(s=>Array.isArray(s.words)?s.words:[]) : [];
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -73,7 +79,7 @@
       }).filter((c) => c.text && c.end > c.start);
     }
     // Synthesize captions from TTS words or scene narration
-    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    const ttsWords = wordTimeline(cfg);
     if (ttsWords.length) {
       const chunks = [];
       for (let i = 0; i < ttsWords.length; i += 4) {
@@ -367,7 +373,7 @@
     );
     const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
     const captions = buildCaptionsFromConfig(cfg, totalDur);
-    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    const ttsWords = wordTimeline(cfg);
     const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");

@@ -8,11 +8,11 @@ from __future__ import annotations
 SUBJECTS = {
     "cat": {"قط", "قطه", "cat"},
     "dog": {"كلب", "كلبه", "dog"},
-    "bird": {"طائر", "طير", "عصفور", "bird"},
+    "bird": {"طاير", "طير", "عصفور", "bird"},
     "skeleton": {"هيكل عظمي", "skeleton"},
     "robot": {"روبوت", "robot"},
     "man": {"رجل", "man"},
-    "woman": {"امراه", "woman"},
+    "woman": {"امراه", "مراه", "woman"},
     "stickman": {"شخص", "انسان", "person"},
 }
 ACTIONS = {

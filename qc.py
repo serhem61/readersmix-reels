@@ -307,6 +307,8 @@ def check(p, cfg, layout_data=None):
     beats = (cfg.get("_v4_storyboard") or {}).get("beats") or []
     res.extend(advisory_checks(inspect_visual_frames(fr, beats, fps=5)))
 
+    from timeline_audit import check_timeline
+    res.extend(check_timeline(cfg, info["dur"]))
     return info, lufs, tp, res
 
 

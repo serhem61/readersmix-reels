@@ -350,7 +350,7 @@ def synthesize_scenes_clone(cfg, cache_root, generate_fn=None):
             words = _proportional_words(narr, t_cur + lead_s, speech_dur)
             chunks.append(buf)
             timings.append({"index": idx, "start": round(t_cur, 3), "end": round(t_cur + scene_dur, 3),
-                            "dur": round(scene_dur, 3), "words": words})
+                            "dur": round(scene_dur, 3), "words": words, "timing_source": "proportional"})
             t_cur += scene_dur
     finally:
         ref_wav.unlink(missing_ok=True)

@@ -1374,7 +1374,8 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         return cfg["_v4_storyboard"]
 
     # Collect per-scene time windows (already synced by scene_engine.sync_scene_timings or fallback)
-    tts_words_all = (cfg.get("_tts") or {}).get("words") or []
+    from timeline_audit import timeline_words
+    tts_words_all = timeline_words(cfg.get("_tts"))
     scene_windows: list[tuple[float, float]] = []
     cursor = 0.0
     for sc in scenes:
