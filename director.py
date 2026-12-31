@@ -1389,15 +1389,17 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         sc_words.sort(key=lambda w: float(w["start"]))
 
         llm_entries = llm_by_scene.get(si) or []
-        # A storyboard must cover the spoken sentence exactly once, in order.
-        # Reject fragmented, reordered or over-cut proposals as a group rather
-        # than silently attaching a valid visual to the wrong spoken clause.
-        if llm_entries:
+        # Multiple authored beats must cover the sentence once, in order.
+        # A single entry may describe a focal phrase; its full-scene timing
+        # and existing narration-grounded parameter validation remain valid.
+        if len(llm_entries) > 1:
             proposed_tokens = [token for entry in llm_entries
                                for token in _phrase_key(entry["text_span"]).split()]
             max_beats = 1 if is_cta else max(1, min(3, int(round(dur / 2.1))))
             if (len(llm_entries) > max_beats
-                    or any(not _phrase_key(e["text_span"]) for e in llm_entries)
+                    or any(not _is_narration_span(e["text_span"], narr)
+                           or not quantities_supported(e["text_span"], narr)
+                           for e in llm_entries)
                     or proposed_tokens != _phrase_key(narr).split()):
                 llm_entries = []
         if llm_entries:
