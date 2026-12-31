@@ -118,7 +118,7 @@ jobs:
 
       - name: Install Python requirements
         run: |
-          pip install --no-cache-dir -q -r requirements.txt
+          pip install -q -r requirements.txt
 
       - name: Install system dependencies & Playwright Chromium
         env:
@@ -179,20 +179,7 @@ jobs:
           # apt creates root-only partial/ and lock; make saved .deb files readable by the cache step
           sudo chmod -R a+rX "$HOME/apt-cache" || true
 
-      - name: Run unit tests
-        id: unit-tests
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          set +e
-          python -m unittest discover -q
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::Unit tests failed or timed out (exit ${status}). Reel render continues. The required gate is .github/workflows/tests.yml on pull requests and pushes to main."
-            echo "WARNING: unit tests did not pass (exit ${status}). Continuing reel production."
-          fi
-          exit "$status"
-
+      # Full regression tests run in tests.yml; production keeps its per-reel QC.
       - name: Prepare, write (if topic mode) & validate reel config
         env:
           INPUT_JOB_ID: ${{ inputs.job_id }}
@@ -412,6 +399,7 @@ jobs:
               "style": cfg.get("resolved_style") or cfg.get("style") or "auto",
               "qc_warnings": qc_warnings,
               "qc_advisory": True,
+              "stage_timings_s": result.get("stage_timings_s") or {},
           }
           # Publishing pack (TITLE / CAPTION / HASHTAGS). Existing fields above are kept unchanged.
           publish = {}
@@ -443,13 +431,6 @@ jobs:
           print("Packaged:", sorted(p.name for p in dist.iterdir()))
           PY
 
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: reel-${{ env.JOB_ID }}
-          path: dist_out/
-          retention-days: 30
-
       - name: Publish GitHub Release for phone download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -470,3 +451,11 @@ jobs:
               --title "Reel ${JOB_ID}" \
               --notes-file "$NOTES_FILE"
           fi
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-${{ env.JOB_ID }}
+          path: dist_out/
+          compression-level: 0
+          retention-days: 3

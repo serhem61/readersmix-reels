@@ -10,13 +10,14 @@ Usage:
 """
 import argparse
 import base64
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -61,7 +62,7 @@ def compute_cache_hash(cfg, tmpl_name):
 
 
 def prepare_config(cfg_path, run_voice=True):
-    """Load, validate, resolve relative asset paths, and run TTS + media concurrently."""
+    """Load and validate configuration, resolve audio assets, and synthesize narration."""
     cfg_file = Path(cfg_path).resolve()
     if not cfg_file.exists():
         raise FileNotFoundError(f"ملف الإعداد غير موجود: {cfg_file} / Config file not found: {cfg_file}")
@@ -86,30 +87,15 @@ def prepare_config(cfg_path, run_voice=True):
         cfg["music"] = str(mp)
 
     need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
-    need_media = (cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters")
-
-    # Run independent TTS synthesis and CC0/CC-BY media fetching concurrently
-    if need_tts and need_media:
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            tts_fut = ex.submit(tts.synthesize_scenes, cfg, ROOT / ".cache")
-            med_fut = ex.submit(media.resolve_scene_media, cfg, cfg_dir, ROOT, ROOT / ".cache")
-            tts_res = tts_fut.result()
-            cfg["_attributions"] = med_fut.result()
+    # The current pro.html uses only procedural SVG/Canvas and never reads
+    # scene image_uri. Stock search/download/grading cannot affect its frames.
+    if need_tts:
+        tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
         if tts_res:
             cfg["_tts"] = tts_res
             cfg["captions"] = tts_res.get("captions") or []
             if tts_res.get("voice_path"):
                 cfg["voice"] = tts_res["voice_path"]
-    else:
-        if need_tts:
-            tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
-            if tts_res:
-                cfg["_tts"] = tts_res
-                cfg["captions"] = tts_res.get("captions") or []
-                if tts_res.get("voice_path"):
-                    cfg["voice"] = tts_res["voice_path"]
-        if need_media:
-            cfg["_attributions"] = media.resolve_scene_media(cfg, cfg_dir, ROOT, ROOT / ".cache")
 
     # Narration presence guard: a reel that asks for TTS must end up with real, audible narration.
     # (Legacy templates without voice_tts and without a voice file stay music-only by design.)
@@ -528,7 +514,10 @@ def caption(cfg, path):
 
 
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
+    started = time.monotonic()
     cfg = prepare_config(cfg_path, run_voice=True)
+    timings = {"prepare": round(time.monotonic() - started, 3)}
+    phase = time.monotonic()
     if fps_override in (30, 60):
         cfg["fps"] = fps_override
     out = ROOT / "out" / cfg["name"]
@@ -573,13 +562,19 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         raw, events, cfg, layout_qc = render(cfg, out, workers=eff_w)
         ev_path.write_text(json.dumps(events), encoding="utf-8")
 
+    timings["render"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("2/5 sound...")
     wav = audio.build(events, cfg, out / "audio.wav")
 
+    timings["audio"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("3/5 post + two-pass loudnorm (-14 LUFS)...")
     final = out / f"{cfg['name']}.mp4"
     post(raw, wav, final, cfg)
 
+    timings["post"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("4/5 cover + caption...")
     cover_t = min(float(cfg.get("coverT", 2.5)), max(0.0, cfg["dur"] - 0.5))
     subprocess.run(
@@ -591,6 +586,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     if cfg.get("_attributions"):
         media.write_attribution(cfg["_attributions"], out / "ATTRIBUTION.txt")
 
+    timings["publish_pack_and_cover"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("5/5 QC...")
     playable, playable_detail = qc.mp4_is_playable(final)
     if not playable:
@@ -605,11 +602,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     (out / "qc_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
+    timings["qc"] = round(time.monotonic() - phase, 3)
+    timings["total"] = round(time.monotonic() - started, 3)
+    print("Stage timings (seconds):", json.dumps(timings, sort_keys=True))
     tts_meta = cfg.get("_tts") or {}
     voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
     result = {
         "name": cfg["name"],
         "audio_mix": getattr(audio, "LAST_MIX_STATS", None),
+        "stage_timings_s": timings,
         "voice_engine": voice_engine,
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),
