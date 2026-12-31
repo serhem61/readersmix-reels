@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
       - name: Install rendering tools
         run: |
           pip install -r requirements.txt
-          pip install playwright==1.51.0
+          pip install playwright==1.66.1
           python -m playwright install --with-deps chromium
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg time
