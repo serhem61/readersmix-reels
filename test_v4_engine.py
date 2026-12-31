@@ -933,6 +933,39 @@ class SemanticDirectorTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_transition_svg_references_are_local_and_unique(self):
+        from pathlib import Path
+        import json
+        from playwright.sync_api import sync_playwright
+        cfg = {"template": "pro", "resolved_style": "cinematic_dark", "dur": 6,
+               "scenes": [{"type": "image", "narr": "الذاكرة", "start": 0, "end": 3},
+                          {"type": "image", "narr": "النمو", "start": 3, "end": 6}]}
+        director.plan_storyboard(cfg)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width": 1080, "height": 1920})
+                page.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                page.evaluate("setT(3.1)")
+                result = page.evaluate("""() => {
+                    const slots = ['#v4-slot-prev', '#v4-slot-curr'].map(s => document.querySelector(s));
+                    const ids = slots.flatMap(s => Array.from(s.querySelectorAll('[id]'), e => e.id));
+                    const unresolved = slots.flatMap(s => Array.from(s.querySelectorAll('*')).flatMap(el =>
+                        Array.from(el.attributes).flatMap(a =>
+                            Array.from(a.value.matchAll(/url\\(#([^)]*)\\)/g), m => m[1])
+                        ).filter(id => !s.contains(document.getElementById(id)))
+                    ));
+                    return { counts: slots.map(s => s.querySelectorAll('[id]').length),
+                             duplicate: ids.length !== new Set(ids).size, unresolved };
+                }""")
+                self.assertTrue(all(n > 0 for n in result["counts"]))
+                self.assertFalse(result["duplicate"])
+                self.assertEqual(result["unresolved"], [])
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
