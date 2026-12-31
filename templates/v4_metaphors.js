@@ -1382,11 +1382,11 @@
         const x = 95 + (i % 3) * 160, y = 120 + Math.floor(i / 3) * 155;
         return `<g transform="translate(${f(x + loss * (i % 2 ? 48 : -38))},${f(y + loss * 155)}) rotate(${f(loss * (i % 2 ? 18 : -14))},65,48)" opacity="${f(1 - loss * 0.88)}">
           <rect width="130" height="96" rx="15" fill="#EAF3E6"/>
-          <path d="M20 28H106 M20 46H84 M20 64H98" stroke="#30543A" stroke-width="7" stroke-linecap="round"/>
+          <path d="M20 28H106 M20 46H84 M20 64H98" stroke="#15311B" stroke-width="7" stroke-linecap="round"/>
         </g>`;
       }).join("");
       return `<g data-narrative-scene="memory_decay">
-        <path d="M70 90V550H580" fill="none" stroke="#B9C8BC" stroke-width="3" opacity=".35"/>
+        <path d="M70 90V550H580" fill="none" stroke="#C9D6C9" stroke-width="3" opacity=".35"/>
         <path d="M90 110 C150 370 280 465 550 495" fill="none" stroke="#7FE35A" stroke-width="9" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${f(1-u)}"/>
         ${cards}
         <circle cx="${f(90+460*u)}" cy="${f(110+385*(1-Math.pow(1-u,3)))}" r="12" fill="#EAF3E6"/>
@@ -1398,13 +1398,13 @@
       const flip = Math.abs(Math.cos(Math.PI * reveal));
       const back = reveal >= .5;
       return `<g data-narrative-scene="active_recall">
-        <rect x="110" y="120" width="360" height="330" rx="24" fill="#23442B" transform="rotate(-9 290 285)"/>
-        <rect x="165" y="140" width="360" height="330" rx="24" fill="#4D7054" transform="rotate(7 345 305)"/>
+        <rect x="110" y="120" width="360" height="330" rx="24" fill="#15311B" transform="rotate(-9 290 285)"/>
+        <rect x="165" y="140" width="360" height="330" rx="24" fill="#AEB9AE" transform="rotate(7 345 305)"/>
         <g transform="translate(320,290) scale(${f(Math.max(.015,flip))},1) translate(-320,-290)">
           <rect x="130" y="120" width="380" height="340" rx="28" fill="#EAF3E6" stroke="#7FE35A" stroke-width="5"/>
-          ${back ? '<path d="M240 290L300 350L410 220" fill="none" stroke="#26743A" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>' : '<text x="320" y="356" text-anchor="middle" font-family="Cairo,sans-serif" font-size="164" font-weight="900" fill="#15311B">؟</text>'}
+          ${back ? '<path d="M240 290L300 350L410 220" fill="none" stroke="#15311B" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>' : '<text x="320" y="356" text-anchor="middle" font-family="Cairo,sans-serif" font-size="164" font-weight="900" fill="#15311B">؟</text>'}
         </g>
-        <path d="M120 500H520" stroke="#395B42" stroke-width="8" stroke-linecap="round"/>
+        <path d="M120 500H520" stroke="#15311B" stroke-width="8" stroke-linecap="round"/>
         <path d="M520 500H${f(520-400*reveal)}" stroke="#7FE35A" stroke-width="8" stroke-linecap="round"/>
       </g>`;
     },
@@ -1412,15 +1412,15 @@
     spaced_review(p, t) {
       const progress = smooth(clamp(p/.88));
       return `<g data-narrative-scene="spaced_review">
-        <path d="M555 500H85" stroke="#719678" stroke-width="5" stroke-linecap="round"/>
+        <path d="M555 500H85" stroke="#AEB9AE" stroke-width="5" stroke-linecap="round"/>
         ${[535,425,280,95].map((x,i)=>{
           const u=smooth(clamp((progress-i*.19)/.28));
           const y=350-i*64;
           return `<g transform="translate(${x},${y})">
-            <path d="M0 45V${500-y}" stroke="#719678" stroke-width="3" stroke-dasharray="5 8"/>
+            <path d="M0 45V${500-y}" stroke="#AEB9AE" stroke-width="3" stroke-dasharray="5 8"/>
             <rect x="-49" y="-42" width="98" height="92" rx="14" fill="#EAF3E6" opacity="${f(.35+.65*u)}"/>
-            <path d="M-25 0L-6 19L27 -20" stroke="#287D3C" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${f(1-u)}"/>
-            <circle cx="0" cy="${500-y}" r="9" fill="${u>.9?'#7FE35A':'#48614D'}"/>
+            <path d="M-25 0L-6 19L27 -20" stroke="#15311B" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${f(1-u)}"/>
+            <circle cx="0" cy="${500-y}" r="9" fill="${u>.9?'#7FE35A':'#AEB9AE'}"/>
           </g>`;
         }).join("")}
       </g>`;
