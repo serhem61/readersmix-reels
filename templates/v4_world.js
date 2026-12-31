@@ -202,6 +202,21 @@
     }
   }
 
+  // Editorial composition is derived from meaning and beat position, never
+  // random state. All text stays in the existing mobile-safe overlay zones.
+  function compositionForBeat(beat, index) {
+    if (beat.is_cta || beat.metaphor === "cta_arcs") return { x: 0, y: 0, scale: 1 };
+    if (index === 0) return { x: 0, y: -25, scale: 1.08 };
+    if (beat.metaphor === "stat_callout") return { x: 0, y: -10, scale: 1.04 };
+    const variants = [
+      { x: 0, y: -70, scale: 1.02 },
+      { x: 58, y: 12, scale: 0.92 },
+      { x: -58, y: -18, scale: 0.96 },
+      { x: 0, y: 44, scale: 1.06 },
+    ];
+    return variants[(index - 1) % variants.length];
+  }
+
   function initWorld(cfg) {
     const beats = buildBeatsFallback(cfg);
     const totalDur = Math.max(
@@ -277,6 +292,7 @@
       currentBeatIdx = bi;
       const beat = beats[bi];
       const prevBeat = bi > 0 ? beats[bi - 1] : null;
+      const composition = compositionForBeat(beat, bi);
       const dur = Math.max(0.3, beat.end - beat.start);
       const p = clamp((t - beat.start) / dur, 0, 1);
 
@@ -311,7 +327,8 @@
           outScale = lerp(1.0, 0.88, easeInOutCubic(tu));
         }
         slotPrev.style.opacity = outOp.toFixed(3);
-        slotPrev.style.transform = `translate3d(0, ${outY.toFixed(1)}px, 0) scale(${outScale.toFixed(4)})`;
+        const previousComposition = compositionForBeat(prevBeat, bi - 1);
+        slotPrev.style.transform = `translate3d(${previousComposition.x}px, ${(outY + previousComposition.y).toFixed(1)}px, 0) scale(${(outScale * previousComposition.scale).toFixed(4)})`;
       } else {
         slotPrev.style.display = "none";
         slotPrev.innerHTML = "";
@@ -339,7 +356,7 @@
         inOp = easeInOutCubic(tu);
       }
       slotCurr.style.opacity = inOp.toFixed(3);
-      slotCurr.style.transform = `translate3d(0, ${inY.toFixed(1)}px, 0) scale(${inScale.toFixed(4)})`;
+      slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
