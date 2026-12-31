@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "assets/visual/mesh2motion/bird/model.glb",
+      "repo": "Mesh2Motion/mesh2motion-app",
+      "ref": "342da14956893dab0d2a4687588c2ce09f423e01",
+      "source_path": "static/assets/bird/model.glb",
+      "blob": "89ad7d3495ac041547ebf5b896c63b3aab2e6b20",
+      "bytes": 128204,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/mesh2motion/bird/animations/flap.glb",
+      "repo": "Mesh2Motion/mesh2motion-app",
+      "ref": "342da14956893dab0d2a4687588c2ce09f423e01",
+      "source_path": "static/assets/bird/animations/flap.glb",
+      "blob": "bf65328557b4c1c4e8b42447ffe603d0b5c6351e",
+      "bytes": 50560,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/mesh2motion/bird/animations/land.glb",
+      "repo": "Mesh2Motion/mesh2motion-app",
+      "ref": "342da14956893dab0d2a4687588c2ce09f423e01",
+      "source_path": "static/assets/bird/animations/land.glb",
+      "blob": "13f7d7b82709c01512ec264ccd356ba738bb6d92",
+      "bytes": 57632,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/mesh2motion/bird/animations/glide.glb",
+      "repo": "Mesh2Motion/mesh2motion-app",
+      "ref": "342da14956893dab0d2a4687588c2ce09f423e01",
+      "source_path": "static/assets/bird/animations/glide.glb",
+      "blob": "e615e2aecf6aa86c2571a68b4a022708f45cdf50",
+      "bytes": 50760,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/mesh2motion/LICENSE-CC0.MD",
+      "repo": "Mesh2Motion/mesh2motion-app",
+      "ref": "342da14956893dab0d2a4687588c2ce09f423e01",
+      "source_path": "LICENSE-CC0.MD",
+      "blob": "94ad1fbd6db91a77e2890ebf92c868a1201308a6",
+      "bytes": 294,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/mesh2motion/LICENSE",
+      "repo": "Mesh2Motion/mesh2motion-assets",
+      "ref": "5f5b23426cca0de00093cd6ac81797cf95644278",
+      "source_path": "LICENSE",
+      "blob": "0e259d42c996742e9e3cba14c677129b2c1b6311",
+      "bytes": 7048,
+      "license": "CC0-1.0"
+    },
+    {
+      "path": "assets/visual/hyper-motion/LICENSE",
+      "repo": "breslavsky/hyper-motion",
+      "ref": "47411eca638880a6d02b4ac6b6b977b413034e3a",
+      "source_path": "LICENSE",
+      "blob": "e5c3ac99bb39fe33e6740c2d790a2e5730a0825b",
+      "bytes": 1067,
+      "license": "MIT"
+    },
+    {
+      "path": "assets/visual/hyper-motion/document-flow/folio.json",
+      "repo": "breslavsky/hyper-motion",
+      "ref": "47411eca638880a6d02b4ac6b6b977b413034e3a",
+      "source_path": "kit/source/lib/sequences/document-flow/examples/folio.json",
+      "blob": "ef28836e2d0352ebb5ab195f555139b41eea4aa0",
+      "bytes": 1417,
+      "license": "MIT"
+    },
+    {
+      "path": "assets/visual/hyper-motion/document-flow/model.mjs.txt",
+      "repo": "breslavsky/hyper-motion",
+      "ref": "47411eca638880a6d02b4ac6b6b977b413034e3a",
+      "source_path": "kit/source/lib/sequences/document-flow/model.mjs",
+      "blob": "2f27e69fbad6a3d63c1c836cdb0eb4ba0e805519",
+      "bytes": 13541,
+      "license": "MIT"
+    },
+    {
+      "path": "assets/visual/hyper-motion/document-flow/view.mjs.txt",
+      "repo": "breslavsky/hyper-motion",
+      "ref": "47411eca638880a6d02b4ac6b6b977b413034e3a",
+      "source_path": "kit/source/lib/sequences/document-flow/view.mjs",
+      "blob": "97a82bd91b1c11eb517fc5c72f0171449c265e7f",
+      "bytes": 12156,
+      "license": "MIT"
+    },
+    {
+      "path": "assets/visual/hyperframes/LICENSE",
+      "repo": "heygen-com/hyperframes",
+      "ref": "e988adeedce2405a4b464cc926f246ccdea631b6",
+      "source_path": "LICENSE",
+      "blob": "ae06b37e1c5116ccfaa615ac25ec1aabf5658d8c",
+      "bytes": 10763,
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "assets/visual/hyperframes/flowchart-vertical/source.html.txt",
+      "repo": "heygen-com/hyperframes",
+      "ref": "e988adeedce2405a4b464cc926f246ccdea631b6",
+      "source_path": "registry/blocks/flowchart-vertical/flowchart-vertical.html",
+      "blob": "c904fe47e45c1895ab86d0dec2e3bc983aeb8eb4",
+      "bytes": 13606,
+      "license": "Apache-2.0"
+    },
+    {
+      "path": "templates/vendor/three/LICENSE",
+      "repo": "mrdoob/three.js",
+      "ref": "beab9e845f9e5ae11d648f55b24a0e910b56a85a",
+      "source_path": "LICENSE",
+      "blob": "d33709fbf00f10b928bae20baf72a5c6da92d03a",
+      "bytes": 1081,
+      "license": "MIT"
+    },
+    {
+      "path": "templates/vendor/three/build/three.module.min.js",
+      "repo": "mrdoob/three.js",
+      "ref": "beab9e845f9e5ae11d648f55b24a0e910b56a85a",
+      "source_path": "build/three.module.min.js",
+      "blob": "282d1087068fab752a7e59b65aaa61c8b0a4be8c",
+      "bytes": 691648,
+      "license": "MIT"
+    },
+    {
+      "path": "templates/vendor/three/examples/jsm/loaders/GLTFLoader.js",
+      "repo": "mrdoob/three.js",
+      "ref": "beab9e845f9e5ae11d648f55b24a0e910b56a85a",
+      "source_path": "examples/jsm/loaders/GLTFLoader.js",
+      "blob": "af826a55d33d38d723ba509b52303594f44a025e",
+      "bytes": 110273,
+      "license": "MIT"
+    },
+    {
+      "path": "templates/vendor/three/examples/jsm/utils/BufferGeometryUtils.js",
+      "repo": "mrdoob/three.js",
+      "ref": "beab9e845f9e5ae11d648f55b24a0e910b56a85a",
+      "source_path": "examples/jsm/utils/BufferGeometryUtils.js",
+      "blob": "cc3e4ef8ea6f15c52e7cf132b7292632f6dcad10",
+      "bytes": 31768,
+      "license": "MIT"
+    },
+    {
+      "path": "templates/vendor/three/examples/jsm/libs/meshopt_decoder.module.js",
+      "repo": "mrdoob/three.js",
+      "ref": "beab9e845f9e5ae11d648f55b24a0e910b56a85a",
+      "source_path": "examples/jsm/libs/meshopt_decoder.module.js",
+      "blob": "d0933a9401f74ce5ef680344a4ae6c27ce293ebc",
+      "bytes": 24850,
+      "license": "MIT"
+    },
+    {
+      "path": "templates/vendor/three/MESHOPT-LICENSE.md",
+      "repo": "zeux/meshoptimizer",
+      "ref": "e62c41e47cfdaf014c1e2a98dfeb571dd60c271f",
+      "source_path": "LICENSE.md",
+      "blob": "b673c248b22c9e5a448e07610cb0bd34abcce636",
+      "bytes": 1079,
+      "license": "MIT"
+    }
+  ],
+  "assets": [
+    {
+      "id": "mesh2motion.bird",
+      "skill": "canvas.bird",
+      "kind": "character",
+      "subject": "bird",
+      "motions": [
+        "fly",
+        "land"
+      ],
+      "format": "glb",
+      "detail": "low-poly rigged",
+      "compute": "unmeasured",
+      "state": "trial",
+      "tags": [
+        "animal",
+        "flight",
+        "bird",
+        "طاير",
+        "حيوان"
+      ],
+      "paths": [
+        "assets/visual/mesh2motion/bird/model.glb",
+        "assets/visual/mesh2motion/bird/animations/flap.glb",
+        "assets/visual/mesh2motion/bird/animations/land.glb",
+        "assets/visual/mesh2motion/bird/animations/glide.glb"
+      ],
+      "license": "CC0-1.0",
+      "attribution": "Mesh2Motion (voluntary credit)",
+      "network": false
+    },
+    {
+      "id": "hypermotion.document_flow",
+      "skill": null,
+      "kind": "template",
+      "subject": "documents",
+      "motions": [
+        "organize",
+        "sort"
+      ],
+      "format": "json+module",
+      "detail": "multi-layer editorial",
+      "compute": "unmeasured",
+      "state": "quarantined",
+      "tags": [
+        "document",
+        "workflow",
+        "education"
+      ],
+      "paths": [
+        "assets/visual/hyper-motion/document-flow/folio.json",
+        "assets/visual/hyper-motion/document-flow/model.mjs.txt",
+        "assets/visual/hyper-motion/document-flow/view.mjs.txt"
+      ],
+      "license": "MIT",
+      "attribution": "Hyper Motion; retain MIT notice",
+      "network": false
+    },
+    {
+      "id": "hyperframes.flowchart_vertical",
+      "skill": null,
+      "kind": "template",
+      "subject": "decision_tree",
+      "motions": [
+        "reveal"
+      ],
+      "format": "html",
+      "detail": "portrait multi-layer",
+      "compute": "unmeasured",
+      "state": "quarantined",
+      "tags": [
+        "flowchart",
+        "process",
+        "decision"
+      ],
+      "paths": [
+        "assets/visual/hyperframes/flowchart-vertical/source.html.txt"
+      ],
+      "license": "Apache-2.0",
+      "attribution": "HyperFrames; retain Apache license and notices",
+      "network": false
+    }
+  ]
+}
