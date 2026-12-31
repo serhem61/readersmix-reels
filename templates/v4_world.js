@@ -202,6 +202,89 @@
     }
   }
 
+  // Prefer large, readable captions; shrink only when the actual rendered
+  // text would exceed the mobile-safe subtitle area.
+  function fitCaption(el) {
+    let fs = 48;
+    el.style.fontSize = fs + "px";
+    while (fs > 30 && (el.scrollWidth > el.clientWidth + 2 ||
+           el.getBoundingClientRect().height > 110)) {
+      fs -= 2;
+      el.style.fontSize = fs + "px";
+    }
+  }
+
+  // Each visual family has an independent staging and motion language.
+  // No new narrative claims, text, external assets or random state.
+  const VISUAL_FAMILIES = [
+    { name: "focus", metaphors: ["brain","neurons","lens_target","lightbulb","eye_vision","mirror","compass"], x: 0, y: -38, scale: 1.02, dx: 0, dy: -22, grow: 0.035, headlineTop: 316 },
+    { name: "journey", metaphors: ["road_fork","bridge","maze_solved","map_pin","ladder_stairs","mountain_flag","rocket","door_open"], x: -52, y: 12, scale: 0.94, dx: 90, dy: -48, grow: 0.025, headlineTop: 340 },
+    { name: "growth", metaphors: ["seed_tree","money_growth","battery_charge","calendar_streak","weights_strength","trophy","crown"], x: 25, y: 32, scale: 0.95, dx: -20, dy: -85, grow: 0.075, headlineTop: 316 },
+    { name: "rhythm", metaphors: ["clock_hourglass","heart_pulse","water_ripples","sleep_moon","storm_to_sun","fire_spark"], x: 0, y: 12, scale: 1.0, dx: 0, dy: 0, grow: 0.045, headlineTop: 356 },
+    { name: "contrast", metaphors: ["scale_balance","crowd_individual","dialogue_bubbles","puzzle_join","magnet","chain_break","wall_break","knot_untangle"], x: 48, y: -12, scale: 0.93, dx: -70, dy: 0, grow: 0.0, headlineTop: 328 },
+    { name: "editorial", metaphors: ["book_open","gears","vault_lock","shield","phone_distraction","quote_type"], x: -35, y: 48, scale: 0.94, dx: 28, dy: -12, grow: 0.02, headlineTop: 320 },
+  ];
+
+  function compositionForBeat(beat, index, progress) {
+    if (beat.is_cta || beat.metaphor === "cta_arcs")
+      return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
+    if (beat.metaphor === "stat_callout")
+      return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
+    const f = VISUAL_FAMILIES.find((family) => family.metaphors.includes(beat.metaphor)) ||
+      VISUAL_FAMILIES[index % VISUAL_FAMILIES.length];
+    const u = easeInOutCubic(clamp(progress, 0, 1));
+    // Rhythm breathes; growth rises; journey travels across the frame.
+    const pulse = f.name === "rhythm" ? Math.sin(progress * Math.PI * 2) * 0.018 : 0;
+    return {
+      name: f.name,
+      x: f.x + f.dx * (u - 0.5),
+      y: f.y + f.dy * (u - 0.5),
+      scale: f.scale + f.grow * u + pulse + (index === 0 ? 0.025 : 0),
+      headlineTop: f.headlineTop,
+    };
+  }
+
+  // Secondary scenery is illustrative, never a quantitative chart or new claim.
+  // It lives behind the hero and is rebuilt exclusively from setT(t).
+  function renderSemanticScenery(family, p) {
+    const u = easeInOutCubic(clamp(p, 0, 1));
+    const green = "#7FE35A";
+    const line = (d, opacity = 0.18) => `<path d="${d}" fill="none" stroke="${green}" stroke-width="2.5" stroke-linecap="round" opacity="${opacity}"/>`;
+    const dot = (x, y, r = 5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${green}" opacity=".35"/>`;
+    let art = "";
+    switch (family) {
+      case "focus":
+        art = [290, 370, 450].map(r => `<circle cx="540" cy="920" r="${r - 18 * u}" fill="none" stroke="${green}" stroke-width="2" opacity=".12"/>`).join("");
+        art += line("M100 920 H250 M830 920 H980") + dot(100, 920) + dot(980, 920);
+        break;
+      case "journey":
+        art = line("M90 1290 Q350 1230 540 920 T990 580", .25) +
+          line("M80 1350 Q350 1290 580 970 T1000 640", .13);
+        art += dot(100 + 850 * u, 1290 - 700 * u, 8);
+        break;
+      case "growth":
+        art = line("M110 1270 Q290 1220 410 950 T940 620", .22) +
+          line("M90 1300 Q280 1250 400 980 T970 650", .12);
+        art += [0, 1, 2].map(i => `<circle cx="${180 + 350 * i}" cy="${1250 - 210 * i - 30 * u}" r="${12 + 6 * u}" fill="none" stroke="${green}" opacity=".25"/>`).join("");
+        break;
+      case "rhythm":
+        art = [0, 1, 2].map(i => `<ellipse cx="540" cy="920" rx="${280 + 75 * i + 25 * u}" ry="${190 + 55 * i + 20 * u}" fill="none" stroke="${green}" opacity=".13" stroke-width="2"/>`).join("");
+        break;
+      case "contrast":
+        art = line("M85 620 H230 V750 M995 620 H850 V750", .23) +
+          line("M85 1240 H230 V1110 M995 1240 H850 V1110", .23) +
+          line("M540 590 V1290", .10);
+        break;
+      case "editorial":
+        art = line("M105 645 H320 M105 645 V1200 M975 1240 H760 M975 1240 V685", .22) +
+          line("M130 1260 H370 M710 610 H950", .14);
+        break;
+      default:
+        return "";
+    }
+    return `<g data-family="${family}" aria-hidden="true">${art}</g>`;
+  }
+
   function initWorld(cfg) {
     const beats = buildBeatsFallback(cfg);
     const totalDur = Math.max(
@@ -224,6 +307,7 @@
     const slotPrev = document.getElementById("v4-slot-prev");
     const slotCurr = document.getElementById("v4-slot-curr");
     const kineticEl = document.getElementById("v4-kinetic-text");
+    const kineticWrap = document.getElementById("v4-kinetic-wrap");
     const captionPill = document.getElementById("v4-caption-pill");
     const captionEl = document.getElementById("v4-caption-text");
 
@@ -279,6 +363,9 @@
       const prevBeat = bi > 0 ? beats[bi - 1] : null;
       const dur = Math.max(0.3, beat.end - beat.start);
       const p = clamp((t - beat.start) / dur, 0, 1);
+      const composition = compositionForBeat(beat, bi, p);
+      stage.dataset.composition = composition.name;
+      kineticWrap.style.top = composition.headlineTop + "px";
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
       const transDur = bi === 0 ? 0.40 : Math.min(0.52, dur * 0.32);
@@ -295,7 +382,14 @@
       fgParticles.innerHTML = renderParticlesSvg(t, 2, 7, 36);
 
       // 2. Continuity ribbon + outgoing/incoming illustrated metaphors
-      ribbonSvg.innerHTML = prevBeat ? renderContinuityRibbon(trans, tu, t) : "";
+      const sceneryMix = prevBeat ? easeInOutCubic(tu) : 1;
+      const incomingScenery = renderSemanticScenery(composition.name, p);
+      const outgoingScenery = prevBeat && sceneryMix < 0.999
+        ? renderSemanticScenery(compositionForBeat(prevBeat, bi - 1, 1).name, 1) : "";
+      ribbonSvg.innerHTML =
+        (outgoingScenery ? `<g opacity="${(1 - sceneryMix).toFixed(3)}">${outgoingScenery}</g>` : "") +
+        (incomingScenery ? `<g opacity="${sceneryMix.toFixed(3)}">${incomingScenery}</g>` : "") +
+        (prevBeat ? renderContinuityRibbon(trans, tu, t) : "");
 
       if (prevBeat && tu < 0.99) {
         const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, t, prevBeat.params)}</svg>`;
@@ -311,7 +405,8 @@
           outScale = lerp(1.0, 0.88, easeInOutCubic(tu));
         }
         slotPrev.style.opacity = outOp.toFixed(3);
-        slotPrev.style.transform = `translate3d(0, ${outY.toFixed(1)}px, 0) scale(${outScale.toFixed(4)})`;
+        const previousComposition = compositionForBeat(prevBeat, bi - 1, 1);
+        slotPrev.style.transform = `translate3d(${previousComposition.x}px, ${(outY + previousComposition.y).toFixed(1)}px, 0) scale(${(outScale * previousComposition.scale).toFixed(4)})`;
       } else {
         slotPrev.style.display = "none";
         slotPrev.innerHTML = "";
@@ -339,7 +434,7 @@
         inOp = easeInOutCubic(tu);
       }
       slotCurr.style.opacity = inOp.toFixed(3);
-      slotCurr.style.transform = `translate3d(0, ${inY.toFixed(1)}px, 0) scale(${inScale.toFixed(4)})`;
+      slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
@@ -373,9 +468,7 @@
           break;
         }
       }
-      if (!activeCap && captions.length) {
-        activeCap = captions[Math.min(captions.length - 1, bi)] || captions[0];
-      }
+      // Do not display a stale caption during genuine gaps in speech.
       if (activeCap && activeCap.text) {
         captionPill.style.visibility = "visible";
         const cWords = activeCap.text.split(/\s+/).filter(Boolean);
@@ -397,6 +490,7 @@
           captionEl.innerHTML = cWords.map((w, idx) =>
             `<span class="v4-cword${idx === activeW ? " active" : ""}">${formatTokenHtml(w)}</span>`
           ).join(" ");
+          fitCaption(captionEl);
         }
       } else {
         captionPill.style.visibility = "hidden";
