@@ -13,14 +13,14 @@ class VisualStyleTest {
     @Test fun optionsAndDefaults() {
         assertEquals(
             listOf(
-                "auto" to "تلقائي (حسب الموضوع)",
+                "auto" to "إخراج ذكي تلقائي",
                 "cinematic_dark" to "سينمائي داكن",
-                "bold_kinetic" to "حركي جريء",
+                "bold_kinetic" to "نصوص حركية",
                 "minimal_editorial" to "تحريري هادئ",
-                "split_story" to "قصصي مقسّم",
-                "notebook_card" to "بطاقات ودفتر",
+                "split_story" to "قصصي ومقارنات",
+                "notebook_card" to "شرح تعليمي",
                 "news_tech" to "أخبار وتقنية",
-                "animated_characters" to "رسوم متحركة"
+                "animated_characters" to "شخصيات متحركة"
             ),
             VisualStyle.entries.map { it.key to it.arLabel }
         )
@@ -29,7 +29,10 @@ class VisualStyleTest {
         assertEquals(VisualStyle.AUTO, AdvancedReelDraft().visualStyle)
         assertEquals(VisualStyle.AUTO, VisualStyle.fromKey(null))
         assertEquals(VisualStyle.AUTO, VisualStyle.fromKey("unknown"))
-        for (s in VisualStyle.entries) assertEquals(s, VisualStyle.fromKey(s.key))
+        for (s in VisualStyle.entries) {
+            assertEquals(s, VisualStyle.fromKey(s.key))
+            assertTrue(s.description.isNotBlank())
+        }
     }
 
     private fun allDispatches(s: VisualStyle): List<JSONObject> {

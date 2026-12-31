@@ -128,7 +128,7 @@ fun NewReelScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "سيحلّل المحرك هدف الموضوع، ويكتب السيناريو والمشاهد والتعليق الصوتي والصور تلقائيًا بهوية Readers Mix.",
+                    "سيحلّل المحرك هدف الموضوع، ويكتب السيناريو ويخطط للمشاهد والتعليق الصوتي والرسوم تلقائيًا بهوية Readers Mix.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -264,28 +264,54 @@ fun NewReelScreen(
             }
         }
 
-        // Visual design style (shared across all modes)
+        // The workflow contract still sends the existing visual-style keys.
         val currentVisualStyle = when (mode) {
             NewReelMode.TOPIC -> topicDraft.visualStyle
             NewReelMode.QUICK -> quickDraft.visualStyle
             NewReelMode.ADVANCED -> advancedDraft.visualStyle
         }
+        val selectVisualStyle: (VisualStyle) -> Unit = { option ->
+            onTopicChange(topicDraft.copy(visualStyle = option))
+            onQuickChange(quickDraft.copy(visualStyle = option))
+            onAdvancedChange(advancedDraft.copy(visualStyle = option))
+        }
         BrandCard {
-            Text("نمط التصميم", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(22.dp))
+                Text("المخرج البصري", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            }
             Spacer(Modifier.height(8.dp))
+            FilterChip(
+                selected = currentVisualStyle == VisualStyle.AUTO,
+                onClick = { selectVisualStyle(VisualStyle.AUTO) },
+                label = { Text(VisualStyle.AUTO.arLabel) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = BrandGreen,
+                    selectedLabelColor = BgDark,
+                    containerColor = SurfaceElevated,
+                    labelColor = TextPrimary
+                )
+            )
+            Text(
+                if (mode == NewReelMode.TOPIC)
+                    "يتولى المحرك اختيار الشخصيات والاستعارات والمجسمات والإحصائيات من السرد، حسب الحاجة."
+                else
+                    "يختار المحرك التمثيل الدلالي حسب النص والمشاهد التي أدخلتها.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("أو اختر طابعًا بصريًا يدويًا", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                VisualStyle.entries.forEach { option ->
+                VisualStyle.entries.filter { it != VisualStyle.AUTO }.forEach { option ->
                     FilterChip(
                         selected = currentVisualStyle == option,
-                        onClick = {
-                            onTopicChange(topicDraft.copy(visualStyle = option))
-                            onQuickChange(quickDraft.copy(visualStyle = option))
-                            onAdvancedChange(advancedDraft.copy(visualStyle = option))
-                        },
+                        onClick = { selectVisualStyle(option) },
                         label = { Text(option.arLabel, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = BrandGreen,
@@ -296,6 +322,8 @@ fun NewReelScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Text(currentVisualStyle.description, style = MaterialTheme.typography.bodySmall, color = BrandGreen)
         }
 
         // Voice & Music Card (shared across all modes)
