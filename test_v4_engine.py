@@ -892,6 +892,47 @@ class SemanticDirectorTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_long_text_repair_preserves_words_and_seek_state(self):
+        from pathlib import Path
+        import json
+        from playwright.sync_api import sync_playwright
+        headline = "المسؤولية والاستمرارية والاستراتيجيات والتحديات والتطورات"
+        caption = "كلمة " + "استراتيجيات" * 5
+        cfg = {"template": "pro", "resolved_style": "cinematic_dark", "dur": 6,
+               "scenes": [{"type": "image", "narr": headline, "start": 0, "end": 3},
+                          {"type": "image", "narr": "فكرة أخرى", "start": 3, "end": 6}],
+               "captions": [{"text": caption, "start": 0, "end": 2.9}]}
+        director.plan_storyboard(cfg)
+        cfg["_v4_storyboard"]["beats"][0]["headline"] = headline
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width": 1080, "height": 1920})
+                page.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                page.evaluate("document.fonts.ready")
+                def snapshot():
+                    page.evaluate("setT(0.5)")
+                    return page.evaluate("""() => ({
+                        boxes: window.getTextSafetyBoxes(),
+                        headline: document.querySelector('#v4-kinetic-text').textContent,
+                        caption: document.querySelector('#v4-caption-text').textContent,
+                        font: parseFloat(getComputedStyle(document.querySelector('#v4-kinetic-text')).fontSize)
+                    })""")
+                first = snapshot()
+                self.assertEqual(first["headline"], headline)
+                self.assertEqual(first["caption"], caption)
+                self.assertGreaterEqual(first["font"], 48)
+                for box in first["boxes"]["boxes"]:
+                    self.assertFalse(box["clipped"], box)
+                    self.assertGreaterEqual(box["y"], 312)
+                    self.assertLessEqual(box["y"] + box["h"], 1565)
+                page.evaluate("setT(4)")
+                self.assertEqual(snapshot(), first)
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
