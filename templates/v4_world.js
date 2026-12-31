@@ -247,12 +247,22 @@
     { name: "editorial", metaphors: ["book_open","gears","vault_lock","shield","phone_distraction","quote_type"], x: -35, y: 48, scale: 0.94, dx: 28, dy: -12, grow: 0.02, headlineTop: 320 },
   ];
 
+  function renderBeat(beat, p, t) {
+    const composed = global.RMSceneComposer && !beat.is_cta && beat.metaphor !== "cta_arcs" && beat.metaphor !== "stat_callout"
+      ? global.RMSceneComposer.render(beat.composition_id, p) : "";
+    return composed || M.renderMetaphor(beat.metaphor, p, t, beat.params);
+  }
+
   function compositionForBeat(beat, index, progress) {
     if (beat.is_cta || beat.metaphor === "cta_arcs")
       return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
     if (beat.metaphor === "stat_callout")
       return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
     // Narrative layouts are intentionally different from pedestal icons.
+    if (beat.composition_id === "attention_conflict")
+      return { name:"editorial", x:0, y:-22, scale:1, headlineTop:316 };
+    if (beat.composition_id === "recall_comparison")
+      return { name:"contrast", x:0, y:-12, scale:1, headlineTop:316 };
     const narrative = {
       memory_decay: {name:"editorial", x:0, y:-42, scale:1.02, headlineTop:316},
       active_recall: {name:"contrast", x:65, y:-10, scale:1.03, headlineTop:400},
@@ -470,7 +480,7 @@
 
       const crossfade = easeInOutCubic(tu);
       if (prevBeat && tu < 1) {
-        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, prevBeat.end, prevBeat.params)}</svg>`;
+        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
         slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
@@ -490,7 +500,7 @@
       }
 
       // Incoming / active metaphor
-      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
+      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
       slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
