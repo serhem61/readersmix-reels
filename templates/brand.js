@@ -67,41 +67,41 @@
     return s;
   };
 
+  // Official flat logo color; all other brand palette colors remain unchanged.
+  BRAND.logoColor = '#62A939';
+  const logoArcs = [[23.197, 9.097], [41.796, 9.076]];
+
   BRAND.logoSVG = function (color) {
-    const P = (r, a) => [(r * Math.cos(a * Math.PI / 180)).toFixed(2), (r * Math.sin(a * Math.PI / 180)).toFixed(2)].join(' ');
-    const ring = (ri, ro) => `M${P(ro, 120)} A${ro} ${ro} 0 1 1 ${P(ro, 60)} L${P(ri, 60)} A${ri} ${ri} 0 1 0 ${P(ri, 120)} Z`;
     if (!color || color === 'brand') {
-      return `<img src="${BRAND.logoPath}" alt="Readers Mix" style="width:100%;height:100%;display:block">`;
+      return '<img src="' + BRAND.logoPath + '" alt="Readers Mix" style="width:100%;height:100%;display:block">';
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-340 -362 680 680"><g fill="${color}"><circle r="65"/><path d="${ring(131.1, 196.4)}"/><path d="${ring(262.7, 327.7)}"/></g></svg>`;
+    // Explicit monochrome variants preserve contrast on legacy bright backgrounds.
+    const point = (r, a) => [50 + r * Math.cos(a * Math.PI / 180), 52 + r * Math.sin(a * Math.PI / 180)].map(v => v.toFixed(3)).join(' ');
+    const arcs = logoArcs.map(([r, w]) => '<path d="M ' + point(r, 120.15) + ' A ' + r + ' ' + r + ' 0 1 1 ' + point(r, 59.85) + '" fill="none" stroke-width="' + w + '" stroke-linecap="butt"/>').join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g stroke="' + color + '"><circle cx="50" cy="52" r="9.2" fill="' + color + '" stroke="none"/>' + arcs + '</g></svg>';
   };
 
   BRAND.drawLogo = function (ctx, x, y, size, fill) {
-    if ((!fill || fill === 'brand') && BRAND.logoImg) {
+    const custom = fill && fill !== 'brand';
+    if (!custom && BRAND.logoImg) {
       ctx.drawImage(BRAND.logoImg, x - size / 2, y - size / 2, size, size);
       return;
     }
-    const s = size / 680;
+    const s = size / 100;
     ctx.save();
-    ctx.translate(x, y + 22 * s);
+    ctx.translate(x, y + 2 * s);
     ctx.scale(s, s);
-    if (!fill || fill === 'brand') {
-      const g = ctx.createLinearGradient(0, -328, 0, 284);
-      g.addColorStop(0, BRAND.colors.green);
-      g.addColorStop(0.5, BRAND.colors.greenMid);
-      g.addColorStop(1, BRAND.colors.greenDark);
-      fill = g;
-    }
-    ctx.fillStyle = fill;
+    ctx.fillStyle = custom ? fill : BRAND.logoColor;
+    ctx.strokeStyle = custom ? fill : BRAND.logoColor;
     ctx.beginPath();
-    ctx.arc(0, 0, 65, 0, Math.PI * 2);
+    ctx.arc(0, 0, 9.2, 0, Math.PI * 2);
     ctx.fill();
-    for (const [ri, ro] of [[131.1, 196.4], [262.7, 327.7]]) {
+    ctx.lineCap = 'butt';
+    for (const [r, w] of logoArcs) {
+      ctx.lineWidth = w;
       ctx.beginPath();
-      ctx.arc(0, 0, ro, 2.0944, 7.3304);
-      ctx.arc(0, 0, ri, 7.3304, 2.0944, true);
-      ctx.closePath();
-      ctx.fill();
+      ctx.arc(0, 0, r, 120.15 * Math.PI / 180, 419.85 * Math.PI / 180);
+      ctx.stroke();
     }
     ctx.restore();
   };

@@ -46,30 +46,23 @@
     ctx.translate(cx, cy);
     if (pulseScale) ctx.scale(pulseScale, pulseScale);
     ctx.globalAlpha *= (alpha == null ? 1 : alpha);
-
-    // Core dot
-    ctx.fillStyle = GREEN;
+    const U = R / 5.0363;
+    ctx.fillStyle = "#62A939";
+    ctx.strokeStyle = "#62A939";
     ctx.beginPath();
-    ctx.arc(0, 0, R * 0.20, 0, Math.PI * 2);
+    ctx.arc(0, 0, U, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner & outer concentric arcs (open at bottom 60 deg, matching readersmix-logo.svg)
-    const startA = Math.PI * 0.67;
-    const endA = Math.PI * 2.33;
-    ctx.lineCap = "round";
-
-    ctx.strokeStyle = GREEN;
-    ctx.lineWidth = Math.max(2, R * 0.16);
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 0.52, startA, endA);
-    ctx.stroke();
-
-    ctx.strokeStyle = GREEN_MID;
-    ctx.lineWidth = Math.max(2, R * 0.14);
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 0.88, startA, endA);
-    ctx.stroke();
-
+    // Inner & outer concentric arcs, matching lib/readersmix-logo.svg
+    const startA = 120.15 * Math.PI / 180;
+    const endA = 419.85 * Math.PI / 180;
+    ctx.lineCap = "butt";
+    for (const [r, w] of [[2.5214, 0.9888], [4.5430, 0.9865]]) {
+      ctx.lineWidth = U * w;
+      ctx.beginPath();
+      ctx.arc(0, 0, U * r, startA, endA);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

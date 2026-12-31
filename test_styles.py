@@ -296,13 +296,12 @@ class TestStylePacks(unittest.TestCase):
         anim_src = Path("templates/anim_engine.js").read_text(encoding="utf-8")
         self.assertIn('if (kind === "mascot") kind = "man";', anim_src)
 
-        # 4. Template & mascot.js wiring
-        mascot_js = Path("templates/mascot.js").read_text(encoding="utf-8")
+        # 4. Template v4 continuous-world wiring (no mascot anywhere in pro.html)
         pro_html = Path("templates/pro.html").read_text(encoding="utf-8")
-        for tok in ("drawMascot", "drawSignalIntro", "drawVoiceWaves"):
-            self.assertIn(tok, mascot_js)
-        for tok in ("mascot.js", "sig-canvas", "sonic_logo", "cta-unified"):
+        for tok in ("v4_world.css", "v4_metaphors.js", "v4_world.js", "anim_engine.js"):
             self.assertIn(tok, pro_html)
+        for forbidden in ("mascot.js", "drawMascot", "v3_motion.js"):
+            self.assertNotIn(forbidden, pro_html)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+import director
 import scene_engine
 import styles
 import validate
@@ -146,7 +147,16 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
    - "pack": إحدى القيم ("mind", "discipline", "money") حسب طبيعة الموضوع.
    - "motif" لكل مشهد: اختر رمزًا بصريًا يطابق فكرة المشهد من هذه القائمة فقط: brain, memory, book, clock, money, heart, chip, chart, target, lightbulb, eye, moon, sun, key, lock, ladder, mountain, path, hourglass, calendar, pen, speech, people, scale, flame, leaf, globe, rocket, shield, puzzle, headphones, microphone, star, compass, battery, checklist.
    - "graphic" اختياري لكل مشهد من: motif, counter, ring, bars, timeline, checklist, versus.
-   - "mascot" اختياري لكل مشهد لتفاعل شخصية ريدرز ميكس: {"show": true/false, "expr": "happy|shocked|thinking|sad|talking", "gesture": "wave|point|think|celebrate|shrug|react"}.
+   - "storyboard": قائمة نبضات بصرية متصلة (كل نبضة 2 إلى 3 ثوانٍ) تصف الإخراج البصري لكل جملة بدون بطاقات متكررة. كل عنصر يحتوي على:
+     * "scene_index": رقم المشهد (0..N-1)
+     * "text_span": الجزء المنطوق من narr الذي تمثله النبضة
+     * "headline": عبارة عربية قصيرة (2-5 كلمات) تظهر بتايبوغرافي حركي
+     * "metaphor": استعارة بصرية متحركة من القائمة: brain, neurons, clock_hourglass, lens_target, vault_lock, knot_untangle, book_open, lightbulb, gears, seed_tree, mountain_flag, road_fork, ladder_stairs, scale_balance, heart_pulse, chain_break, battery_charge, shield, magnet, compass, rocket, maze_solved, bridge, puzzle_join, dialogue_bubbles, crowd_individual, mirror, eye_vision, phone_distraction, money_growth, calendar_streak, sleep_moon, water_ripples, fire_spark, wall_break, door_open, crown, trophy, map_pin, storm_to_sun, weights_strength, stat_callout, quote_type, cta_arcs (الأخير للـCTA فقط).
+     * "params": معاملات اختيارية من النص فقط (مثل number و unit فقط إذا وُجد الرقم فعليًا في النص؛ يُمنع اختراع أي رقم).
+     * "camera": {"move": "push_in|pull_back|drift_left|drift_right|zoom_into_center|orbit_subtle|rise_up|settle", "zoom": 1.06..1.16}
+     * "transition": "slam_in|morph|zoom_into|match_cut|draw_on|pull_back|dissolve_glow"
+     * "emphasis": قائمة 1-2 كلمة مفتاحية من text_span
+     * "sfx": قائمة 1-2 مؤثر من whoosh, riser, click, sparkle, thud, hit, tick, morph, pop.
    - "style": اختر النمط البصري الأنسب للموضوع والهدف من بين:
      * "cinematic_dark": لعلم النفس والغموض والفراسة والقصص العميقة والوثائقي.
      * "bold_kinetic": للنصائح العملية والقوائم والعادات والإنتاجية والتحفيز السريع.
@@ -412,6 +422,12 @@ def normalize_config(
         "question": question,
         "hashtags": hashtags,
         "scenes": scenes,
+        **(
+            {"storyboard": [v for v in (director.validate_storyboard_entry(e) for e in raw.get("storyboard", [])) if v is not None]}
+            if isinstance(raw.get("storyboard"), list)
+            and any(director.validate_storyboard_entry(e) is not None for e in raw.get("storyboard", []))
+            else {}
+        ),
     }
 
 

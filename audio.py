@@ -819,6 +819,21 @@ class Mixer:
                 tt = self.tt(n)
                 snap = self.bp(self.noise(0.055), 900, 3800) * np.exp(-tt / 0.012)
                 self.add(self.nrm(snap), t, 0, 0.32)
+            elif k == "thud":
+                # Deep tactile sub-thud for vaults, weights, and heavy locks
+                self.add(self.thud(108, 38, 0.34, 0.09), t, float(e.get("pan", 0.0)), 0.66)
+            elif k == "sparkle":
+                # Shimmering harmonic cluster for neurons firing, lightbulb ignition & reveals
+                for dt_s, f_s, pan_s in ((0.0, 1318.5, -0.25), (0.045, 1760.0, 0.0), (0.095, 2093.0, 0.25)):
+                    self.add(self.bell(f_s, 0.32, 0.10, [(1, 1.0), (2, 0.22)]), t + dt_s, pan_s, 0.20)
+            elif k == "morph":
+                # Smooth resonant filter sweep for continuous shape morph & line draw-on
+                w, pn = self.whoosh(0.36, 320, 1950, -0.35, 0.35)
+                self.add(w, t, pn, 0.24)
+                n_m = int(0.28 * SR)
+                tm = self.tt(n_m)
+                sw = np.sin(2 * np.pi * (240 + 300 * (tm / 0.28)) * tm) * np.sin(np.pi * tm / 0.28)
+                self.add(self.nrm(sw), t, 0.0, 0.12)
             elif k == "click":
                 # Crisp tactile UI / mouse cursor click
                 n = int(0.028 * SR)

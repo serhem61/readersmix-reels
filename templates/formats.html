@@ -202,7 +202,7 @@ function drawMyth(t){
 }
 
 function drawQuote(t){
-  ctx.save();ctx.globalAlpha=.06;ctx.translate(540,860);ctx.rotate(t*.08);BRAND.drawLogo(ctx,0,0,900,CH);ctx.restore();
+  ctx.save();ctx.globalAlpha=.06;ctx.translate(540,860);ctx.rotate(t*.08);BRAND.drawLogo(ctx,0,0,900,'brand');ctx.restore();
   let minX=1080,maxX=0,minY=1920,maxY=0,visText=[];
   WORDS.forEach(w=>{
     const u=t-(.28*w.idx);
