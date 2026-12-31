@@ -390,6 +390,7 @@ def preview(cfg, out):
     layout_qc = {"console_errors": console_errors, "samples": samples}
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
     res = qc.evaluate_layout_qc(layout_qc)
+    res, repair_report = repair_audio_qc(final, wav, cfg, layout_qc, res)
     lines = [f"[{s}] {n}: {d}" for n, s, d in res]
     print("\n".join(lines))
     return saved, res
@@ -513,6 +514,57 @@ def caption(cfg, path):
     Path(path).write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
 
 
+def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
+    """One local audio-only repair; preserve the original unless QC improves.
+
+    Never regenerate speech, change video frames, or weaken a QC threshold.
+    Layout, content, duration and codec failures need different repair strategies.
+    """
+    report = {"attempted": False, "accepted": False, "reason": "not_applicable"}
+    targets = {"loudness -15.5..-12.5 LUFS", "true peak <= -1.0 dBTP"}
+    failed = {name for name, status, _ in baseline if status == "FAIL"}
+    if not failed.intersection(targets) or not Path(wav).is_file():
+        return baseline, report
+    if failed.difference(targets):
+        report["reason"] = "non_audio_failures_present"
+        return baseline, report
+
+    report["attempted"] = True
+    candidate = Path(final).with_name(Path(final).stem + ".qc-repair.mp4")
+    try:
+        # Start from the original uncompressed mix, not the AAC output.
+        af = _two_pass_loudnorm_filter(wav) + ",alimiter=limit=0.80:level=false:latency=true"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error", "-i", str(final), "-i", str(wav),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+            "-af", af, "-c:a", "aac", "-b:a", "192k", "-ac", "2",
+            "-movflags", "+faststart", "-shortest", str(candidate),
+        ], check=True, timeout=120)
+        playable, _ = qc.mp4_is_playable(candidate)
+        if not playable:
+            report["reason"] = "candidate_unplayable"
+            return baseline, report
+        _, _, _, repaired = qc.check(candidate, cfg, layout_data=layout_qc)
+        # Do not accept a missing check, new warning or new failure.
+        rank = {"PASS": 0, "WARN": 1, "FAIL": 2}
+        before = {n: rank[s] for n, s, _ in baseline}
+        after = {n: rank[s] for n, s, _ in repaired}
+        if (before.keys() != after.keys()
+                or any(after[n] > before[n] for n in before)
+                or not any(after[n] < before[n] for n in failed)):
+            report["reason"] = "no_verified_improvement"
+            return baseline, report
+        os.replace(candidate, final)
+        report.update(accepted=True, reason="verified_improvement")
+        return repaired, report
+    except Exception as exc:
+        report["reason"] = "repair_error"
+        print(f"[WARN] Audio QC repair failed: {type(exc).__name__}; preserving original.")
+        return baseline, report
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
     started = time.monotonic()
     cfg = prepare_config(cfg_path, run_voice=True)
@@ -615,6 +667,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),
         "qc_advisory": True,
+        "qc_repair": repair_report,
     }
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
