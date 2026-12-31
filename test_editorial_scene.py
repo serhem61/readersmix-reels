@@ -24,6 +24,9 @@ class EditorialSceneTests(unittest.TestCase):
         self.assertEqual([b.get("scene_design",{}).get("kind") for b in beats],
                          ["statement","contrast","proportions","sequence","statement",None])
         self.assertEqual(beats[2]["scene_design"]["values"],[20,80])
+        self.assertEqual(beats[0]["scene_design"]["illustration"],"workload_question")
+        self.assertEqual(beats[3]["scene_design"]["illustration"],"focus_convergence")
+        self.assertEqual(beats[4]["scene_design"]["illustration"],"priority_choice")
         self.assertEqual(beats[0]["teaching_intent"]["renderer"],"editorial")
         self.assertTrue(all("scene_design" not in b for b in director.plan_storyboard(fixture("cinematic_dark"))["beats"]))
 
@@ -58,6 +61,13 @@ class EditorialSceneTests(unittest.TestCase):
         beats=[{"start":i,"end":i+1,"metaphor":m} for i,m in enumerate(("brain","book_open","clock_hourglass","trophy"))]
         self.assertTrue(inspect_visual_frames(frames,beats)["repeated_center_icon"])
 
+    def test_illustrations_require_explicit_relationship(self):
+        from editorial_scene import illustration_for
+        self.assertIsNone(illustration_for({"kind":"statement"},"تعمل طوال اليوم"))
+        self.assertIsNone(illustration_for({"kind":"sequence"},"تشتت الانتباه ثم تزداد المهام"))
+        self.assertEqual(illustration_for({"kind":"sequence"},"اقرأ الفكرة ثم اشرحها بكلماتك"),"read_explain")
+        self.assertEqual(illustration_for({"kind":"contrast"},"التشفير لا يحذف البيانات بل يجعل قراءتها أصعب"),"encrypted_records")
+
     def test_browser_structural_layout_safe_and_seekable(self):
         from playwright.sync_api import sync_playwright
         cfg=fixture()
@@ -76,6 +86,13 @@ class EditorialSceneTests(unittest.TestCase):
                     for box in page.evaluate("getTextSafetyBoxes().boxes"):
                         self.assertFalse(box["clipped"],box)
                         self.assertLessEqual(box["y"]+box["h"],1565)
+                for i,art in ((0,"workload_question"),(3,"focus_convergence"),(4,"priority_choice")):
+                    page.evaluate("(t)=>setT(t)",i*3+1.5)
+                    self.assertEqual(page.locator("[data-editorial-illustration]").get_attribute("data-editorial-illustration"),art)
+                    self.assertGreaterEqual(page.evaluate("getStageCoverage()"),.35)
+                    original=page.locator(".rm-illustration").inner_html()
+                    page.evaluate("(t)=>setT(t)",i*3+2.1)
+                    self.assertNotEqual(original,page.locator(".rm-illustration").inner_html())
                 page.evaluate("setT(7.5)")
                 before=page.locator("#rm-editorial").inner_html()
                 page.evaluate("setT(13)")

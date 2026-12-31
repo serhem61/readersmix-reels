@@ -57,8 +57,12 @@ def run_case(name,cfg,mode,root):
         raise AssertionError(errors)
     # Baseline failures are evidence, not grounds to prevent the candidate
     # from rendering. Candidate editorial layouts must be fully safe.
-    if mode=="after" and any(x.get("clipped") for s in samples if str(s["composition"]).startswith("editorial:") for x in s["boxes"]):
-        raise AssertionError("Editorial text clipping")
+    if mode=="after":
+        editorial=[s for s in samples if str(s["composition"]).startswith("editorial:")]
+        if any(x.get("clipped") for s in editorial for x in s["boxes"]):
+            raise AssertionError("Editorial text clipping")
+        if any(s["coverage"]<.35 for s in editorial):
+            raise AssertionError("Editorial stage occupancy below existing QC threshold")
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--root",type=Path,required=True)

@@ -32,3 +32,15 @@
 #rm-editorial .rm-sequence .rm-connector::after {content:"";display:block;width:4px;height:38px;margin:12px auto 0;background:#5EC93B;}
 #rm-editorial .rm-proportion .rm-text {direction:rtl;text-align:right;}
 #rm-editorial .rm-statement {box-sizing:border-box;}
+
+/* Illustrated narrative: diagram and short spoken phrases use distinct safe
+   regions. No number labels or decorative-only background counted as a scene. */
+#rm-editorial .rm-with-illustration {gap:16px;padding:8px 0;border:0;text-align:right;justify-content:center;}
+#rm-editorial .rm-illustration {width:100%;height:500px;flex:0 0 500px;overflow:hidden;}
+#rm-editorial .rm-illustration svg {display:block;width:100%;height:100%;}
+#rm-editorial .rm-with-illustration.rm-statement .rm-text {font-size:78px;padding:0 20px;}
+#rm-editorial .rm-with-illustration.rm-statement .rm-text + .rm-text {font-size:64px;}
+#rm-editorial .rm-with-illustration .rm-panel {min-height:0;padding:12px 18px;border:0;background:transparent;}
+#rm-editorial .rm-with-illustration .rm-panel .rm-text {font-size:60px;}
+#rm-editorial .rm-with-illustration .rm-connector {font-size:48px;text-align:right;padding:0 18px;}
+#rm-editorial .rm-with-illustration .rm-connector::after {display:none;}

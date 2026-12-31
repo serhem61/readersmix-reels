@@ -39,6 +39,13 @@
             panel.append(node("div","rm-text",s));inner.append(panel);
           });
         }
+        const art=global.RMEditorialIllustrations&&global.RMEditorialIllustrations.names.includes(design.illustration);
+        if(art){
+          const illustration=node("div","rm-illustration");
+          illustration.innerHTML=global.RMEditorialIllustrations.render(design.illustration,p);
+          inner.classList.add("rm-with-illustration");
+          inner.prepend(illustration);
+        }
         root.append(inner);
         // Fit actual Arabic layout, never truncate or replace the words.
         const texts=Array.from(root.querySelectorAll(".rm-text"));
@@ -47,6 +54,8 @@
           for(const e of texts)e.style.fontSize=Math.max(48,parseFloat(getComputedStyle(e).fontSize)-3)+"px";
         }
       }
+      const art=root.querySelector(".rm-illustration");
+      if(art)art.innerHTML=global.RMEditorialIllustrations.render(design.illustration,p);
       // Deliberate reveal, with readable first frame; bar lengths always show exact values.
       root.querySelectorAll(".rm-text").forEach((e,i)=>{
         const u=ease((p-i*.10)/.30);
@@ -71,7 +80,7 @@
       if(!active)return 0;
       // Count meaningful visual blocks (text panels and data tracks), not the
       // full stage container. Clamp to the same safe area as legacy QC.
-      const elements=root.querySelectorAll(".rm-panel,.rm-track,.rm-statement .rm-text,.rm-proportion .rm-text,.rm-connector");
+      const elements=root.querySelectorAll(".rm-panel,.rm-track,.rm-statement .rm-text,.rm-proportion .rm-text,.rm-connector,.rm-illustration [data-editorial-illustration]");
       let area=0;
       for(const e of elements){const r=e.getBoundingClientRect();area+=r.width*r.height;}
       return Math.min(1,area/(960*1240));

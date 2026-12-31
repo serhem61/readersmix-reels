@@ -123,6 +123,26 @@ def plan_editorial(beat,scene,index):
         return {"kind":"statement","phrases":[text],"treatment":"poster" if index%2==0 else "editorial"}
     return None
 
+def illustration_for(design, text):
+    """Only select reviewed schematic relationships supported by the full beat.
+    Counts of decorative marks are not measured quantities or graph values.
+    """
+    from director import normalize_ar
+    s=normalize_ar(text)
+    def has(*terms):
+        return any(" "+normalize_ar(t)+" " in " "+s+" " for t in terms)
+    if design["kind"]=="statement" and has("تعمل","العمل","work") and has("ليل نهار","طوال اليوم","ساعات","all day") and has("لا تنتج","بلا نتيجه","دون نتيجه","no results"):
+        return "workload_question"
+    if design["kind"]=="sequence" and has("تشتت طاقتك","تشتت الانتباه","distraction") and has("مهمه واحده","هدف واحد","single task"):
+        return "focus_convergence"
+    if design["kind"]=="statement" and has("ركز","التركيز","focus") and has("الاثر الاكبر","الاهم","اولويه","priority"):
+        return "priority_choice"
+    if design["kind"]=="sequence" and has("اقرا","قراءه","read") and has("اشرحها","اشرح","explain"):
+        return "read_explain"
+    if design["kind"]=="contrast" and has("التشفير","encryption") and has("لا يحذف البيانات","does not delete data") and has("قراءتها","read"):
+        return "encrypted_records"
+    return None
+
 def attach_editorial(cfg,beats):
     # Explicit manual styles and special renderers retain their existing contract.
     if cfg.get("requested_style",cfg.get("style"))!="auto":
@@ -131,5 +151,8 @@ def attach_editorial(cfg,beats):
     for i,b in enumerate(beats):
         design=plan_editorial(b,scenes[b["scene_index"]],i)
         if design:
+            illustration=illustration_for(design,b["text_span"])
+            if illustration:
+                design["illustration"]=illustration
             b["scene_design"]=design
             b["sfx"]=b.get("sfx",[])[:1]
