@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -86,7 +87,10 @@ def prepare_config(cfg_path, run_voice=True):
         cfg["music"] = str(mp)
 
     need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
-    need_media = (cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters")
+    # pro.html now renders procedural SVG/Canvas only: neither branch consumes
+    # image_uri. Avoid remote stock searches, downloads and grading that cannot
+    # affect a frame. Retain media.py for other consumers and future templates.
+    need_media = False
 
     # Run independent TTS synthesis and CC0/CC-BY media fetching concurrently
     if need_tts and need_media:
@@ -528,7 +532,10 @@ def caption(cfg, path):
 
 
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
+    started = time.monotonic()
     cfg = prepare_config(cfg_path, run_voice=True)
+    timings = {"prepare": round(time.monotonic() - started, 3)}
+    phase = time.monotonic()
     if fps_override in (30, 60):
         cfg["fps"] = fps_override
     out = ROOT / "out" / cfg["name"]
@@ -573,13 +580,19 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         raw, events, cfg, layout_qc = render(cfg, out, workers=eff_w)
         ev_path.write_text(json.dumps(events), encoding="utf-8")
 
+    timings["render"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("2/5 sound...")
     wav = audio.build(events, cfg, out / "audio.wav")
 
+    timings["audio"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("3/5 post + two-pass loudnorm (-14 LUFS)...")
     final = out / f"{cfg['name']}.mp4"
     post(raw, wav, final, cfg)
 
+    timings["post"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("4/5 cover + caption...")
     cover_t = min(float(cfg.get("coverT", 2.5)), max(0.0, cfg["dur"] - 0.5))
     subprocess.run(
@@ -591,6 +604,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     if cfg.get("_attributions"):
         media.write_attribution(cfg["_attributions"], out / "ATTRIBUTION.txt")
 
+    timings["publish_pack_and_cover"] = round(time.monotonic() - phase, 3)
+    phase = time.monotonic()
     print("5/5 QC...")
     playable, playable_detail = qc.mp4_is_playable(final)
     if not playable:
@@ -605,11 +620,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     (out / "qc_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
+    timings["qc"] = round(time.monotonic() - phase, 3)
+    timings["total"] = round(time.monotonic() - started, 3)
+    print("Stage timings (seconds):", json.dumps(timings, sort_keys=True))
     tts_meta = cfg.get("_tts") or {}
     voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
     result = {
         "name": cfg["name"],
         "audio_mix": getattr(audio, "LAST_MIX_STATS", None),
+        "stage_timings_s": timings,
         "voice_engine": voice_engine,
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),
