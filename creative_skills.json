@@ -1,0 +1,954 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "id": "svg.brain",
+      "renderer": "svg",
+      "entrypoint": "brain",
+      "category": "cognition",
+      "tags": [
+        "cognition",
+        "brain"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.neurons",
+      "renderer": "svg",
+      "entrypoint": "neurons",
+      "category": "cognition",
+      "tags": [
+        "cognition",
+        "neurons"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.lens_target",
+      "renderer": "svg",
+      "entrypoint": "lens_target",
+      "category": "cognition",
+      "tags": [
+        "cognition",
+        "lens",
+        "target"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.lightbulb",
+      "renderer": "svg",
+      "entrypoint": "lightbulb",
+      "category": "cognition",
+      "tags": [
+        "cognition",
+        "lightbulb"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.eye_vision",
+      "renderer": "svg",
+      "entrypoint": "eye_vision",
+      "category": "cognition",
+      "tags": [
+        "cognition",
+        "eye",
+        "vision"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.clock_hourglass",
+      "renderer": "svg",
+      "entrypoint": "clock_hourglass",
+      "category": "time",
+      "tags": [
+        "time",
+        "clock",
+        "hourglass"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.calendar_streak",
+      "renderer": "svg",
+      "entrypoint": "calendar_streak",
+      "category": "time",
+      "tags": [
+        "time",
+        "calendar",
+        "streak"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.book_open",
+      "renderer": "svg",
+      "entrypoint": "book_open",
+      "category": "learning",
+      "tags": [
+        "learning",
+        "book",
+        "open"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.puzzle_join",
+      "renderer": "svg",
+      "entrypoint": "puzzle_join",
+      "category": "learning",
+      "tags": [
+        "learning",
+        "puzzle",
+        "join"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.vault_lock",
+      "renderer": "svg",
+      "entrypoint": "vault_lock",
+      "category": "security",
+      "tags": [
+        "security",
+        "vault",
+        "lock"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.shield",
+      "renderer": "svg",
+      "entrypoint": "shield",
+      "category": "security",
+      "tags": [
+        "security",
+        "shield"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.knot_untangle",
+      "renderer": "svg",
+      "entrypoint": "knot_untangle",
+      "category": "process",
+      "tags": [
+        "process",
+        "knot",
+        "untangle"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.gears",
+      "renderer": "svg",
+      "entrypoint": "gears",
+      "category": "process",
+      "tags": [
+        "process",
+        "gears"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.chain_break",
+      "renderer": "svg",
+      "entrypoint": "chain_break",
+      "category": "process",
+      "tags": [
+        "process",
+        "chain",
+        "break"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.maze_solved",
+      "renderer": "svg",
+      "entrypoint": "maze_solved",
+      "category": "process",
+      "tags": [
+        "process",
+        "maze",
+        "solved"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.wall_break",
+      "renderer": "svg",
+      "entrypoint": "wall_break",
+      "category": "process",
+      "tags": [
+        "process",
+        "wall",
+        "break"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.door_open",
+      "renderer": "svg",
+      "entrypoint": "door_open",
+      "category": "process",
+      "tags": [
+        "process",
+        "door",
+        "open"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.seed_tree",
+      "renderer": "svg",
+      "entrypoint": "seed_tree",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "seed",
+        "tree"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.mountain_flag",
+      "renderer": "svg",
+      "entrypoint": "mountain_flag",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "mountain",
+        "flag"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.ladder_stairs",
+      "renderer": "svg",
+      "entrypoint": "ladder_stairs",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "ladder",
+        "stairs"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.rocket",
+      "renderer": "svg",
+      "entrypoint": "rocket",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "rocket"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.money_growth",
+      "renderer": "svg",
+      "entrypoint": "money_growth",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "money",
+        "growth"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.trophy",
+      "renderer": "svg",
+      "entrypoint": "trophy",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "trophy"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.crown",
+      "renderer": "svg",
+      "entrypoint": "crown",
+      "category": "growth",
+      "tags": [
+        "growth",
+        "crown"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.road_fork",
+      "renderer": "svg",
+      "entrypoint": "road_fork",
+      "category": "journey",
+      "tags": [
+        "journey",
+        "road",
+        "fork"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.compass",
+      "renderer": "svg",
+      "entrypoint": "compass",
+      "category": "journey",
+      "tags": [
+        "journey",
+        "compass"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.bridge",
+      "renderer": "svg",
+      "entrypoint": "bridge",
+      "category": "journey",
+      "tags": [
+        "journey",
+        "bridge"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.map_pin",
+      "renderer": "svg",
+      "entrypoint": "map_pin",
+      "category": "journey",
+      "tags": [
+        "journey",
+        "map",
+        "pin"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.scale_balance",
+      "renderer": "svg",
+      "entrypoint": "scale_balance",
+      "category": "comparison",
+      "tags": [
+        "comparison",
+        "scale",
+        "balance"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.mirror",
+      "renderer": "svg",
+      "entrypoint": "mirror",
+      "category": "comparison",
+      "tags": [
+        "comparison",
+        "mirror"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.heart_pulse",
+      "renderer": "svg",
+      "entrypoint": "heart_pulse",
+      "category": "health",
+      "tags": [
+        "health",
+        "heart",
+        "pulse"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.sleep_moon",
+      "renderer": "svg",
+      "entrypoint": "sleep_moon",
+      "category": "health",
+      "tags": [
+        "health",
+        "sleep",
+        "moon"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.weights_strength",
+      "renderer": "svg",
+      "entrypoint": "weights_strength",
+      "category": "health",
+      "tags": [
+        "health",
+        "weights",
+        "strength"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.battery_charge",
+      "renderer": "svg",
+      "entrypoint": "battery_charge",
+      "category": "health",
+      "tags": [
+        "health",
+        "battery",
+        "charge"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.dialogue_bubbles",
+      "renderer": "svg",
+      "entrypoint": "dialogue_bubbles",
+      "category": "social",
+      "tags": [
+        "social",
+        "dialogue",
+        "bubbles"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.crowd_individual",
+      "renderer": "svg",
+      "entrypoint": "crowd_individual",
+      "category": "social",
+      "tags": [
+        "social",
+        "crowd",
+        "individual"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.phone_distraction",
+      "renderer": "svg",
+      "entrypoint": "phone_distraction",
+      "category": "attention",
+      "tags": [
+        "attention",
+        "phone",
+        "distraction"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.magnet",
+      "renderer": "svg",
+      "entrypoint": "magnet",
+      "category": "nature",
+      "tags": [
+        "nature",
+        "magnet"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.water_ripples",
+      "renderer": "svg",
+      "entrypoint": "water_ripples",
+      "category": "nature",
+      "tags": [
+        "nature",
+        "water",
+        "ripples"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.fire_spark",
+      "renderer": "svg",
+      "entrypoint": "fire_spark",
+      "category": "nature",
+      "tags": [
+        "nature",
+        "fire",
+        "spark"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.storm_to_sun",
+      "renderer": "svg",
+      "entrypoint": "storm_to_sun",
+      "category": "nature",
+      "tags": [
+        "nature",
+        "storm",
+        "to",
+        "sun"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.stat_callout",
+      "renderer": "svg",
+      "entrypoint": "stat_callout",
+      "category": "editorial",
+      "tags": [
+        "editorial",
+        "stat",
+        "callout"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "verified_only",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.quote_type",
+      "renderer": "svg",
+      "entrypoint": "quote_type",
+      "category": "editorial",
+      "tags": [
+        "editorial",
+        "quote",
+        "type"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.cta_arcs",
+      "renderer": "svg",
+      "entrypoint": "cta_arcs",
+      "category": "editorial",
+      "tags": [
+        "editorial",
+        "cta",
+        "arcs"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "close"
+      ]
+    }
+  ],
+  "providers": [
+    {
+      "id": "motion_canvas",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    },
+    {
+      "id": "manim",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    },
+    {
+      "id": "rive",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    },
+    {
+      "id": "lottie",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    },
+    {
+      "id": "iconify",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    },
+    {
+      "id": "motion",
+      "state": "candidate",
+      "license_status": "unverified",
+      "network": false
+    }
+  ]
+}
