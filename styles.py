@@ -583,6 +583,13 @@ def resolve_style_runtime(
             raw_anim = sc.get("animation")
             authored = isinstance(raw_anim, dict) and isinstance(raw_anim.get("characters"), list) and any(isinstance(ch, dict) for ch in raw_anim["characters"])
             if auto_direction:
+                # Local fallback only for an explicitly narrated physical action.
+                if not authored:
+                    from creative_brain import offline_animation
+                    local = offline_animation(sc)
+                    if local is not None:
+                        sc["animation"] = local
+                        authored = True
                 # Auto is a per-scene choice, not a forced character fallback.
                 sc["_use_animation"] = bool(authored and sc.get("type") not in {"stat", "compare", "quote", "checklist", "cta"})
                 if sc["_use_animation"]:
