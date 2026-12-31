@@ -911,6 +911,72 @@
       "allowed_roles": [
         "close"
       ]
+    },
+    {
+      "id": "svg.memory_decay",
+      "renderer": "svg",
+      "entrypoint": "memory_decay",
+      "category": "learning",
+      "tags": [
+        "learning",
+        "memory",
+        "memory",
+        "decay"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.active_recall",
+      "renderer": "svg",
+      "entrypoint": "active_recall",
+      "category": "learning",
+      "tags": [
+        "learning",
+        "memory",
+        "active",
+        "recall"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
+    },
+    {
+      "id": "svg.spaced_review",
+      "renderer": "svg",
+      "entrypoint": "spaced_review",
+      "category": "learning",
+      "tags": [
+        "learning",
+        "memory",
+        "spaced",
+        "review"
+      ],
+      "state": "ready",
+      "origin": "repository",
+      "license_status": "first_party_existing",
+      "network": false,
+      "numeric_policy": "no_added_quantities",
+      "allowed_roles": [
+        "hook",
+        "develop",
+        "hold"
+      ]
     }
   ],
   "providers": [
