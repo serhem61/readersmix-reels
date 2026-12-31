@@ -51,6 +51,72 @@ class TestAdvisoryQc(unittest.TestCase):
             self.assertEqual(qc.warnings_from_results(fake_res)[0]["detail"], "59.2s")
 
 
+class TestAudioQcRepair(unittest.TestCase):
+    def setUp(self):
+        import engine
+        self.engine = engine
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.final = root / "reel.mp4"
+        self.final.write_bytes(b"original")
+        self.wav = root / "audio.wav"
+        self.wav.write_bytes(b"mix")
+        self.cfg = {"fps": 30}
+        self.baseline = [("format", "PASS", "ok"),
+                         ("true peak <= -1.0 dBTP", "FAIL", "-0.5"),
+                         ("loudness -15.5..-12.5 LUFS", "PASS", "-14")]
+        self.good = [("format", "PASS", "ok"),
+                     ("true peak <= -1.0 dBTP", "PASS", "-2"),
+                     ("loudness -15.5..-12.5 LUFS", "PASS", "-14")]
+
+    def repair(self, results, duration=10, playable=True, error=False):
+        def encode(args, **kwargs):
+            self.assertIn("copy", args)
+            self.assertEqual(kwargs["timeout"], 120)
+            if error:
+                raise RuntimeError("encode failed")
+            Path(args[-1]).write_bytes(b"repaired")
+        with mock.patch.object(self.engine.subprocess, "run", side_effect=encode) as run, \
+             mock.patch.object(qc, "mp4_is_playable", return_value=(playable, "ok")), \
+             mock.patch.object(qc, "probe", return_value={"dur": 10}), \
+             mock.patch.object(qc, "check", return_value=({"dur": duration}, -14, -2, results)):
+            res, report = self.engine.repair_audio_qc(self.final, self.wav, self.cfg, {}, self.baseline)
+        self.assertEqual(run.call_count, int(report["attempted"]))
+        self.assertFalse(self.final.with_name("reel.qc-repair.mp4").exists())
+        return res, report
+
+    def test_accept_verified_improvement(self):
+        res, report = self.repair(self.good)
+        self.assertTrue(report["accepted"])
+        self.assertEqual(res, self.good)
+        self.assertEqual(self.final.read_bytes(), b"repaired")
+
+    def test_reject_regression_or_missing_check(self):
+        for candidate in (self.good[:2], [("format", "WARN", "new")] + self.good[1:], self.baseline):
+            with self.subTest(candidate=candidate):
+                res, report = self.repair(candidate)
+                self.assertFalse(report["accepted"])
+                self.assertEqual(res, self.baseline)
+                self.assertEqual(self.final.read_bytes(), b"original")
+
+    def test_reject_changed_duration_or_unplayable_candidate(self):
+        for kwargs in ({"duration": 9.5}, {"playable": False}, {"error": True}):
+            with self.subTest(kwargs=kwargs):
+                _, report = self.repair(self.good, **kwargs)
+                self.assertFalse(report["accepted"])
+                self.assertEqual(self.final.read_bytes(), b"original")
+
+    def test_skip_when_passed_or_other_failure_present(self):
+        self.baseline = self.good
+        _, report = self.repair(self.good)
+        self.assertFalse(report["attempted"])
+        self.baseline = [("format", "FAIL", "bad"), ("true peak <= -1.0 dBTP", "FAIL", "-0.5")]
+        _, report = self.repair(self.good)
+        self.assertFalse(report["attempted"])
+        self.assertEqual(self.final.read_bytes(), b"original")
+
+
 class TestDurationBudget(unittest.TestCase):
     def test_normalize_duration_aliases(self):
         self.assertEqual(writer.normalize_duration("30"), "short")

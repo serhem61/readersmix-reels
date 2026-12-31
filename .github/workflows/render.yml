@@ -399,6 +399,7 @@ jobs:
               "style": cfg.get("resolved_style") or cfg.get("style") or "auto",
               "qc_warnings": qc_warnings,
               "qc_advisory": True,
+              "qc_repair": result.get("qc_repair") or {},
               "stage_timings_s": result.get("stage_timings_s") or {},
           }
           # Publishing pack (TITLE / CAPTION / HASHTAGS). Existing fields above are kept unchanged.

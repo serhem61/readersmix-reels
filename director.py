@@ -625,17 +625,30 @@ def _align_clauses_to_time(
 # ---------------------------------------------------------------------------
 def score_metaphors_for_text(text: str, scene_type: str = "") -> list[tuple[str, float]]:
     """Score all metaphors against an Arabic/English beat text using whole-word matching."""
-    tokens = tokenize_normalized(text)
     norm_full = normalize_ar(text)
     scores: dict[str, float] = {}
 
-    for tok in tokens:
-        for meta, weight in ARABIC_METAPHOR_LEXICON.get(tok, ()):
-            scores[meta] = scores.get(meta, 0.0) + weight
+    # Count each spoken word once per metaphor, even if several Arabic
+    # morphological variants match the same concept. Repetition is capped.
+    occurrences: dict[tuple[str, str], int] = {}
+    raw_tokens = [t for t in _NON_WORD_RE.split(norm_full) if t]
+    for tok in raw_tokens:
+        per_word: dict[str, float] = {}
+        for variant in set(tokenize_normalized(tok)):
+            for meta, weight in ARABIC_METAPHOR_LEXICON.get(variant, ()):
+                effective = weight if variant == tok else weight * 0.8
+                per_word[meta] = max(per_word.get(meta, 0.0), effective)
+        for meta, weight in per_word.items():
+            key = (tok, meta)
+            count = occurrences.get(key, 0)
+            if count < 2:
+                scores[meta] = scores.get(meta, 0.0) + weight * (1.0 if count == 0 else 0.4)
+            occurrences[key] = count + 1
 
-    # Check multi-word Arabic phrases in lexicon (e.g. 'لغة الجسد', 'كل يوم', 'حرية مالية')
+    # Match complete multiword phrases, not accidental substrings.
+    phrase_text = " " + " ".join(raw_tokens) + " "
     for phrase, entries in ARABIC_METAPHOR_LEXICON.items():
-        if " " in phrase and phrase in norm_full:
+        if " " in phrase and (" " + phrase + " ") in phrase_text:
             for meta, weight in entries:
                 scores[meta] = scores.get(meta, 0.0) + weight * 1.8
 
@@ -704,9 +717,13 @@ def direct_metaphor(text: str, scene_type: str, proposed: str,
     if proposed == "cta_arcs" or (proposed == "stat_callout" and not extract_script_numbers(text)):
         return pick_metaphor_deterministic(text, scene_type, used, previous, index)
     best = max(ranked.values(), default=0)
-    if best >= 3.0 and ranked.get(proposed, 0) < best * 0.35:
+    # Lexical evidence is not a full semantic model. Preserve an authored
+    # abstract metaphor unless an explicit factual visual would mislead.
+    literal = {"stat_callout", "map_pin", "money_growth", "weights_strength",
+               "vault_lock", "rocket", "clock_hourglass", "calendar_streak"}
+    if proposed in literal and best >= 3.0 and ranked.get(proposed, 0) < best * 0.35:
         return pick_metaphor_deterministic(text, scene_type, used, previous, index)
-    if proposed == previous and ranked:
+    if proposed == previous and ranked and ranked.get(proposed, 0) >= best * 0.65:
         return pick_metaphor_deterministic(text, scene_type, used, previous, index)
     return proposed
 
@@ -1504,6 +1521,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_metaphor = meta
                 global_beat_idx += 1
 
+    # Editorial pacing uses actual narrated timing, never fabricated claims.
     for i, beat in enumerate(beats):
         # Sound and camera energy serve the editorial arc, not every cut.
         previous = beats[i - 1] if i else None
@@ -1512,6 +1530,10 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             beat["transition"] = "draw_on" if i else "slam_in"
             beat["sfx"] = ["sonic_logo"]
         elif i:
+            # A rapid beat gets a stable shot instead of a new camera flourish.
+            if beat["dur"] < 1.5:
+                beat["camera"] = {"move": "settle", "zoom": 1.04,
+                                  "pan_x": 0, "pan_y": 0, "tilt": 0.0}
             if previous["metaphor"] == beat["metaphor"]:
                 beat["transition"] = "match_cut"
                 beat["sfx"] = []
@@ -1520,6 +1542,12 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 beat["sfx"] = []
             else:
                 beat["sfx"] = beat["sfx"][:1]
+        # Attach observable pacing diagnostics for later quality evaluation;
+        # these are internal metadata, not numbers shown on the video.
+        beat["editorial_role"] = ("close" if beat["is_cta"] else
+                                  "hook" if i == 0 else
+                                  "hold" if previous and previous["metaphor"] == beat["metaphor"] else
+                                  "develop")
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
 

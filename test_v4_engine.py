@@ -892,6 +892,120 @@ class SemanticDirectorTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_long_text_repair_preserves_words_and_seek_state(self):
+        from pathlib import Path
+        import json
+        from playwright.sync_api import sync_playwright
+        headline = "المسؤولية والاستمرارية والاستراتيجيات والتحديات والتطورات"
+        caption = "كلمة " + "استراتيجيات" * 5
+        cfg = {"template": "pro", "resolved_style": "cinematic_dark", "dur": 6,
+               "scenes": [{"type": "image", "narr": headline, "start": 0, "end": 3},
+                          {"type": "image", "narr": "فكرة أخرى", "start": 3, "end": 6}],
+               "captions": [{"text": caption, "start": 0, "end": 2.9}]}
+        director.plan_storyboard(cfg)
+        cfg["_v4_storyboard"]["beats"][0]["headline"] = headline
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width": 1080, "height": 1920})
+                page.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                page.evaluate("document.fonts.ready")
+                def snapshot():
+                    page.evaluate("setT(0.5)")
+                    return page.evaluate("""() => ({
+                        boxes: window.getTextSafetyBoxes(),
+                        headline: document.querySelector('#v4-kinetic-text').textContent,
+                        caption: document.querySelector('#v4-caption-text').textContent,
+                        font: parseFloat(getComputedStyle(document.querySelector('#v4-kinetic-text')).fontSize)
+                    })""")
+                first = snapshot()
+                self.assertEqual(first["headline"], headline)
+                self.assertEqual(first["caption"], caption)
+                self.assertGreaterEqual(first["font"], 48)
+                for box in first["boxes"]["boxes"]:
+                    self.assertFalse(box["clipped"], box)
+                    self.assertGreaterEqual(box["y"], 312)
+                    self.assertLessEqual(box["y"] + box["h"], 1565)
+                page.evaluate("setT(4)")
+                self.assertEqual(snapshot(), first)
+            finally:
+                browser.close()
+
+    def test_transition_svg_references_are_local_and_unique(self):
+        from pathlib import Path
+        import json
+        from playwright.sync_api import sync_playwright
+        cfg = {"template": "pro", "resolved_style": "cinematic_dark", "dur": 6,
+               "scenes": [{"type": "image", "narr": "الذاكرة", "start": 0, "end": 3},
+                          {"type": "image", "narr": "النمو", "start": 3, "end": 6}]}
+        director.plan_storyboard(cfg)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width": 1080, "height": 1920})
+                page.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                page.evaluate("setT(3.1)")
+                result = page.evaluate("""() => {
+                    const slots = ['#v4-slot-prev', '#v4-slot-curr'].map(s => document.querySelector(s));
+                    const ids = slots.flatMap(s => Array.from(s.querySelectorAll('[id]'), e => e.id));
+                    const unresolved = slots.flatMap(s => Array.from(s.querySelectorAll('*')).flatMap(el =>
+                        Array.from(el.attributes).flatMap(a =>
+                            Array.from(a.value.matchAll(/url\\(#([^)]*)\\)/g), m => m[1])
+                        ).filter(id => !s.contains(document.getElementById(id)))
+                    ));
+                    return { counts: slots.map(s => s.querySelectorAll('[id]').length),
+                             duplicate: ids.length !== new Set(ids).size, unresolved };
+                }""")
+                self.assertTrue(all(n > 0 for n in result["counts"]))
+                self.assertFalse(result["duplicate"])
+                self.assertEqual(result["unresolved"], [])
+            finally:
+                browser.close()
+
+    def test_abstract_metaphor_survives_lexical_bias(self):
+        from unittest.mock import patch
+        with patch.object(director, "score_metaphors_for_text", return_value=[("brain", 6), ("book_open", 1)]):
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "road_fork", set(), None, 0), "road_fork")
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "road_fork", {"road_fork"}, "road_fork", 1), "road_fork")
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "map_pin", set(), None, 0), "brain")
+
+    def test_repeated_word_cannot_inflate_score_without_bound(self):
+        single = dict(director.score_metaphors_for_text("عقل"))
+        repeated = dict(director.score_metaphors_for_text(" ".join(["عقل"] * 20)))
+        self.assertGreater(single["brain"], 0)
+        self.assertAlmostEqual(repeated["brain"], single["brain"] * 1.4)
+
+    def test_phrase_matches_whole_words(self):
+        from unittest.mock import patch
+        with patch.object(director, "ARABIC_METAPHOR_LEXICON", {"كل يوم": [("calendar_streak", 2)]}):
+            self.assertEqual(director.score_metaphors_for_text("مشكل يومي"), [])
+            self.assertEqual(director.score_metaphors_for_text("كل يوم"), [("calendar_streak", 3.6)])
+
+
+    def test_editorial_sound_events_respect_silence_and_closing_signature(self):
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page()
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                events = page.evaluate("""() => window.V4World.buildV4Events([
+                    {start:0, dur:2, sfx:['hit','whoosh']},
+                    {start:2, dur:2, transition:'morph', sfx:[]},
+                    {start:4, dur:1, transition:'match_cut', sfx:['whoosh']},
+                    {start:5, dur:2, transition:'draw_on', sfx:['morph','click']},
+                    {start:7, dur:2, is_cta:true, sfx:['sonic_logo','click']}
+                ], 9)""")
+                self.assertEqual([e["k"] for e in events], ["hit", "morph", "sonic_logo"])
+                self.assertTrue(all(0 <= e["t"] < 9 for e in events))
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,15 @@
   const { clamp, lerp, easeOutExpo, easeInOutCubic, springOut } = M.ease;
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+  // SVG fragment IDs are document-wide, even in separate inline SVGs.
+  // Isolate trusted renderer-generated definitions and their references.
+  function scopedSvg(markup, scope) {
+    return markup.replace(/\bid="([A-Za-z][\w.-]*)"/g, (_, id) => 'id="' + scope + id + '"')
+      .replace(/url\(#([A-Za-z][\w.-]*)\)/g, (_, id) => "url(#" + scope + id + ")")
+      .replace(/\b(href|xlink:href)="#([A-Za-z][\w.-]*)"/g, (_, attr, id) =>
+        attr + '="#' + scope + id + '"');
+  }
+
   function isLatinToken(tok) {
     return /^[A-Za-z0-9@#%_+./:-]+$/.test(tok) && /[A-Za-z]/.test(tok);
   }
@@ -121,33 +130,22 @@
 
   function buildV4Events(beats, totalDur) {
     const ev = [];
-    ev.push({ k: "hit", t: 0.04 });
-    ev.push({ k: "whoosh", t: 0.05 });
-
+    const add = (k, t, extra = {}) => {
+      if (Number.isFinite(t) && t >= 0 && t < totalDur - 0.05)
+        ev.push({ k, t: Number(t.toFixed(3)), ...extra });
+    };
+    add("hit", 0.04);
     beats.forEach((b, i) => {
       const t0 = Number(b.start || 0);
-      const d = Math.max(0.6, Number(b.dur || (b.end - b.start) || 2.5));
-      if (i > 0) {
-        if (b.transition === "zoom_into") {
-          ev.push({ k: "riser", t: Math.max(0.05, t0 - 0.34), d: 0.36 });
-          ev.push({ k: "whoosh", t: t0 });
-        } else if (b.transition === "draw_on" || b.transition === "morph") {
-          ev.push({ k: "morph", t: Math.max(0.05, t0 - 0.10) });
-        } else {
-          ev.push({ k: "whoosh", t: t0 });
-        }
-      }
-      const sfxList = Array.isArray(b.sfx) ? b.sfx : [];
-      sfxList.forEach((k, idx) => {
-        const dt = idx === 0 ? 0.14 : (0.14 + idx * Math.min(0.55, d * 0.28));
-        if (t0 + dt < totalDur - 0.05) {
-          ev.push({ k, t: Number((t0 + dt).toFixed(3)) });
-        }
-      });
+      const d = Math.max(0, Number(b.dur || (b.end - b.start) || 2.5));
+      const sfx = Array.isArray(b.sfx) ? b.sfx : [];
       if (b.is_cta || b.metaphor === "cta_arcs") {
-        ev.push({ k: "sonic_logo", t: Number((t0 + 0.12).toFixed(3)) });
-        ev.push({ k: "click", t: Number((t0 + d * 0.72).toFixed(3)) });
-        ev.push({ k: "cta", t: Number((t0 + 0.20).toFixed(3)) });
+        // One signature cue, not three competing cues over the closing voice.
+        add("sonic_logo", t0 + Math.min(0.12, d * 0.25));
+      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && sfx.length) {
+        // Honour the director's decision to suppress a cue. Never add a
+        // second automatic transition sound on top of the chosen effect.
+        add(sfx[0], t0 + Math.min(0.14, d * 0.25));
       }
     });
     return ev.sort((a, b) => a.t - b.t);
@@ -194,28 +192,49 @@
     return "";
   }
 
-  function fitKineticText(el) {
+  // Measure real glyph containers before capture. Compact spacing first,
+  // then allow wrapping of exceptional long tokens without dropping words.
+  // Reset every inline override so random seeks remain deterministic.
+  function fitSafeText(el, headline) {
     if (!el) return;
-    let fs = 88;
+    const maxHeight = headline ? 228 : 110;
+    const minFont = headline ? 48 : 30;
+    const words = Array.from(el.children);
+    el.style.width = "";
+    el.style.maxWidth = "";
+    for (const word of words) {
+      word.style.paddingInline = "";
+      word.style.marginInline = "";
+      word.style.maxWidth = "";
+      word.style.overflowWrap = "";
+      word.style.whiteSpace = "";
+    }
+    let fs = headline ? 88 : 48;
     el.style.fontSize = fs + "px";
-    // Keep bold 72-88px headlines whenever possible; shrink smoothly only to guarantee zero clipping in safe zone!
-    while (fs > 54 && (el.scrollWidth > 936 || el.getBoundingClientRect().height > 228)) {
+    const fits = () => {
+      const rect = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 2 &&
+        rect.width <= (headline ? 936 : 846) + 1 &&
+        rect.height <= maxHeight;
+    };
+    if (fits()) return;
+    // Compact word decoration, not the Arabic glyphs.
+    el.style.maxWidth = headline ? "936px" : "846px";
+    for (const word of words) {
+      word.style.paddingInline = headline ? "4px" : "2px";
+      word.style.marginInline = "0";
+      word.style.maxWidth = "100%";
+      word.style.overflowWrap = "anywhere";
+      word.style.whiteSpace = "normal";
+    }
+    while (fs > minFont && !fits()) {
       fs -= 2;
       el.style.fontSize = fs + "px";
     }
   }
 
-  // Prefer large, readable captions; shrink only when the actual rendered
-  // text would exceed the mobile-safe subtitle area.
-  function fitCaption(el) {
-    let fs = 48;
-    el.style.fontSize = fs + "px";
-    while (fs > 30 && (el.scrollWidth > el.clientWidth + 2 ||
-           el.getBoundingClientRect().height > 110)) {
-      fs -= 2;
-      el.style.fontSize = fs + "px";
-    }
-  }
+  function fitKineticText(el) { fitSafeText(el, true); }
+  function fitCaption(el) { fitSafeText(el, false); }
 
   // Each visual family has an independent staging and motion language.
   // No new narrative claims, text, external assets or random state.
@@ -445,7 +464,7 @@
       const crossfade = easeInOutCubic(tu);
       if (prevBeat && tu < 1) {
         const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, prevBeat.end, prevBeat.params)}</svg>`;
-        slotPrev.innerHTML = outSvg;
+        slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
         if (trans === "zoom_into") {
@@ -465,7 +484,7 @@
 
       // Incoming / active metaphor
       const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
-      slotCurr.innerHTML = currSvg;
+      slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
         const slam = springOut(tu);
