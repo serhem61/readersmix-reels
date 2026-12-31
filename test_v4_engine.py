@@ -379,7 +379,9 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 self.assertTrue(pg.locator("#v4-caption-pill").is_visible())
                 pg.evaluate("setT(2)")
                 self.assertFalse(pg.locator("#v4-caption-pill").is_visible())
+                self.assertNotIn("caption", [b["kind"] for b in pg.evaluate("getTextSafetyBoxes().boxes")])
                 transforms = []
+                alignments = []
                 families = []
                 lights = []
                 for t in (2, 6, 10, 2):
@@ -387,7 +389,9 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                     transforms.append(pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform"))
                     families.append(pg.locator("#v4-stage").get_attribute("data-composition"))
                     lights.append(pg.locator("#v4-bg-layer").evaluate("(el) => el.style.backgroundImage"))
+                    alignments.append(pg.locator("#v4-kinetic-text").evaluate("(el) => getComputedStyle(el).textAlign"))
                 self.assertEqual(families, ["focus", "growth", "journey", "focus"])
+                self.assertEqual(alignments, ["center", "center", "right", "center"])
                 self.assertTrue(all("radial-gradient" in light for light in lights))
                 self.assertEqual(len(set(lights[:3])), 3)
                 self.assertEqual(lights[0], lights[3])
