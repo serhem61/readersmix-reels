@@ -621,9 +621,87 @@
     return out;
   }
 
+  // Original quadruped silhouette: shared action timeline, species-specific gait.
+  function drawQuadruped(ctx, ch, pose, localT, kind) {
+    const cat = kind === "cat";
+    const moving = pose.actName === "walk" || pose.actName === "run";
+    const running = pose.actName === "run";
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.5 : 1)));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const margin = 155 * scale;
+    const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
+    const y = GROUND_Y + (pose.actName === "jump" ? Math.min(0, pose.dy) : 0);
+    const phase = localT * (running ? 14 : 8);
+    const air = Math.max(0.4, 1 + (y - GROUND_Y) / 280);
+    ctx.save();
+    ctx.fillStyle = "rgba(5,8,5,0.65)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 6, 112 * scale * air, 16 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, y);
+    ctx.scale(facing * scale, scale);
+    const sit = pose.actName === "sit";
+    const bob = moving ? Math.abs(Math.sin(phase)) * (running ? 9 : 4) : 0;
+    const rearY = sit ? -43 : -78 - bob;
+    const frontY = -78 - bob;
+    const coat = cat ? "#AEB9AE" : "#C9D6C9";
+    const leg = (lx, ly, offset, far, rear) => {
+      const w = moving ? Math.sin(phase + offset) : 0;
+      const swing = w * (running ? 37 : 23);
+      const lift = moving ? Math.max(0, Math.cos(phase + offset)) * (running ? 23 : 12) : 0;
+      const pawX = lx + swing + (sit && rear ? 25 : 0);
+      const pawY = -8 - lift;
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const trace = () => {
+        ctx.beginPath(); ctx.moveTo(lx, ly);
+        ctx.lineTo(lx - swing * 0.22 + (rear ? -12 : 5), (ly + pawY) / 2);
+        ctx.lineTo(pawX, pawY); ctx.lineTo(pawX + 12, pawY);
+      };
+      ctx.strokeStyle = "#07140A"; ctx.lineWidth = 22; trace(); ctx.stroke();
+      ctx.strokeStyle = far ? "#AEB9AE" : coat; ctx.lineWidth = 15; trace(); ctx.stroke();
+    };
+    leg(-66, rearY, Math.PI, true, true);
+    leg(63, frontY, 0, true, false);
+    // Tail and body are independent of human arm angles.
+    const wag = Math.sin(localT * (cat ? 3.2 : 6.5)) * 16;
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = cat ? 19 : 24;
+    const tail = () => {ctx.beginPath(); ctx.moveTo(-86, rearY - 20);
+      ctx.quadraticCurveTo(-145, rearY - 45 + wag, -124, rearY - 95 + wag);};
+    tail(); ctx.stroke(); ctx.strokeStyle = coat; ctx.lineWidth -= 7; tail(); ctx.stroke();
+    ctx.fillStyle = coat; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.ellipse(-8, (rearY + frontY) / 2 - 20, 101, 43,
+      sit ? -0.18 : 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    leg(-66, rearY, 0, false, true);
+    leg(63, frontY, Math.PI, false, false);
+    ctx.save(); ctx.translate(82, frontY - 51);
+    ctx.rotate(Math.sin(localT * 2.1) * 0.035);
+    ctx.fillStyle = coat; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 6;
+    if (cat) {
+      ctx.beginPath(); ctx.moveTo(-32,-20); ctx.lineTo(-33,-62); ctx.lineTo(-4,-34);
+      ctx.lineTo(17,-60); ctx.lineTo(34,-15); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.ellipse(0,0,40,36,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    if (!cat) {
+      ctx.fillStyle = "#AEB9AE";
+      ctx.beginPath(); ctx.ellipse(-24,-1,15,33,-0.25,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = "#EAF3E6"; ctx.beginPath(); ctx.ellipse(28,12,25,17,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#07140A"; ctx.beginPath(); ctx.arc(43,7,7,0,Math.PI*2); ctx.fill();
+    const blink = Math.floor(localT * 10) % 34 === 0;
+    ctx.beginPath(); ctx.ellipse(12,-9,5,blink ? 1.5 : 6,0,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = "#7FE35A"; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-34,26); ctx.lineTo(-13,39); ctx.stroke();
+    ctx.restore(); ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, y - 245 * scale), 250); ctx.restore();
+    }
+  }
+
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
     let kind = String(ch.kind || "skeleton").toLowerCase();
     if (kind === "stickman") { drawStickman(ctx, ch, pose, localT, isSpeaking); return; }
+    if (kind === "cat" || kind === "dog") { drawQuadruped(ctx, ch, pose, localT, kind); return; }
     // The headphones mascot is retired: draw a human character instead.
     if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
