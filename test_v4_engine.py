@@ -20,6 +20,84 @@ ROOT = Path(__file__).resolve().parent
 
 
 class TestV4DirectorAndSchema(unittest.TestCase):
+    def test_beat_timing_matches_normalized_arabic_tokens(self):
+        words = [
+            {"text": "إقرأْ", "start": 0.1},
+            {"word": "كل", "start": 0.4},
+            {"text": "يوم", "start": 0.8},
+            {"text": "ثم استرح", "start": 2.7},
+        ]
+        ranges = director._align_clauses_to_time(
+            ["اقرأ كل يوم،", "ثم استرح"], 0.0, 4.0, words
+        )
+        self.assertEqual(ranges, [(0.0, 2.7), (2.7, 4.0)])
+
+    def test_beat_timing_repeated_words_align_in_order(self):
+        words = [
+            {"text": "اقرأ", "start": 0.1},
+            {"text": "كل", "start": 0.4},
+            {"text": "يوم", "start": 0.6},
+            {"text": "اقرأ كتابا", "start": 2.5},
+        ]
+        self.assertEqual(director._align_clauses_to_time(
+            ["اقرأ كل يوم", "اقرأ كتابا"], 0.0, 4.0, words
+        ), [(0.0, 2.5), (2.5, 4.0)])
+
+    def test_beat_timing_mismatched_tokens_use_proportional_fallback(self):
+        words = [
+            {"text": "مختلف", "start": 0.1},
+            {"text": "عن", "start": 0.8},
+            {"text": "النص", "start": 2.7},
+            {"text": "الأصلي", "start": 3.0},
+        ]
+        self.assertEqual(director._align_clauses_to_time(
+            ["اقرأ كل يوم", "ثم استرح"], 0.0, 4.0, words
+        ), [(0.0, 2.7), (2.7, 4.0)])
+
+    def test_storyboard_skips_malformed_word_timestamps(self):
+        cfg = {
+            "scenes": [
+                {"type": "hook", "narr": "اقرأ كل يوم", "start": 0, "end": 2},
+                {"type": "cta", "narr": "تابعنا الآن", "start": 2, "end": 4},
+            ],
+            "_tts": {"words": [
+                {"start": None, "text": "اقرأ"},
+                {"start": "invalid", "text": "كل"},
+                {"start": float("inf"), "text": "يوم"},
+                {"start": 2.0, "text": "تابعنا"},
+                {"start": 2.5, "text": "الآن"},
+            ]},
+        }
+        beats = director.plan_storyboard(cfg)["beats"]
+        self.assertEqual([(b["start"], b["end"]) for b in beats], [(0, 2), (2, 4)])
+
+    def test_beat_timing_remains_inside_short_scene(self):
+        clauses = ["أول خطوة", "ثاني خطوة", "آخر خطوة"]
+        words = [{"start": 10.95, "end": 10.99}] * 6
+        ranges = director._align_clauses_to_time(clauses, 10.0, 11.0, words)
+        self.assertEqual(len(ranges), 3)
+        self.assertEqual(ranges[0][0], 10.0)
+        self.assertEqual(ranges[-1][1], 11.0)
+        for start, end in ranges:
+            self.assertTrue(10.0 <= start < end <= 11.0)
+        self.assertEqual([end for _, end in ranges[:-1]], [start for start, _ in ranges[1:]])
+
+    def test_beat_timing_uses_next_spoken_word_boundary(self):
+        words = [{"start": t} for t in (0.1, 0.4, 2.1, 2.4, 3.5, 3.8)]
+        ranges = director._align_clauses_to_time(
+            ["أول خطوة", "ثاني خطوة", "آخر خطوة"], 0.0, 5.0, words
+        )
+        self.assertEqual(ranges, [(0.0, 2.1), (2.1, 3.5), (3.5, 5.0)])
+
+    def test_beat_timing_fallback_with_invalid_timestamps(self):
+        for words in (None, [{"start": "invalid"}] * 3, [{"start": float("nan")}] * 3):
+            with self.subTest(words=words):
+                ranges = director._align_clauses_to_time(["أول", "ثاني", "ثالث"], 0.0, 0.3, words)
+                self.assertEqual(ranges[0][0], 0.0)
+                self.assertEqual(ranges[-1][1], 0.3)
+                self.assertTrue(all(a < b for a, b in ranges))
+                self.assertEqual([b for _, b in ranges[:-1]], [a for a, _ in ranges[1:]])
+
     def test_metaphor_catalog_and_lexicon_scale_and_js_parity(self):
         self.assertGreaterEqual(len(director.METAPHOR_CATALOG), 40)
         self.assertGreaterEqual(len(director.ARABIC_METAPHOR_LEXICON), 300)
@@ -245,6 +323,32 @@ class TestV4AudioAndBrowser(unittest.TestCase):
             self.assertEqual(errs, [], f"Console/page errors: {errs}")
             browser.close()
 
+
+    def test_kinetic_headline_tracks_actual_spoken_word_and_pauses(self):
+        from playwright.sync_api import sync_playwright
+        cfg = {
+            "template": "pro", "dur": 4,
+            "scenes": [{"type": "hook", "narr": "اقرأ كل يوم", "start": 0, "end": 4}],
+            "_tts": {"words": [
+                {"text": "إقرأْ", "start": 0.2, "end": 0.6},
+                {"word": "كل", "start": 2.0, "end": 2.2},
+                {"text": "يوم", "start": 2.3, "end": 3.8},
+            ]},
+        }
+        director.plan_storyboard(cfg)
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+                for t, expected in [(2.1, ["كل"]), (0.4, ["اقرأ"]), (1.5, []), (3.0, ["يوم"]), (2.1, ["كل"])]:
+                    pg.evaluate("(t) => setT(t)", t)
+                    self.assertEqual(pg.locator(".v4-kword.tracked").all_text_contents(), expected)
+            finally:
+                browser.close()
 
     def test_official_logo_svg_silhouette_iou(self):
         """Verify lib/readersmix-logo.svg matches the exact official Readers Mix logo silhouette (IoU >= 0.92)."""

@@ -17,6 +17,37 @@
     return isLatinToken(tok) ? `<span class="bidi-ltr">${safe}</span>` : safe;
   }
 
+  // Match complete normalized words, never fragments of Arabic glyphs.
+  function trackingToken(value) {
+    return String(value || "").normalize("NFKC").toLowerCase()
+      .replace(/[\u064b-\u065f\u0670\u0640]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي")
+      .replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
+  }
+
+  function headlineTiming(beat, ttsWords) {
+    const headline = String(beat.headline || "").trim().split(/\s+/).filter(Boolean).map(trackingToken);
+    if (!headline.length || headline.some((w) => !w)) return null;
+    const spoken = [];
+    for (const w of ttsWords) {
+      if (!w || w.start == null || w.end == null) continue;
+      const start = Number(w.start), end = Number(w.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start ||
+          start < beat.start || start >= beat.end) continue;
+      const tokens = String(w.text || w.word || "").trim().split(/\s+/).map(trackingToken).filter(Boolean);
+      for (const token of tokens) spoken.push({ token, start, end: Math.min(end, beat.end) });
+    }
+    spoken.sort((a, b) => a.start - b.start);
+    const matches = [];
+    for (let i = 0; i <= spoken.length - headline.length; i++) {
+      if (headline.every((w, j) => w === spoken[i + j].token)) {
+        matches.push(spoken.slice(i, i + headline.length));
+      }
+    }
+    // A repeated phrase is ambiguous; retain deterministic proportional tracking.
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -181,6 +212,7 @@
     const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
     const captions = buildCaptionsFromConfig(cfg, totalDur);
     const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");
     const bgLayer = document.getElementById("v4-bg-layer");
@@ -312,7 +344,11 @@
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
       const emphSet = new Set((beat.emphasis || []).map((w) => String(w).trim()));
-      const trackedIdx = hWords.length ? Math.min(hWords.length - 1, Math.floor(p * hWords.length)) : -1;
+      const timing = headlineTimings[bi];
+      let trackedIdx = hWords.length ? Math.min(hWords.length - 1, Math.floor(p * hWords.length)) : -1;
+      if (timing) {
+        trackedIdx = timing.findIndex((w) => t >= w.start && t < w.end);
+      }
       const hKey = bi + "|" + trackedIdx;
       if (hKey !== lastHeadlineKey) {
         lastHeadlineKey = hKey;
