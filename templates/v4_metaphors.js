@@ -260,6 +260,24 @@
     return {vertices,faces,color};
   }
 
+  // A rigid part may be translated independently before camera projection.
+  function translateMesh(part, dx, dy, dz) {
+    return Object.assign({}, part, {
+      vertices: part.vertices.map(([x,y,z]) => [x+dx,y+dy,z+dz])
+    });
+  }
+
+  // Reusable box mesh with outward-facing winding for educational assemblies.
+  function boxMesh(x,y,z,hx,hy,hz,color) {
+    return {
+      vertices: [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],
+        [-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]]
+        .map(([a,b,c])=>[a+x,b+y,c+z]),
+      faces: [[3,2,1,0],[4,5,6,7],[0,1,5,4],[3,7,6,2],[0,4,7,3],[1,2,6,5]],
+      color
+    };
+  }
+
   const R = {
     // 1. BRAIN: Unmistakable glossy 3D anatomical brain (sculpted left/right hemispheres + sulci) inside dark-glass head silhouette + 30m clock
     brain(p, t, params) {
@@ -443,6 +461,12 @@
       const wheelRot = lerp(-135, 0, easeInOutCubic(clamp(p / 0.62)));
       const boltPush = springOut(clamp((p - 0.44) / 0.34));
       const locked = p > 0.60;
+      // Reveal a shallow exploded assembly at entry, then seat it into the lock.
+      const gap = 1 - smooth(clamp(p / 0.43));
+      const housing = [
+        boxMesh(0,0,0,188,188,34,C.surf),
+        translateMesh(boxMesh(0,0,42,174,174,8,C.deep),0,0,42*gap)
+      ];
       let spokes = "";
       for (let i = 0; i < 4; i++) {
         const [x1, y1] = polar(320, 315, 108, i * 90);
@@ -459,7 +483,10 @@
         ${studioPedestal(574, 255, 34)}
         <circle cx="320" cy="315" r="265" fill="url(#gHalo)"/>
         ${orbitDepth(t, 5, 6, 278)}
-        <g transform="translate(320,315) scale(${f(0.84 + 0.16 * enter)}) translate(-320,-315)" filter="url(#fShadow)">
+        <g data-projected-mesh="vault" opacity="${f(gap)}">
+          ${projectMesh(housing,-0.48,0.16,315)}
+        </g>
+        <g transform="translate(320,315) scale(${f(0.84 + 0.16 * enter)}) translate(-320,-315)" opacity="${f(1-0.75*gap)}" filter="url(#fShadow)">
           <rect x="108" y="114" width="444" height="444" rx="74" fill="url(#gExtrude)"/>
           <rect x="96" y="96" width="448" height="448" rx="74" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="14"/>
           <rect x="134" y="134" width="372" height="372" rx="52" fill="#07140A" stroke="#15311B" stroke-width="8"/>
