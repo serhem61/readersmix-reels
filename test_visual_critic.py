@@ -14,7 +14,7 @@ class VisualCriticTests(unittest.TestCase):
         result = inspect_visual_frames(self.frames,self.beats)
         self.assertEqual(result["low_detail"],[0,1])
         self.assertEqual(result["near_duplicates"],[[0,1]])
-        self.assertTrue(all(s=="WARN" for _,s,_ in advisory_checks(result)))
+        self.assertTrue(all(s=="WARN" for name,s,_ in advisory_checks(result) if name != "repeated hero layout"))
 
     def test_distinct_detailed_frames_not_flagged(self):
         self.frames[:10,150:330,30:120]=200
@@ -40,3 +40,15 @@ class VisualCriticTests(unittest.TestCase):
         frames=rng.integers(0,256,size=(21,480,270),dtype=np.uint8)
         self.assertEqual(inspect_visual_frames(frames,self.beats),
                          inspect_visual_frames(frames.astype(np.float32),self.beats))
+
+    def test_changed_art_same_layout_warns(self):
+        self.frames[:10,150:330,30:120] = 200
+        self.frames[10:,150:330,30:120] = 100
+        result = inspect_visual_frames(self.frames,self.beats)
+        self.assertEqual(result["near_duplicates"], [])
+        self.assertEqual(result["repeated_layouts"], [[0,1]])
+
+    def test_changed_placement_not_repeated(self):
+        self.frames[:10,150:330,30:120] = 200
+        self.frames[10:,150:330,150:240] = 200
+        self.assertEqual(inspect_visual_frames(self.frames,self.beats)["repeated_layouts"], [])
