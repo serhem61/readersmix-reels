@@ -575,15 +575,36 @@ def _align_clauses_to_time(
     weights = [max(4, len(c)) for c in clauses]
     w_sum = sum(weights)
     boundaries = [scene_start]
+    # Prefer a complete, ordered lexical alignment over estimated word counts.
+    # Flatten tokens while retaining the source TTS word index (some providers
+    # return several words per timestamp). Require full agreement rather than
+    # guessing when a provider paraphrases, expands numbers, or omits words.
+    spoken_tokens: list[str] = []
+    spoken_indices: list[int] = []
+    for index, word in enumerate(scene_words or []):
+        tokens = _phrase_key(word.get("text") or word.get("word") or "").split() if isinstance(word, dict) else []
+        spoken_tokens.extend(tokens)
+        spoken_indices.extend([index] * len(tokens))
+    clause_tokens = [_phrase_key(clause).split() for clause in clauses]
+    exact_alignment = (
+        all(clause_tokens)
+        and bool(spoken_tokens)
+        and spoken_tokens == [token for tokens in clause_tokens for token in tokens]
+    )
+    cumulative_tokens = 0
     cumulative_words = 0
     cumulative_weight = 0
     for i in range(n - 1):
         cumulative_words += word_counts[i]
+        cumulative_tokens += len(clause_tokens[i])
         cumulative_weight += weights[i]
         target = scene_start + total_dur * cumulative_weight / w_sum
-        if scene_words and len(scene_words) >= n:
-            # Cut at the start of the next clause's first spoken word.
-            idx = min(len(scene_words) - 1, max(1, round(len(scene_words) * cumulative_words / total_words)))
+        if scene_words and (exact_alignment or len(scene_words) >= n):
+            # Cut at the actual next spoken clause when its tokens agree.
+            if exact_alignment:
+                idx = spoken_indices[cumulative_tokens]
+            else:
+                idx = min(len(scene_words) - 1, max(1, round(len(scene_words) * cumulative_words / total_words)))
             try:
                 timestamp = float(scene_words[idx]["start"])
                 if math.isfinite(timestamp) and scene_start <= timestamp <= scene_end:
