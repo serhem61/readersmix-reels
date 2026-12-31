@@ -14,12 +14,10 @@
     // A phone interrupts a reading task; use only with explicit distraction language.
     attention_conflict(p) {
       const u=ease(p/.55);
-      const recovery=ease((p-.62)/.38);
       return '<g data-composed-scene="attention_conflict">'
         +card(54,90,532,176,icon("book",28,25,124,"#EAF3E6")+'<path d="M188 51H472 M188 88H412 M188 125H450" stroke="#AEB9AE" stroke-width="11" stroke-linecap="round"/>',1-.42*u)
         +'<path d="M320 278V'+f(278+82*u)+'" stroke="#7FE35A" stroke-width="7" stroke-dasharray="10 12"/>'
         +card(188,345,264,218,icon("device-mobile",75,30,114,"#7FE35A")+icon("x",195,15,48,"#EAF3E6"),.35+.65*u)
-        +'<rect x="54" y="90" width="532" height="176" rx="22" fill="none" stroke="#7FE35A" stroke-width="'+f(3+4*recovery)+'" opacity="'+f(recovery)+'"/>'
         +'</g>';
     },
     // Qualitative comparison of rereading and answering a question, without scores.
