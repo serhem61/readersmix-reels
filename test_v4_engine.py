@@ -387,6 +387,25 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                     hashes.append(hashlib.sha256(data.encode()).hexdigest())
                 self.assertNotEqual(hashes[0], hashes[1])
                 self.assertEqual(hashes[0], hashes[2])
+                # A mid-frame exception must not poison the next seek.
+                pg.evaluate("""() => {
+                    window.originalRenderStage = AnimEngine.renderStage;
+                    AnimEngine.renderStage = (ctx) => {
+                        ctx.save(); ctx.translate(500, 400);
+                        ctx.globalAlpha = 0.1;
+                        throw new Error("synthetic failure");
+                    };
+                    setT(1.5);
+                }""")
+                self.assertFalse(pg.locator("#anim-canvas").is_visible())
+                self.assertTrue(pg.locator("#v4-camera").is_visible())
+                pg.evaluate("""() => {
+                    AnimEngine.renderStage = window.originalRenderStage;
+                    setT(0.5);
+                }""")
+                self.assertTrue(pg.locator("#anim-canvas").is_visible())
+                data = pg.locator("#anim-canvas").evaluate("(el) => el.toDataURL()")
+                self.assertEqual(hashes[0], hashlib.sha256(data.encode()).hexdigest())
             finally:
                 browser.close()
 
