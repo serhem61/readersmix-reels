@@ -51,7 +51,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "visual_preflight.py", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
@@ -590,6 +590,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         return out / "preview"
 
     print(f"=== [{cfg['name']}] ({cfg['template']}) ===")
+    from visual_preflight import preflight
+    fit_report = preflight(cfg, _open_page, sync_playwright)
     expected_hash = compute_cache_hash(cfg, cfg["template"])
     raw = out / "render60.mp4"
     meta_path = out / "render_meta.json"
@@ -666,7 +668,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     print("Stage timings (seconds):", json.dumps(timings, sort_keys=True))
     tts_meta = cfg.get("_tts") or {}
     voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
+    # Experience is advisory. Storage failure cannot prevent a valid export.
+    try:
+        from creative_experience import record_experience
+        record_experience(ROOT / ".cache" / "creative_experience.sqlite3",
+                          expected_hash + ":" + cfg["name"], fit_report)
+    except Exception as exc:
+        print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
     result = {
+        "visual_fit_report": fit_report,
         "name": cfg["name"],
         "audio_mix": getattr(audio, "LAST_MIX_STATS", None),
         "stage_timings_s": timings,
