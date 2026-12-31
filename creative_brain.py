@@ -100,6 +100,12 @@ def educational_intent(scene, beat, index, registry):
         renderer = "canvas"
         skills = [resolve_capability(registry,"canvas",c["kind"],role) for c in (scene.get("animation") or {}).get("characters", [])
                   if isinstance(c,dict) and c.get("kind") in SUBJECTS]
+    elif beat.get("scene_design"):
+        renderer = "editorial"
+        skills = ["editorial."+beat["scene_design"]["kind"]]
+        if beat["scene_design"]["kind"]=="proportions": goal="quantify"
+        elif beat["scene_design"]["kind"]=="contrast": goal="compare"
+        elif beat["scene_design"]["kind"]=="sequence": goal="demonstrate"
     elif beat.get("composition_id"):
         renderer = "svg_composer"
         skills = [resolve_capability(registry,"svg_composer",beat["composition_id"],role)]

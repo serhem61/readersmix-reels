@@ -1,0 +1,120 @@
+"""Narration-grounded editorial scenes, independent of the icon catalog.
+
+The model may suggest a treatment using the existing writer call. It cannot
+supply executable markup, chart values, invented labels or unsupported links.
+"""
+from __future__ import annotations
+import re
+
+KINDS={"statement","contrast","sequence","proportions"}
+SPECIAL={"memory_decay","active_recall","spaced_review"}
+CONTRAST=re.compile(r"\s+(?:ولكن|لكن|بل|بدلا من|بدلاً من|بدلًا من|وليس|مقابل|whereas|but|rather than|versus)\s+",re.I)
+SEQUENCE=re.compile(r"\s+(?:ثم|وبعد ذلك|بعد ذلك|then|after that)\s+",re.I)
+PUNCT=re.compile(r"[،,؛;.!؟?]+\s*")
+
+def _clean(text):
+    return " ".join(str(text or "").split()).strip(" ،,؛;.!؟?")
+
+def _short(text):
+    return bool(text) and len(text)<=95 and len(text.split())<=16
+
+def validate_hint(value):
+    if not isinstance(value,dict) or value.get("kind") not in KINDS:
+        return None
+    labels=value.get("phrases")
+    if not isinstance(labels,list) or not 1<=len(labels)<=3 or not all(isinstance(s,str) for s in labels):
+        return None
+    labels=[_clean(s) for s in labels]
+    if not all(_short(s) for s in labels):
+        return None
+    return {"kind":value["kind"],"phrases":labels}
+
+def _grounded(labels,text):
+    from director import _phrase_key, quantities_supported
+    source=" "+_phrase_key(text)+" "
+    cursor=0
+    for label in labels:
+        key=" "+_phrase_key(label)+" "
+        if not key.strip() or not quantities_supported(label,text):
+            return False
+        i=source.find(key,cursor)
+        if i<0:
+            return False
+        cursor=i+len(key)-1
+    return True
+
+def _relation(text,pattern,kind):
+    matches=list(pattern.finditer(text))
+    if len(matches)!=1:
+        return None
+    m=matches[0]
+    left,right=_clean(text[:m.start()]),_clean(text[m.end():])
+    if _short(left) and _short(right) and _grounded([left,right],text):
+        return {"kind":kind,"phrases":[left,right],"connector":m.group().strip()}
+    return None
+
+def _proportions(text):
+    from director import extract_script_numbers, quantities_supported
+    # Each number must be explicitly a percentage, attached to its own
+    # spoken phrase. Never infer a complement from a shorthand ratio.
+    p=re.compile(r"(?<![\d.,٫])\d+(?:[.٫]\d+)?\s*(?:[%٪]|بالمئة|بالمائة|بالمية|في المئة|في المائة|في المية|percent)",re.I)
+    hits=list(p.finditer(text))
+    if len(hits)!=2 or text[:hits[0].start()].strip().endswith(("لا","ليس","لم")):
+        return None
+    from director import normalize_ar
+    if set(normalize_ar(text).split()) & {"لا","ليس","ليست","لن","لم","not","never"}:
+        return None
+    first=_clean(text[hits[0].start():hits[1].start()])
+    second=_clean(text[hits[1].start():])
+    # Retain the actual spoken labels, including any connecting verb.
+    if not all(_short(x) and re.search(r"[^\W\d_]",x) for x in (first,second)):
+        return None
+    if not _grounded([first,second],text):
+        return None
+    values=[]
+    for label in (first,second):
+        ns=extract_script_numbers(label)
+        if len(ns)!=1 or ns[0]["suffix"]!="%":
+            return None
+        try: n=float(ns[0]["raw"])
+        except ValueError: return None
+        if not 0<=n<=100 or not quantities_supported(label,text):
+            return None
+        values.append(n)
+    return {"kind":"proportions","phrases":[first,second],"values":values}
+
+def plan_editorial(beat,scene,index):
+    if beat.get("is_cta") or scene.get("_use_animation") or beat.get("composition_id") or beat.get("metaphor") in SPECIAL:
+        return None
+    text=_clean(beat.get("text_span"))
+    if not text or beat.get("dur",0)<1.2:
+        return None
+    for design in (_proportions(text),_relation(text,CONTRAST,"contrast"),_relation(text,SEQUENCE,"sequence")):
+        if design:
+            return design
+    # Preserve actual single verified statistical callout; no fabricated chart.
+    if beat.get("metaphor")=="stat_callout":
+        return None
+    hint=validate_hint(beat.get("scene_design_hint"))
+    if hint and hint["kind"]=="statement" and _grounded(hint["phrases"],text):
+        # Model phrases must cover the whole spoken span, not omit qualifiers.
+        from director import _phrase_key
+        if _phrase_key(" ".join(hint["phrases"]))==_phrase_key(text):
+            return {**hint,"treatment":"poster" if index%2==0 else "editorial"}
+    parts=[_clean(s) for s in PUNCT.split(text) if _clean(s)]
+    if 1<len(parts)<=3 and all(_short(s) for s in parts) and len(text)<=160:
+        return {"kind":"statement","phrases":parts,"treatment":"poster" if index%2==0 else "editorial"}
+    if _short(text):
+        return {"kind":"statement","phrases":[text],"treatment":"poster" if index%2==0 else "editorial"}
+    return None
+
+def attach_editorial(cfg,beats):
+    # Explicit manual styles and special renderers retain their existing contract.
+    if cfg.get("requested_style",cfg.get("style"))!="auto":
+        return
+    scenes=cfg.get("scenes") or []
+    for i,b in enumerate(beats):
+        design=plan_editorial(b,scenes[b["scene_index"]],i)
+        if design:
+            b["scene_design"]=design
+            b["sfx"]=b.get("sfx",[])[:1]

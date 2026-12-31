@@ -1,0 +1,67 @@
+import json
+import unittest
+from pathlib import Path
+import director
+from editorial_scene import plan_editorial
+from visual_critic import inspect_visual_frames
+import numpy as np
+
+def fixture(style="auto"):
+    lines=["تعمل ليل نهار، فلماذا لا تنتج؟",
+           "الفرق ليس في عدد ساعات العمل بل في مدى تركيزك",
+           "20% من أعمالك هي التي تحقق 80% من نتائجك",
+           "تشتت طاقتك ثم تعود إلى مهمة واحدة",
+           "ركز على الأثر الأكبر لتحقق ما تريد",
+           "تابع ريدرز ميكس"]
+    return {"template":"pro","style":style,"dur":18,
+            "scenes":[{"type":"cta" if i==5 else "image","narr":t,"start":i*3,"end":i*3+3} for i,t in enumerate(lines)],
+            "storyboard":[{"scene_index":i,"text_span":t,"metaphor":m} for i,(t,m) in enumerate(zip(lines,["clock_hourglass","scale_balance","trophy","water_ripples","lightbulb","cta_arcs"]))]}
+
+class EditorialSceneTests(unittest.TestCase):
+    def test_failure_reproduction_routes_to_structure_not_icons(self):
+        cfg=fixture()
+        beats=director.plan_storyboard(cfg)["beats"]
+        self.assertEqual([b.get("scene_design",{}).get("kind") for b in beats],
+                         ["statement","contrast","proportions","sequence","statement",None])
+        self.assertEqual(beats[2]["scene_design"]["values"],[20,80])
+        self.assertEqual(beats[0]["teaching_intent"]["renderer"],"editorial")
+        self.assertTrue(all("scene_design" not in b for b in director.plan_storyboard(fixture("cinematic_dark"))["beats"]))
+
+    def test_no_graph_from_ratio_shorthand_or_fabricated_label(self):
+        beat={"dur":3,"text_span":"قاعدة 80/20","metaphor":"trophy","scene_design_hint":{"kind":"proportions","phrases":["20% من الوقت","80% من الأرباح"]}}
+        self.assertNotEqual(plan_editorial(beat,{},0)["kind"],"proportions")
+        beat["text_span"]="لا تعني 20% من الوقت أن 80% من المال مضمونة"
+        self.assertNotEqual(plan_editorial(beat,{},0)["kind"],"proportions")
+
+    def test_center_icon_repetition_detected_even_when_pixels_differ(self):
+        frames=np.random.default_rng(4).integers(0,256,size=(40,100,80),dtype=np.uint8)
+        beats=[{"start":i,"end":i+1,"metaphor":m} for i,m in enumerate(("brain","book_open","clock_hourglass","trophy"))]
+        self.assertTrue(inspect_visual_frames(frames,beats)["repeated_center_icon"])
+
+    def test_browser_structural_layout_safe_and_seekable(self):
+        from playwright.sync_api import sync_playwright
+        cfg=fixture()
+        director.plan_storyboard(cfg)
+        with sync_playwright() as p:
+            browser=p.chromium.launch(args=["--allow-file-access-from-files","--disable-dev-shm-usage","--disable-gpu"])
+            try:
+                page=browser.new_page(viewport={"width":1080,"height":1920})
+                page.add_init_script("window.CFG="+json.dumps(cfg,ensure_ascii=False))
+                page.goto((Path(__file__).resolve().parent/"templates/pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                for i,kind in enumerate(("statement","contrast","proportions","sequence","statement")):
+                    page.evaluate("(t)=>setT(t)",i*3+1.5)
+                    self.assertEqual(page.locator("#rm-editorial").get_attribute("data-kind"),kind)
+                    self.assertEqual(page.locator("#v4-camera").evaluate("e=>getComputedStyle(e).visibility"),"hidden")
+                    for box in page.evaluate("getTextSafetyBoxes().boxes"):
+                        self.assertFalse(box["clipped"],box)
+                        self.assertLessEqual(box["y"]+box["h"],1565)
+                page.evaluate("setT(7.5)")
+                before=page.locator("#rm-editorial").inner_html()
+                page.evaluate("setT(13)")
+                page.evaluate("setT(7.5)")
+                self.assertEqual(before,page.locator("#rm-editorial").inner_html())
+                page.evaluate("setT(16.5)")
+                self.assertTrue(page.locator("#rm-editorial").is_hidden())
+            finally:
+                browser.close()

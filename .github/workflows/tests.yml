@@ -132,6 +132,19 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Render editorial regression and unseen scenarios
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/editorial-scene-direction'
+        timeout-minutes: 5
+        run: python tests/preview_editorial.py
+      - name: Upload editorial visual evidence
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'feat/editorial-scene-direction'
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-evidence
+          path: editorial-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'

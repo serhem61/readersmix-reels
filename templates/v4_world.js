@@ -390,6 +390,7 @@
     const captionPill = document.getElementById("v4-caption-pill");
     const captionEl = document.getElementById("v4-caption-text");
 
+    const editorial = global.RMEditorial.create(document.getElementById("rm-editorial"));
     let lastHeadlineKey = "";
     let lastCaptionKey = "";
     let currentBeatIdx = 0;
@@ -443,7 +444,9 @@
       const dur = Math.max(0.3, beat.end - beat.start);
       const p = clamp((t - beat.start) / dur, 0, 1);
       const composition = compositionForBeat(beat, bi, p);
-      stage.dataset.composition = composition.name;
+      const editorialActive = editorial.render(beat,p);
+      stage.dataset.editorial = editorialActive ? "on" : "off";
+      stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
       kineticWrap.style.top = composition.headlineTop + "px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
@@ -500,7 +503,7 @@
         (prevBeat ? renderContinuityRibbon(trans, tu, t) : "");
 
       const crossfade = easeInOutCubic(tu);
-      if (prevBeat && tu < 1) {
+      if (prevBeat && tu < 1 && !editorialActive && !prevBeat.scene_design) {
         const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
         slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
         slotPrev.style.display = "block";
@@ -521,7 +524,7 @@
       }
 
       // Incoming / active metaphor
-      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
+      const currSvg = editorialActive ? "" : `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
       slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
@@ -543,7 +546,7 @@
       }
       // Complementary fades prevent an unintended dark interval or full-opacity
       // double exposure, irrespective of the semantic transition family.
-      if (prevBeat) inOp = crossfade;
+      if (prevBeat) inOp = prevBeat.scene_design ? 1 : crossfade;
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
@@ -636,7 +639,8 @@
           fontSize: parseFloat(cs.fontSize) || 0,
         });
       };
-      add("headline", kineticEl);
+      if (editorial.isActive()) boxes.push(...editorial.boxes());
+      else add("headline", kineticEl);
       if (captionPill.style.visibility !== "hidden") add("caption", captionEl);
       return boxes;
     }
@@ -644,6 +648,10 @@
     function getStageCoverage() {
       // Combined visual presence of active/transitioning metaphors + kinetic headline + caption pill
       const safeArea = 960 * 1240;
+      if (editorial.isActive()) {
+        const cr=captionPill.style.visibility!=="hidden"?captionPill.getBoundingClientRect():{width:0,height:0};
+        return Number(Math.min(1,editorial.coverage()+cr.width*cr.height/safeArea).toFixed(3));
+      }
       const mRect = slotCurr.getBoundingClientRect();
       const pRect = slotPrev.style.display !== "none" ? slotPrev.getBoundingClientRect() : { width: 0, height: 0 };
       const heroArea = Math.max(mRect.width * mRect.height, pRect.width * pRect.height);
@@ -675,6 +683,9 @@
           clipped,
         });
       });
+      if (editorial.isActive()) {
+        return {top:312,bottom:1565,boxes:[...editorial.boxes().map(b=>({...b,kind:b.label})),...boxes.filter(b=>b.kind==="caption")]};
+      }
       return { top: 312, bottom: 1565, boxes };
     }
 
