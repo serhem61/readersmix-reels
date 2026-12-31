@@ -33,6 +33,17 @@ class EditorialSceneTests(unittest.TestCase):
         beat["text_span"]="لا تعني 20% من الوقت أن 80% من المال مضمونة"
         self.assertNotEqual(plan_editorial(beat,{},0)["kind"],"proportions")
 
+    def test_percentage_labels_preserve_prefix_and_written_numbers(self):
+        from editorial_scene import validate_hint
+        self.assertIsNone(validate_hint({"kind":[],"phrases":["نص"]}))
+        text="تقريبا عشرون بالمئة من أعمالك تحقق ثمانين بالمئة من نتائجك"
+        b={"dur":3,"text_span":text,"metaphor":"trophy"}
+        plan=plan_editorial(b,{},0)
+        self.assertEqual(plan["kind"],"proportions")
+        self.assertEqual(plan["values"],[20,80])
+        self.assertTrue(plan["phrases"][0].startswith("تقريبا"))
+        self.assertEqual(" ".join(plan["phrases"]),text)
+
     def test_center_icon_repetition_detected_even_when_pixels_differ(self):
         frames=np.random.default_rng(4).integers(0,256,size=(40,100,80),dtype=np.uint8)
         beats=[{"start":i,"end":i+1,"metaphor":m} for i,m in enumerate(("brain","book_open","clock_hourglass","trophy"))]

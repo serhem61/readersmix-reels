@@ -1250,13 +1250,14 @@ def validate_storyboard_entry(entry: Any) -> dict[str, Any] | None:
     si = entry.get("scene_index")
     scene_index = int(si) if isinstance(si, int) and si >= 0 else None
 
+    from editorial_scene import validate_hint
     return {
         "scene_index": scene_index,
         "text_span": str(entry.get("text_span") or "").strip(),
         "headline": str(entry.get("headline") or "").strip()[:48],
         "metaphor": meta,
         "params": entry.get("params") if isinstance(entry.get("params"), dict) else {},
-        "scene_design_hint": __import__("editorial_scene").validate_hint(entry.get("scene_design")),
+        "scene_design_hint": validate_hint(entry.get("scene_design")),
         "camera": cam,
         "transition": trans,
         "emphasis": emphasis,

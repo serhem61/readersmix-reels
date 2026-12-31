@@ -13,13 +13,13 @@ SEQUENCE=re.compile(r"\s+(?:ثم|وبعد ذلك|بعد ذلك|then|after that)\
 PUNCT=re.compile(r"[،,؛;.!؟?]+\s*")
 
 def _clean(text):
-    return " ".join(str(text or "").split()).strip(" ،,؛;.!؟?")
+    return " ".join(str(text or "").split()).strip(" ،,؛;")
 
 def _short(text):
     return bool(text) and len(text)<=95 and len(text.split())<=16
 
 def validate_hint(value):
-    if not isinstance(value,dict) or value.get("kind") not in KINDS:
+    if not isinstance(value,dict) or not isinstance(value.get("kind"),str) or value["kind"] not in KINDS:
         return None
     labels=value.get("phrases")
     if not isinstance(labels,list) or not 1<=len(labels)<=3 or not all(isinstance(s,str) for s in labels):
@@ -54,17 +54,16 @@ def _relation(text,pattern,kind):
     return None
 
 def _proportions(text):
-    from director import extract_script_numbers, quantities_supported
+    from director import _quantity_tokens, quantities_supported, normalize_ar
     # Each number must be explicitly a percentage, attached to its own
     # spoken phrase. Never infer a complement from a shorthand ratio.
-    p=re.compile(r"(?<![\d.,٫])\d+(?:[.٫]\d+)?\s*(?:[%٪]|بالمئة|بالمائة|بالمية|في المئة|في المائة|في المية|percent)",re.I)
+    p=re.compile(r"(?<![\w.,٫])(?:[-−]?\d+(?:[.٫]\d+)?|[^\W\d_]+)\s*(?:[%٪]|بالمئة|بالمائة|بالمية|في المئة|في المائة|في المية|percent)(?!\w)",re.I)
     hits=list(p.finditer(text))
     if len(hits)!=2 or text[:hits[0].start()].strip().endswith(("لا","ليس","لم")):
         return None
-    from director import normalize_ar
-    if set(normalize_ar(text).split()) & {"لا","ليس","ليست","لن","لم","not","never"}:
+    if set(normalize_ar(text).split()) & {"لا","ليس","ليست","لن","لم","not","never","اذا","لو","if","unless"}:
         return None
-    first=_clean(text[hits[0].start():hits[1].start()])
+    first=_clean(text[:hits[1].start()])
     second=_clean(text[hits[1].start():])
     # Retain the actual spoken labels, including any connecting verb.
     if not all(_short(x) and re.search(r"[^\W\d_]",x) for x in (first,second)):
@@ -73,10 +72,10 @@ def _proportions(text):
         return None
     values=[]
     for label in (first,second):
-        ns=extract_script_numbers(label)
-        if len(ns)!=1 or ns[0]["suffix"]!="%":
+        ns=[q for q in _quantity_tokens(label) if q["kind"]=="number"]
+        if len(ns)!=1 or not ns[0]["percent"]:
             return None
-        try: n=float(ns[0]["raw"])
+        try: n=float(ns[0]["value"])
         except ValueError: return None
         if not 0<=n<=100 or not quantities_supported(label,text):
             return None
@@ -101,7 +100,7 @@ def plan_editorial(beat,scene,index):
         from director import _phrase_key
         if _phrase_key(" ".join(hint["phrases"]))==_phrase_key(text):
             return {**hint,"treatment":"poster" if index%2==0 else "editorial"}
-    parts=[_clean(s) for s in PUNCT.split(text) if _clean(s)]
+    parts=[_clean(s) for s in re.findall(r"[^،,؛;.!؟?]+[،,؛;.!؟?]*",text) if _clean(s)]
     if 1<len(parts)<=3 and all(_short(s) for s in parts) and len(text)<=160:
         return {"kind":"statement","phrases":parts,"treatment":"poster" if index%2==0 else "editorial"}
     if _short(text):

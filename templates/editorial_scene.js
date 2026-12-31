@@ -47,14 +47,14 @@
           for(const e of texts)e.style.fontSize=Math.max(48,parseFloat(getComputedStyle(e).fontSize)-3)+"px";
         }
       }
-      // Deliberate reveal, with readable first frame; bars keep exact end values.
+      // Deliberate reveal, with readable first frame; bar lengths always show exact values.
       root.querySelectorAll(".rm-text").forEach((e,i)=>{
         const u=ease((p-i*.10)/.30);
         e.style.opacity=(.82+.18*u).toFixed(3);
         e.style.transform="translateY("+((1-u)*12).toFixed(2)+"px)";
       });
       root.querySelectorAll(".rm-fill").forEach((e,i)=>{
-        e.style.transform="scaleX("+(.15+.85*ease((p-i*.10)/.65)).toFixed(4)+")";
+        e.style.opacity=(.78+.22*ease((p-i*.10)/.55)).toFixed(3);
       });
       return true;
     }
