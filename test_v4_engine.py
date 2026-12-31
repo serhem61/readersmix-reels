@@ -381,11 +381,22 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 self.assertFalse(pg.locator("#v4-caption-pill").is_visible())
                 transforms = []
                 families = []
+                lights = []
                 for t in (2, 6, 10, 2):
                     pg.evaluate("(t) => setT(t)", t)
                     transforms.append(pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform"))
                     families.append(pg.locator("#v4-stage").get_attribute("data-composition"))
+                    lights.append(pg.locator("#v4-bg-layer").evaluate("(el) => el.style.backgroundImage"))
                 self.assertEqual(families, ["focus", "growth", "journey", "focus"])
+                self.assertTrue(all("radial-gradient" in light for light in lights))
+                self.assertEqual(len(set(lights[:3])), 3)
+                self.assertEqual(lights[0], lights[3])
+                # Camera and light must not jump at a scene boundary.
+                def camera_at(t):
+                    pg.evaluate("(t) => setT(t)", t)
+                    return pg.locator("#v4-camera").evaluate("(el) => Array.from(new DOMMatrix(getComputedStyle(el).transform).toFloat64Array())")
+                before, after = camera_at(3.999), camera_at(4.0)
+                self.assertLess(max(abs(a - b) for a, b in zip(before, after)), 1.0)
                 self.assertEqual(len(set(transforms[:3])), 3)
                 pg.evaluate("setT(5)")
                 growth_start = pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform")
