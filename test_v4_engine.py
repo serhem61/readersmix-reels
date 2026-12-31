@@ -20,6 +20,23 @@ ROOT = Path(__file__).resolve().parent
 
 
 class TestV4DirectorAndSchema(unittest.TestCase):
+    def test_storyboard_skips_malformed_word_timestamps(self):
+        cfg = {
+            "scenes": [
+                {"type": "hook", "narr": "اقرأ كل يوم", "start": 0, "end": 2},
+                {"type": "cta", "narr": "تابعنا الآن", "start": 2, "end": 4},
+            ],
+            "_tts": {"words": [
+                {"start": None, "text": "اقرأ"},
+                {"start": "invalid", "text": "كل"},
+                {"start": float("inf"), "text": "يوم"},
+                {"start": 2.0, "text": "تابعنا"},
+                {"start": 2.5, "text": "الآن"},
+            ]},
+        }
+        beats = director.plan_storyboard(cfg)["beats"]
+        self.assertEqual([(b["start"], b["end"]) for b in beats], [(0, 2), (2, 4)])
+
     def test_beat_timing_remains_inside_short_scene(self):
         clauses = ["أول خطوة", "ثاني خطوة", "آخر خطوة"]
         words = [{"start": 10.95, "end": 10.99}] * 6
