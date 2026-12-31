@@ -1,6 +1,7 @@
 """CPU-only fixed-input A/B evidence, synthetic captions; no LLM, TTS or network."""
 import argparse
 import json
+import importlib.util
 import os
 import statistics
 import subprocess
@@ -71,6 +72,10 @@ def sample(root,output,name,frames_only=False):
             pg.goto((root/"templates"/"pro.html").as_uri())
             pg.wait_for_function("window.READY===true")
             pg.evaluate("document.fonts.ready")
+            pg.evaluate("setT(0)")
+            layouts.append({"t":0,"boxes":pg.evaluate("window.getLayoutBoxes()"),
+                            "text_safety":pg.evaluate("window.getTextSafetyBoxes?window.getTextSafetyBoxes():null"),
+                            "stage_coverage":pg.evaluate("window.getStageCoverage?window.getStageCoverage():null")})
             for i in range(len(lines)):
                 t=i*SECONDS+SECONDS*.55
                 pg.evaluate("(t)=>setT(t)",t)
@@ -108,7 +113,7 @@ def sample(root,output,name,frames_only=False):
         encode_s=time.monotonic()-encode_start
     if errors:
         raise RuntimeError(errors)
-    checks=qc.evaluate_layout_qc({"samples":[{"t":0,"boxes":layouts[0]["boxes"]}]+layouts,"console_errors":errors})
+    checks=qc.evaluate_layout_qc({"samples":layouts,"console_errors":errors})
     report={"topic":name,"scope":"fixed synthetic silent render; no measured speech sync",
             "resolved_style":cfg.get("resolved_style"),"plan_s":round(plan_s,3),
             "capture_s":round(render_s,3),"encode_s":round(encode_s,3),
@@ -119,9 +124,18 @@ def sample(root,output,name,frames_only=False):
                       "canvas":bool(cfg["scenes"][b["scene_index"]].get("_use_animation"))} for b in sb["beats"]]}
     if not frames_only:
         report["mp4_bytes"]=(output/"preview.mp4").stat().st_size
-        if (root/"visual_critic.py").exists():
-            from visual_critic import inspect_visual_frames
-            report["pixel_diagnostics"]=inspect_visual_frames(qc.frames(output/"preview.mp4",fps=5),sb["beats"])
+        # Use exactly the same evaluator for both revisions.
+        spec=importlib.util.spec_from_file_location("common_critic",Path(__file__).resolve().parents[1]/"visual_critic.py")
+        critic=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(critic)
+        beats=[]
+        for b in sb["beats"]:
+            scene=cfg["scenes"][b["scene_index"]]
+            visual=dict(b)
+            if scene.get("_use_animation"):
+                visual["composition_id"]="canvas:"+str(scene.get("animation",{}).get("character","character"))
+            beats.append(visual)
+        report["pixel_diagnostics"]=critic.inspect_visual_frames(qc.frames(output/"preview.mp4",fps=5),beats)
     (output/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 

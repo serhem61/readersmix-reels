@@ -91,6 +91,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/creative-base" "$BASE_SHA"
           python tests/benchmark_creative.py --root "$RUNNER_TEMP/creative-base" --output creative-comparison/before
           python tests/benchmark_creative.py --root . --output creative-comparison/after
+          python tests/summarize_creative_benchmark.py creative-comparison
 
       - name: Upload comparable visual evidence
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/creative-skills-foundation'

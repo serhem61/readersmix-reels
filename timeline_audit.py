@@ -9,7 +9,7 @@ def timeline_words(tts):
         return []
     raw=tts.get("words")
     if not isinstance(raw,list) or not raw:
-        raw=[w for scene in tts.get("scenes",[]) if isinstance(scene,dict)
+        raw=[w for scene in (tts.get("scenes") or []) if isinstance(scene,dict)
              for w in (scene.get("words") or [])]
     words=[]
     for w in raw:
@@ -36,7 +36,7 @@ def check_timeline(cfg, media_duration):
         return []
     eps=1/max(1,float(cfg.get("fps",30)))+.01
     result=[]
-    sources={sc.get("timing_source","unspecified") for sc in (cfg.get("_tts") or {}).get("scenes",[])
+    sources={str(sc.get("timing_source") or "unspecified") for sc in ((cfg.get("_tts") or {}).get("scenes") or [])
              if isinstance(sc,dict)}
     result.append(("TTS word timing provenance","PASS",
                    ", ".join(sorted(sources or {"unspecified"}))+"; not independent speech alignment"))

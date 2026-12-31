@@ -61,7 +61,8 @@ def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Any]:
         rid = cap.get("renderer")
         entry = cap.get("entrypoint")
         sid = cap.get("id")
-        if (rid not in CAPABILITY_ENTRYPOINTS or entry not in CAPABILITY_ENTRYPOINTS[rid]
+        if (not isinstance(rid,str) or not isinstance(entry,str) or not isinstance(sid,str)
+                or rid not in CAPABILITY_ENTRYPOINTS or entry not in CAPABILITY_ENTRYPOINTS[rid]
                 or sid != ("composition" if rid=="svg_composer" else "canvas")+"."+entry
                 or sid in seen or cap.get("state")!="ready"
                 or cap.get("origin")!="repository" or cap.get("license_status")!="first_party_existing"
