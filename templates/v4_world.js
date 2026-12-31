@@ -202,19 +202,34 @@
     }
   }
 
-  // Editorial composition is derived from meaning and beat position, never
-  // random state. All text stays in the existing mobile-safe overlay zones.
-  function compositionForBeat(beat, index) {
-    if (beat.is_cta || beat.metaphor === "cta_arcs") return { x: 0, y: 0, scale: 1 };
-    if (index === 0) return { x: 0, y: -25, scale: 1.08 };
-    if (beat.metaphor === "stat_callout") return { x: 0, y: -10, scale: 1.04 };
-    const variants = [
-      { x: 0, y: -70, scale: 1.02 },
-      { x: 58, y: 12, scale: 0.92 },
-      { x: -58, y: -18, scale: 0.96 },
-      { x: 0, y: 44, scale: 1.06 },
-    ];
-    return variants[(index - 1) % variants.length];
+  // Each visual family has an independent staging and motion language.
+  // No new narrative claims, text, external assets or random state.
+  const VISUAL_FAMILIES = [
+    { name: "focus", metaphors: ["brain","neurons","lens_target","lightbulb","eye_vision","mirror","compass"], x: 0, y: -38, scale: 1.02, dx: 0, dy: -22, grow: 0.035, headlineTop: 316 },
+    { name: "journey", metaphors: ["road_fork","bridge","maze_solved","map_pin","ladder_stairs","mountain_flag","rocket","door_open"], x: -52, y: 12, scale: 0.94, dx: 90, dy: -48, grow: 0.025, headlineTop: 340 },
+    { name: "growth", metaphors: ["seed_tree","money_growth","battery_charge","calendar_streak","weights_strength","trophy","crown"], x: 25, y: 32, scale: 0.95, dx: -20, dy: -85, grow: 0.075, headlineTop: 316 },
+    { name: "rhythm", metaphors: ["clock_hourglass","heart_pulse","water_ripples","sleep_moon","storm_to_sun","fire_spark"], x: 0, y: 12, scale: 1.0, dx: 0, dy: 0, grow: 0.045, headlineTop: 356 },
+    { name: "contrast", metaphors: ["scale_balance","crowd_individual","dialogue_bubbles","puzzle_join","magnet","chain_break","wall_break","knot_untangle"], x: 48, y: -12, scale: 0.93, dx: -70, dy: 0, grow: 0.0, headlineTop: 328 },
+    { name: "editorial", metaphors: ["book_open","gears","vault_lock","shield","phone_distraction","quote_type"], x: -35, y: 48, scale: 0.94, dx: 28, dy: -12, grow: 0.02, headlineTop: 320 },
+  ];
+
+  function compositionForBeat(beat, index, progress) {
+    if (beat.is_cta || beat.metaphor === "cta_arcs")
+      return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
+    if (beat.metaphor === "stat_callout")
+      return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
+    const f = VISUAL_FAMILIES.find((family) => family.metaphors.includes(beat.metaphor)) ||
+      VISUAL_FAMILIES[index % VISUAL_FAMILIES.length];
+    const u = easeInOutCubic(clamp(progress, 0, 1));
+    // Rhythm breathes; growth rises; journey travels across the frame.
+    const pulse = f.name === "rhythm" ? Math.sin(progress * Math.PI * 2) * 0.018 : 0;
+    return {
+      name: f.name,
+      x: f.x + f.dx * (u - 0.5),
+      y: f.y + f.dy * (u - 0.5),
+      scale: f.scale + f.grow * u + pulse + (index === 0 ? 0.025 : 0),
+      headlineTop: f.headlineTop,
+    };
   }
 
   function initWorld(cfg) {
@@ -239,6 +254,7 @@
     const slotPrev = document.getElementById("v4-slot-prev");
     const slotCurr = document.getElementById("v4-slot-curr");
     const kineticEl = document.getElementById("v4-kinetic-text");
+    const kineticWrap = document.getElementById("v4-kinetic-wrap");
     const captionPill = document.getElementById("v4-caption-pill");
     const captionEl = document.getElementById("v4-caption-text");
 
@@ -292,9 +308,11 @@
       currentBeatIdx = bi;
       const beat = beats[bi];
       const prevBeat = bi > 0 ? beats[bi - 1] : null;
-      const composition = compositionForBeat(beat, bi);
       const dur = Math.max(0.3, beat.end - beat.start);
       const p = clamp((t - beat.start) / dur, 0, 1);
+      const composition = compositionForBeat(beat, bi, p);
+      stage.dataset.composition = composition.name;
+      kineticWrap.style.top = composition.headlineTop + "px";
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
       const transDur = bi === 0 ? 0.40 : Math.min(0.52, dur * 0.32);
@@ -327,7 +345,7 @@
           outScale = lerp(1.0, 0.88, easeInOutCubic(tu));
         }
         slotPrev.style.opacity = outOp.toFixed(3);
-        const previousComposition = compositionForBeat(prevBeat, bi - 1);
+        const previousComposition = compositionForBeat(prevBeat, bi - 1, 1);
         slotPrev.style.transform = `translate3d(${previousComposition.x}px, ${(outY + previousComposition.y).toFixed(1)}px, 0) scale(${(outScale * previousComposition.scale).toFixed(4)})`;
       } else {
         slotPrev.style.display = "none";
