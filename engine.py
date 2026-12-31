@@ -10,7 +10,7 @@ Usage:
 """
 import argparse
 import base64
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import os
@@ -62,7 +62,7 @@ def compute_cache_hash(cfg, tmpl_name):
 
 
 def prepare_config(cfg_path, run_voice=True):
-    """Load, validate, resolve relative asset paths, and run TTS + media concurrently."""
+    """Load and validate configuration, resolve audio assets, and synthesize narration."""
     cfg_file = Path(cfg_path).resolve()
     if not cfg_file.exists():
         raise FileNotFoundError(f"ملف الإعداد غير موجود: {cfg_file} / Config file not found: {cfg_file}")
@@ -87,33 +87,15 @@ def prepare_config(cfg_path, run_voice=True):
         cfg["music"] = str(mp)
 
     need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
-    # pro.html now renders procedural SVG/Canvas only: neither branch consumes
-    # image_uri. Avoid remote stock searches, downloads and grading that cannot
-    # affect a frame. Retain media.py for other consumers and future templates.
-    need_media = False
-
-    # Run independent TTS synthesis and CC0/CC-BY media fetching concurrently
-    if need_tts and need_media:
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            tts_fut = ex.submit(tts.synthesize_scenes, cfg, ROOT / ".cache")
-            med_fut = ex.submit(media.resolve_scene_media, cfg, cfg_dir, ROOT, ROOT / ".cache")
-            tts_res = tts_fut.result()
-            cfg["_attributions"] = med_fut.result()
+    # The current pro.html uses only procedural SVG/Canvas and never reads
+    # scene image_uri. Stock search/download/grading cannot affect its frames.
+    if need_tts:
+        tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
         if tts_res:
             cfg["_tts"] = tts_res
             cfg["captions"] = tts_res.get("captions") or []
             if tts_res.get("voice_path"):
                 cfg["voice"] = tts_res["voice_path"]
-    else:
-        if need_tts:
-            tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
-            if tts_res:
-                cfg["_tts"] = tts_res
-                cfg["captions"] = tts_res.get("captions") or []
-                if tts_res.get("voice_path"):
-                    cfg["voice"] = tts_res["voice_path"]
-        if need_media:
-            cfg["_attributions"] = media.resolve_scene_media(cfg, cfg_dir, ROOT, ROOT / ".cache")
 
     # Narration presence guard: a reel that asks for TTS must end up with real, audible narration.
     # (Legacy templates without voice_tts and without a voice file stay music-only by design.)
