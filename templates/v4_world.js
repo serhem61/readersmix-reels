@@ -244,6 +244,25 @@
     };
   }
 
+  // A family-specific light rig is evaluated from timeline time, not CSS
+  // animations, so parallel render workers and random seeks agree exactly.
+  const LIGHT_RIGS = {
+    focus: [540, 860, 420, 480, 0.19],
+    journey: [760, 760, 500, 620, 0.17],
+    growth: [380, 1040, 460, 570, 0.18],
+    rhythm: [540, 940, 500, 400, 0.16],
+    contrast: [810, 900, 430, 510, 0.18],
+    editorial: [280, 760, 480, 560, 0.15],
+    stat: [540, 850, 400, 410, 0.16],
+    cta: [540, 920, 420, 460, 0.14],
+  };
+
+  function lightRig(composition, p) {
+    const [x, y, rx, ry, alpha] = LIGHT_RIGS[composition.name] || LIGHT_RIGS.focus;
+    return [x + composition.x * 0.35, y + composition.y * 0.4,
+      rx, ry, alpha + Math.sin(Math.PI * p) * 0.025];
+  }
+
   // Secondary scenery is illustrative, never a quantitative chart or new claim.
   // It lives behind the hero and is rebuilt exclusively from setT(t).
   function renderSemanticScenery(family, p) {
@@ -373,7 +392,15 @@
       const trans = beat.transition || "morph";
 
       // 1. Virtual 2.5D camera + 3-layer parallax
-      const cam = computeCamera(beat, p, t);
+      const targetCam = computeCamera(beat, p, t);
+      const previousCam = prevBeat ? computeCamera(prevBeat, 1, t) : targetCam;
+      const cameraMix = prevBeat ? easeInOutCubic(tu) : 1;
+      const cam = {
+        x: lerp(previousCam.x, targetCam.x, cameraMix),
+        y: lerp(previousCam.y, targetCam.y, cameraMix),
+        zoom: lerp(previousCam.zoom, targetCam.zoom, cameraMix),
+        rot: lerp(previousCam.rot, targetCam.rot, cameraMix),
+      };
       cameraEl.style.transform = `translate3d(${cam.x.toFixed(1)}px, ${cam.y.toFixed(1)}px, 0) scale(${cam.zoom.toFixed(4)}) rotate(${cam.rot.toFixed(2)}deg)`;
       bgLayer.style.transform = `translate3d(${(cam.x * 0.25).toFixed(1)}px, ${(cam.y * 0.25).toFixed(1)}px, 0) scale(${(1 + (cam.zoom - 1) * 0.28).toFixed(4)})`;
       fgLayer.style.transform = `translate3d(${(cam.x * 1.45).toFixed(1)}px, ${(cam.y * 1.45).toFixed(1)}px, 0)`;
@@ -383,6 +410,14 @@
 
       // 2. Continuity ribbon + outgoing/incoming illustrated metaphors
       const sceneryMix = prevBeat ? easeInOutCubic(tu) : 1;
+      const incomingLight = lightRig(composition, p);
+      const previousLight = prevBeat
+        ? lightRig(compositionForBeat(prevBeat, bi - 1, 1), 1) : incomingLight;
+      const [lx, ly, rx, ry, alpha] = incomingLight.map((v, i) =>
+        lerp(previousLight[i], v, sceneryMix));
+      bgLayer.style.backgroundImage =
+        `radial-gradient(ellipse ${rx.toFixed(0)}px ${ry.toFixed(0)}px at ${(lx + 80).toFixed(1)}px ${(ly + 80).toFixed(1)}px, rgba(94, 201, 59, ${alpha.toFixed(3)}) 0%, rgba(21, 49, 27, 0.09) 55%, transparent 100%)`;
+
       const incomingScenery = renderSemanticScenery(composition.name, p);
       const outgoingScenery = prevBeat && sceneryMix < 0.999
         ? renderSemanticScenery(compositionForBeat(prevBeat, bi - 1, 1).name, 1) : "";
