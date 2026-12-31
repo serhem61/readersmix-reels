@@ -25,6 +25,7 @@ import media
 import scene_engine
 import styles
 import qc
+import caption_pack
 import tts
 import validate
 
@@ -585,7 +586,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         ["ffmpeg", "-y", "-v", "error", "-ss", str(cover_t), "-i", str(final), "-frames:v", "1", str(out / "cover.png")],
         check=True,
     )
-    caption(cfg, out / "caption.txt")
+    publish = caption_pack.write_pack_for_config(cfg, out / "caption.txt")
+    print(f"   publishing pack: {publish.get('publish_source')} — {publish.get('publish_title')}")
     if cfg.get("_attributions"):
         media.write_attribution(cfg["_attributions"], out / "ATTRIBUTION.txt")
 
