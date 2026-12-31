@@ -4,7 +4,7 @@ name: Android app
 #   - pull_request touching android/**  -> unit tests + UNSIGNED release build, APK uploaded as an artifact. Nothing is committed.
 #   - push to main touching android/**  -> signed release build, signature + certificate check, commit app/ReadersMix-Reels.apk
 #                                          and app/VERSION back to main, create/update the GitHub Release app-v<versionName>.
-#   - workflow_dispatch                 -> same as push to main.
+#   - workflow_dispatch on main         -> same as push to main.
 #
 # Required repository secrets for the signed build:
 #   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
@@ -73,7 +73,7 @@ jobs:
 
   release:
     name: Build, sign and publish
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

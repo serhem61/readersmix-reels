@@ -86,7 +86,7 @@ $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose --print-certs app/bu
 CI behavior (`.github/workflows/android.yml`):
 
 - Pull request touching `android/**` or `.github/workflows/android.yml`: unit tests + unsigned release build, APK uploaded as a workflow artifact. Nothing is committed. Checkout does not persist credentials.
-- Push to `main` touching `android/**` or `.github/workflows/android.yml`, or manual run (`workflow_dispatch`): checks the 4 secrets (fails clearly if missing), runs unit tests, builds the signed release, verifies the signature and certificate fingerprint, and validates the version (`versionName` must be `X.Y.Z`, `versionCode` must be numeric). It then updates `app/ReadersMix-Reels.apk`, `app/VERSION` and `app/README.md`, commits them with a `[skip ci]` message using the workflow token explicitly, and creates/updates the GitHub Release `app-v<versionName>` with the APK attached.
+- Push to `main` touching `android/**` or `.github/workflows/android.yml`, or manual run (`workflow_dispatch`) on `main` only: checks the 4 secrets (fails clearly if missing), runs unit tests, builds the signed release, verifies the signature and certificate fingerprint, and validates the version (`versionName` must be `X.Y.Z`, `versionCode` must be numeric). It then updates `app/ReadersMix-Reels.apk`, `app/VERSION` and `app/README.md`, commits them with a `[skip ci]` message using the workflow token explicitly, and creates/updates the GitHub Release `app-v<versionName>` with the APK attached.
 - Do not commit APKs yourself; CI publishes them.
 
 ## 4. HARD RULES

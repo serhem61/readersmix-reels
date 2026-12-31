@@ -38,6 +38,7 @@ internal class SecureSettingsController(private val backend: SecureSettingsBacke
     private var storage: EncryptedSettings? = null
     private var recoveryUsed = false
     private var legacyCleanupPending = false
+    private var legacyMigrationFailed = false
 
     @Volatile
     var lastError: String? = null
@@ -85,7 +86,7 @@ internal class SecureSettingsController(private val backend: SecureSettingsBacke
         retryLegacyCleanup()
         return try {
             val settings = execute { read(it) }
-            lastError = null
+            lastError = if (legacyMigrationFailed && settings.token.isBlank()) MIGRATION_ERROR else null
             settings
         } catch (_: Exception) {
             lastError = SecureStorageException.MESSAGE
@@ -104,6 +105,7 @@ internal class SecureSettingsController(private val backend: SecureSettingsBacke
         )
         try {
             execute { it.putAll(values) }
+            legacyMigrationFailed = false
             lastError = null
         } catch (_: Exception) {
             lastError = SecureStorageException.MESSAGE
@@ -128,7 +130,9 @@ internal class SecureSettingsController(private val backend: SecureSettingsBacke
                     }
                 }
             } catch (_: Exception) {
-                // Migration is not possible; the plaintext file is still deleted below.
+                // Never retain plaintext credentials, but tell the user to re-enter them.
+                legacyMigrationFailed = true
+                lastError = MIGRATION_ERROR
             }
         } catch (_: Exception) {
             // Do not crash while starting the app.
@@ -148,6 +152,7 @@ internal class SecureSettingsController(private val backend: SecureSettingsBacke
     }
 
     companion object {
+        const val MIGRATION_ERROR = "تعذّر نقل إعدادات GitHub القديمة إلى التخزين المشفّر. لن يعتمد التطبيق على التخزين القديم؛ أعد إدخال رمز GitHub واحفظه."
         val KEYS = listOf("gh_username", "gh_repo", "gh_branch", "gh_token")
     }
 }

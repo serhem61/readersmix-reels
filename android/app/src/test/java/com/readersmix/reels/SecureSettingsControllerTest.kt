@@ -244,6 +244,22 @@ class SecureSettingsControllerTest {
         assertNull(b.legacy)
     }
 
+    @Test fun migrationFailureRemainsVisibleUntilSuccessfulSave() {
+        val b = FakeBackend()
+        b.legacy = mutableMapOf("gh_token" to "legacy-token")
+        b.failWrites = true
+        val c = SecureSettingsController(b)
+        assertNull(b.legacy)
+        assertEquals("", c.load().token)
+        assertEquals(SecureSettingsController.MIGRATION_ERROR, c.lastError)
+        c.load()
+        assertEquals(SecureSettingsController.MIGRATION_ERROR, c.lastError)
+        b.failWrites = false
+        c.save(settings)
+        assertNull(c.lastError)
+        assertEquals("test-token", c.load().token)
+    }
+
     @Test fun failedLegacyDeletionIsRetried() {
         val b = FakeBackend()
         b.legacy = mutableMapOf("gh_token" to "legacy-token")
