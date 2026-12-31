@@ -8,7 +8,7 @@ TARGETS = frozenset({"memory_decay", "active_recall", "spaced_review",
                      "attention_conflict", "recall_comparison"})
 GEOMETRY = """() => {
     const el = document.querySelector('#v4-slot-curr [data-composed-scene], #v4-slot-curr [data-narrative-scene]');
-    if (!el) return null;
+    if (!el || el.getClientRects().length === 0 || getComputedStyle(document.getElementById('v4-camera')).display === 'none') return null;
     const b = el.getBBox(), m = el.getScreenCTM();
     if (!m || b.width <= 0 || b.height <= 0) return null;
     const pts = [[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]]
@@ -25,7 +25,7 @@ def geometry_risk(sample):
     x,y,w,h = (sample[k] for k in ("x","y","w","h"))
     if not all(math.isfinite(v) for v in (x,y,w,h)) or w<=0 or h<=0:
         return None
-    # Relative area outside the content region; a small stroke allowance is included.
+    # Bounding-box area outside the content region; not a pixel-accurate mask.
     inside = max(0,min(x+w,1020)-max(x,60))*max(0,min(y+h,1565)-max(y,312))
     outside = max(0,1-inside/(w*h))
     overlap = 0.0
@@ -90,11 +90,13 @@ def preflight(cfg, open_page, playwright):
                 if ok:
                     accepted.append(i)
             if errors:
+                print('[WARN] Visual preflight browser errors; preserving baseline.')
                 return []
             browser.close()
             browser=None
-    except Exception:
+    except Exception as exc:
         # Fail closed: baseline configuration remains untouched.
+        print(f'[WARN] Visual preflight unavailable ({type(exc).__name__}); preserving baseline.')
         return []
     finally:
         if browser is not None:
