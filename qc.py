@@ -302,6 +302,11 @@ def check(p, cfg, layout_data=None):
     if layout_data is not None:
         res.extend(evaluate_layout_qc(layout_data))
 
+    # Pixel-based advice supplements geometric browser checks, never blocks export.
+    from visual_critic import inspect_visual_frames, advisory_checks
+    beats = (cfg.get("_v4_storyboard") or {}).get("beats") or []
+    res.extend(advisory_checks(inspect_visual_frames(fr, beats, fps=5)))
+
     return info, lufs, tp, res
 
 
