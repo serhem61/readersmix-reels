@@ -1,5 +1,6 @@
 """Local, privacy-minimized creative experience ledger. No narration or media."""
 from __future__ import annotations
+from contextlib import closing
 import hashlib
 import sqlite3
 from pathlib import Path
@@ -22,7 +23,7 @@ def record_experience(path, job_key, report):
         return 0
     path=Path(path)
     path.parent.mkdir(parents=True,exist_ok=True)
-    with sqlite3.connect(path,timeout=5) as db:
+    with closing(sqlite3.connect(path,timeout=5)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS fit_outcome (id TEXT PRIMARY KEY, visual TEXT NOT NULL, accepted INTEGER NOT NULL CHECK(accepted IN (0,1)))")
         before=db.total_changes
         db.executemany("INSERT OR IGNORE INTO fit_outcome VALUES (?,?,?)",rows)
