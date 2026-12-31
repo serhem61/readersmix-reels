@@ -626,7 +626,7 @@ def resolve_style_runtime(
 # Animated Characters (2D Puppet Rig) Action-Script Normalizer & Fallback
 # =============================================================================
 VALID_ANIM_BGS = {"forest", "room", "street", "night_sky", "office", "desert"}
-VALID_ANIM_CHARS = {"skeleton", "man", "woman", "cat", "bird", "robot", "mascot"}
+VALID_ANIM_CHARS = {"skeleton", "man", "woman", "cat", "bird", "robot"}
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",
     "fall", "fall_flat", "point", "think", "celebrate", "facepalm",
@@ -658,8 +658,8 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
             return {
                 "bg": bg,
                 "characters": [
-                    {"id": "c1", "kind": "mascot", "label": "القارئ", "x": 0.32, "facing": 1, "speaks": True},
-                    {"id": "c2", "kind": "man", "label": "الواقع", "x": 0.72, "facing": -1},
+                    {"id": "c1", "kind": "man", "label": "القارئ", "x": 0.32, "facing": 1, "speaks": True},
+                    {"id": "c2", "kind": "woman", "label": "الواقع", "x": 0.72, "facing": -1},
                 ],
                 "actions": [
                     {"char": "c1", "action": "run", "from_x": 0.22, "to_x": 0.50, "start": 0.0, "end": 0.55, "expr": "happy"},
@@ -672,7 +672,7 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
             return {
                 "bg": "forest",
                 "characters": [
-                    {"id": "c1", "kind": "mascot", "label": "Readers Mix", "x": 0.36, "facing": 1},
+                    {"id": "c1", "kind": "man", "label": "Readers Mix", "x": 0.36, "facing": 1},
                     {"id": "c2", "kind": "cat", "label": "أنت", "x": 0.66, "facing": -1},
                 ],
                 "actions": [
@@ -684,7 +684,7 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
         return {
             "bg": bg,
             "characters": [
-                {"id": "c1", "kind": "mascot", "label": "الراوي", "x": 0.36, "facing": 1, "speaks": True},
+                {"id": "c1", "kind": "man", "label": "الراوي", "x": 0.36, "facing": 1, "speaks": True},
                 {"id": "c2", "kind": "robot" if scene_idx % 2 == 0 else "cat", "label": "الفكرة", "x": 0.68, "facing": -1},
             ],
             "actions": [
@@ -707,6 +707,9 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
         cid = str(ch.get("id") or f"c{i+1}").strip() or f"c{i+1}"
         kind = str(ch.get("kind") or "skeleton").strip().lower()
         if kind == "person":
+            kind = "man"
+        if kind == "mascot":
+            # The headphones mascot is retired: never render it as a character.
             kind = "man"
         if kind not in VALID_ANIM_CHARS:
             kind = "skeleton"
@@ -959,8 +962,9 @@ def assign_scene_mascot(cfg: dict[str, Any]) -> None:
             if re_gest in VALID_MASCOT_GESTURES:
                 gest = re_gest
 
+        # Owner decision: the mascot head is removed from every video.
         sc["_mascot"] = {
-            "show": bool(show),
+            "show": False,
             "expr": expr,
             "gesture": gest,
         }

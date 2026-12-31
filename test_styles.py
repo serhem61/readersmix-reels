@@ -236,8 +236,8 @@ class TestStylePacks(unittest.TestCase):
         from pathlib import Path
         import numpy as np
         import audio
-        # 1. Mascot character allowed in animated_characters + per-scene mascot planner
-        self.assertIn("mascot", styles.VALID_ANIM_CHARS)
+        # 1. Mascot removed everywhere: not an allowed animated character, never shown per scene
+        self.assertNotIn("mascot", styles.VALID_ANIM_CHARS)
         cfg = {
             "template": "pro",
             "title": "لماذا تنسى ما تقرأ",
@@ -254,12 +254,12 @@ class TestStylePacks(unittest.TestCase):
         m1 = cfg["scenes"][1]["_mascot"]
         m2 = cfg["scenes"][2]["_mascot"]
         m3 = cfg["scenes"][3]["_mascot"]
-        self.assertTrue(m0["show"])
+        self.assertFalse(m0["show"])
         self.assertIn(m0["expr"], styles.VALID_MASCOT_EXPRS)
         self.assertIn(m0["gesture"], styles.VALID_MASCOT_GESTURES)
-        self.assertEqual((m1["show"], m1["expr"], m1["gesture"]), (True, "shocked", "point"))
+        self.assertEqual((m1["show"], m1["expr"], m1["gesture"]), (False, "shocked", "point"))
         self.assertFalse(m2["show"])
-        self.assertEqual((m3["show"], m3["expr"], m3["gesture"]), (True, "happy", "celebrate"))
+        self.assertEqual((m3["show"], m3["expr"], m3["gesture"]), (False, "happy", "celebrate"))
 
         # 2. Synthesized 3-note sonic logo in audio.Mixer.pro
         m = audio.Mixer("mind", 2.0)
@@ -280,6 +280,21 @@ class TestStylePacks(unittest.TestCase):
             self.assertTrue(all(0.0 <= x <= 1.0 for x in env))
             self.assertLess(env[1], 0.1)
             self.assertGreater(env[20], 0.5)
+
+        # 3b. animated_characters never keeps a mascot character, even if the writer asked for one
+        anim = {"template": "pro", "style": "animated_characters", "title": "قصة", "scenes": [
+            {"type": "hook", "title": "قصة", "narr": "قصة"},
+            {"type": "image", "title": "فكرة", "narr": "فكرة", "animation": {"bg": "room", "characters": [{"id": "c1", "kind": "mascot"}, {"id": "c2", "kind": "cat"}]}},
+        ]}
+        styles.resolve_style_runtime(anim, download_fonts=False)
+        for sc in anim["scenes"]:
+            kinds = [c["kind"] for c in sc["animation"]["characters"]]
+            self.assertNotIn("mascot", kinds)
+        self.assertIn("cat", [c["kind"] for c in anim["scenes"][1]["animation"]["characters"]])
+        pro_src = Path("templates/pro.html").read_text(encoding="utf-8")
+        self.assertNotIn("drawMascot", pro_src)
+        anim_src = Path("templates/anim_engine.js").read_text(encoding="utf-8")
+        self.assertIn('if (kind === "mascot") kind = "man";', anim_src)
 
         # 4. Template & mascot.js wiring
         mascot_js = Path("templates/mascot.js").read_text(encoding="utf-8")
