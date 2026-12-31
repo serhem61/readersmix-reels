@@ -69,6 +69,30 @@
     };
 
     if (name === "room") {
+      // Architectural depth behind the existing window and frame. Low
+      // contrast preserves the silhouette and avoids competing with captions.
+      ctx.save();
+      ctx.strokeStyle = "rgba(174,185,174,0.10)";
+      ctx.lineWidth = 2;
+      for (let i=0;i<5;i++) {
+        const x=55+i*244-px*0.18;
+        ctx.beginPath();ctx.moveTo(x,480);ctx.lineTo(x,GROUND_Y-25);ctx.stroke();
+      }
+      const shelfX=700-px*0.25;
+      ctx.fillStyle="#0B1A0E";
+      roundRectPath(ctx,shelfX,800,270,340,12);ctx.fill();
+      ctx.strokeStyle="rgba(127,227,90,0.18)";ctx.lineWidth=3;
+      roundRectPath(ctx,shelfX,800,270,340,12);ctx.stroke();
+      for(let row=0;row<3;row++){
+        const y=900+row*105;
+        ctx.fillStyle="#15311B";ctx.fillRect(shelfX+12,y,246,8);
+        for(let book=0;book<6;book++){
+          const h=38+((row*17+book*13)%43);
+          ctx.fillStyle=book%3===0?"#345039":"#213527";
+          ctx.fillRect(shelfX+20+book*38,y-h,24,h);
+        }
+      }
+      ctx.restore();
       // Dark room: window with green night glow, framed line-art, baseboard
       const wx = 120 - px * 0.35, wy = 560, ww = 290, wh = 340;
       ctx.fillStyle = "#07140A";
@@ -642,7 +666,7 @@
     const moving = pose.actName === "walk" || pose.actName === "run";
     const running = pose.actName === "run";
     const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
-      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.5 : 1)));
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.72 : 1.08)));
     const facing = ch.facing < 0 ? -1 : 1;
     const margin = 155 * scale;
     const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
@@ -719,7 +743,7 @@
     const flying = pose.actName === "fly";
     const height = flying ? 235 * Math.sin(Math.PI * p) : Math.max(0, -pose.dy);
     const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
-      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.5 : 1)));
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.72 : 1.08)));
     const margin = 150 * scale;
     const x = Math.max(margin, Math.min(W - margin, ch.cx));
     const facing = ch.facing < 0 ? -1 : 1;
@@ -776,9 +800,9 @@
     const facing = ch.facing < 0 ? -1 : 1;
     const human = kind === "man" || kind === "woman";
     const solo = ch.actorCount === 1;
-    const scale = human ? Math.max(0.65, Math.min(solo ? 1.85 : 1.35,
-      (Number(ch.scale) || 1.12) * (solo ? 1.5 : 1.08))) : Number(ch.scale || 1.12);
-    const margin = human ? Math.min(320, 145 * scale) : 0;
+    const scale = Math.max(0.65, Math.min(solo ? 1.85 : 1.35,
+      (Number(ch.scale) || 1.12) * (solo ? 1.5 : 1.08)));
+    const margin = Math.min(320, 145 * scale);
     const baseX = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
     const upright = (human || kind === "skeleton" || kind === "robot") && ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
     const leftFoot = limbEndpoints(-14,-148,68,68,pose.legLA,pose.legLB);
