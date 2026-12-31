@@ -252,6 +252,13 @@
       return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
     if (beat.metaphor === "stat_callout")
       return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
+    // Narrative layouts are intentionally different from pedestal icons.
+    const narrative = {
+      memory_decay: {name:"editorial", x:0, y:-42, scale:1.02, headlineTop:316},
+      active_recall: {name:"contrast", x:65, y:-10, scale:1.03, headlineTop:400},
+      spaced_review: {name:"journey", x:-28, y:22, scale:1.04, headlineTop:330},
+    }[beat.metaphor];
+    if (narrative) return narrative;
     const f = VISUAL_FAMILIES.find((family) => family.metaphors.includes(beat.metaphor)) ||
       VISUAL_FAMILIES[index % VISUAL_FAMILIES.length];
     const u = easeInOutCubic(clamp(progress, 0, 1));
