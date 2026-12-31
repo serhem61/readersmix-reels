@@ -319,7 +319,11 @@
 
       // Incoming / active metaphor
       const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
-      slotCurr.innerHTML = currSvg;
+      const threeEnabled = cfg._experiment_three === true &&
+        beat.metaphor === "book_open" && global.RMRThreeModule && global.RMRThreeExperiment;
+      const threeDrawn = !!(threeEnabled && global.RMRThreeExperiment.draw(global.RMRThreeModule, slotCurr, p, t));
+      if (!threeDrawn) slotCurr.innerHTML = currSvg;
+      slotCurr.dataset.backend = threeDrawn ? "three" : "v4";
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
         const slam = springOut(tu);

@@ -1,0 +1,45 @@
+name: Experimental Three CPU benchmark
+on:
+  pull_request:
+    paths:
+      - 'templates/**'
+      - 'benchmark_three.py'
+      - '.github/workflows/three-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned experimental dependency
+        run: |
+          npm pack three@0.180.0 --ignore-scripts
+          mkdir -p templates/three
+          tar -xzf three-0.180.0.tgz --strip-components=2 -C templates/three package/build/three.module.js package/build/three.core.js
+          tar -xOf three-0.180.0.tgz package/LICENSE > templates/three/LICENSE
+      - name: Install rendering tools
+        run: |
+          pip install -r requirements.txt
+          pip install playwright==1.66.1
+          python -m playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg time
+      - name: Render comparison
+        run: |
+          mkdir -p experiment-output
+          /usr/bin/time -v -o experiment-output/process-resources.txt python benchmark_three.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: three-cpu-comparison
+          path: experiment-output/
