@@ -1270,6 +1270,7 @@
   .se-kw-stack span:first-child { background: #7FE35A; color: #050805; border-color: #7FE35A; }
 
 </style>
+<link rel="stylesheet" href="v3_motion.css" id="style-v3-motion">
 </head>
 <body>
   <div id="camera">
@@ -1300,6 +1301,7 @@
 <script src="anim_engine.js"></script>
 <script src="motifs.js"></script>
 <script src="mascot.js"></script>
+<script src="v3_motion.js"></script>
 <script>
 (function () {
   const C = window.CFG || {};
@@ -1334,7 +1336,7 @@
 
   // Apply style attributes & CSS variables
   document.body.setAttribute("data-style", S.id || "cinematic_dark");
-  if (S.id !== "animated_characters") document.body.setAttribute("data-polish", "1");
+  if (S.id !== "animated_characters") { document.body.setAttribute("data-polish", "1"); document.body.setAttribute("data-v3", "1"); }
   document.body.setAttribute("data-theme", S.theme || "dark");
   document.body.setAttribute("data-cap", S.caption_anim || "karaoke");
 
@@ -1656,6 +1658,10 @@
     // ---- INTELLIGENT CINEMATIC SCENE ENGINE (meaning-driven layouts) ----
     const plan = sc._scene_plan || null;
     const pLayNow = (plan && plan.layout) || "";
+    if (S.id !== "animated_characters" && window.RMV3) {
+      heroEl.innerHTML = window.RMV3.buildArchetypeDOM(item, C);
+      return;
+    }
     if (plan && S.id !== "animated_characters") {
       const pLay = plan.layout;
       const emphList = Array.isArray(plan.emphasis) && plan.emphasis.length ? plan.emphasis : (sc.highlight ? [sc.highlight] : []);
@@ -2216,6 +2222,11 @@
       words = words.slice(winStart, winStart + 3);
     }
 
+    if (window.RMV3 && window.RMV3.renderBidiCaptionHTML) {
+      const res = window.RMV3.renderBidiCaptionHTML(words, t, anim);
+      capPill.innerHTML = res.html;
+      return res.activeWordText;
+    }
     let html = "";
     let activeWordText = "";
     for (let i = 0; i < words.length; i++) {
@@ -2254,6 +2265,7 @@
   function collectLayoutBoxes() {
     const boxes = [];
     for (const el of document.querySelectorAll("[data-qc]")) {
+      if (S.id !== "animated_characters" && el.closest(".v3-scene") && parseFloat(getComputedStyle(el).opacity) <= 0.03) continue;
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
         const id = el.getAttribute("data-qc");
@@ -2261,6 +2273,7 @@
           id: id, label: id,
           text: (el.innerText || "").trim().slice(0, 60),
           x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+          fontSize: Math.round(parseFloat(getComputedStyle(el).fontSize) || 0),
         });
       }
     }
@@ -2340,7 +2353,7 @@
       const trDur = polish ? 0.46 : ((tr === "fade_color" || tr === "mask_wipe") ? 0.28 : 0.22);
       if (localT < trDur) {
         const tp = easeOutCubic(localT / trDur);
-        if (tr === "zoom_blur") { camScale = polish ? (1.55 - 0.55 * tp) : (1.18 - 0.18 * tp); camBlur = (1 - tp) * (polish ? 18 : 8); }
+        if (tr === "zoom_blur") { camScale = polish ? (1.06 - 0.06 * tp) : (1.18 - 0.18 * tp); camBlur = (1 - tp) * (polish ? 14 : 8); }
         else if (tr === "zoom_punch") { camScale = polish ? (0.70 + 0.30 * tp) : (1.14 - 0.14 * tp); }
         else if (tr === "whip_left") { camX = (1 - tp) * (polish ? 620 : 260); camBlur = (1 - tp) * (polish ? 22 : 7); }
         else if (tr === "whip_right") { camX = -(1 - tp) * (polish ? 620 : 260); camBlur = (1 - tp) * (polish ? 22 : 7); }
@@ -2453,6 +2466,18 @@
     camEl.style.transform = "translate3d(" + camX.toFixed(1) + "px," + camY.toFixed(1) + "px,0) scale(" + camScale.toFixed(4) + ")";
     camEl.style.filter = camBlur > 0.3 ? "blur(" + camBlur.toFixed(1) + "px)" : "none";
     camEl.style.clipPath = clipStr;
+    window.__V3_TRANSITION__ = null;
+    if (S.id !== "animated_characters" && window.RMV3) {
+      // v3 owns its camera: do not stack the legacy hero and camera transforms on top of it.
+      // Keep the headline stationary; pass transition motion to the hero layer only.
+      heroEl.style.transform = "none";
+      camEl.style.transform = "none";
+      camEl.style.filter = "none";
+      camEl.style.clipPath = "none";
+      window.__V3_TRANSITION__ = { x: camX, y: camY, scale: 1 + (camScale - 1) * 0.45, blur: camBlur * 0.6 };
+      const wipe = heroEl.querySelector("[data-v3-hero]");
+      if (wipe) wipe.style.clipPath = clipStr;
+    }
     flashEl.style.opacity = flashOp.toFixed(3);
     fadeEl.style.opacity = fadeOp.toFixed(3);
     leakEl.style.opacity = leakOp.toFixed(3);
@@ -2617,6 +2642,9 @@
       });
     }
 
+    if (S.id !== "animated_characters" && window.RMV3) {
+      window.RMV3.animateScene(heroEl, item, tc, localT, window.__V3_TRANSITION__);
+    }
     if (S.id === "animated_characters" && animCtx && window.AnimEngine) {
       window.AnimEngine.renderStage(animCtx, item, tc);
     }
@@ -2629,11 +2657,41 @@
     collectLayoutBoxes();
   };
 
+  window.getStageCoverage = function () {
+    const els = document.querySelectorAll(".v3-headline, .v3-hero > .v3-arch > *");
+    if (!els.length) return null;
+    let minX = 1080, minY = 1920, maxX = 0, maxY = 0, area = 0;
+    els.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 10 && r.height > 10 && parseFloat(getComputedStyle(el).opacity || "1") > 0.1) {
+        minX = Math.min(minX, Math.max(0, r.left));
+        minY = Math.min(minY, Math.max(0, r.top));
+        maxX = Math.max(maxX, Math.min(1080, r.right));
+        maxY = Math.max(maxY, Math.min(1920, r.bottom));
+        area += Math.min(1080, r.width) * Math.min(1920, r.height);
+      }
+    });
+    if (maxX <= minX || maxY <= minY) return 0;
+    return Number(Math.min(1, area / (1080 * 1330)).toFixed(3));
+  };
+  window.getTextSafetyBoxes = function () {
+    return (S.id !== "animated_characters" && window.RMV3 && window.RMV3.collectTextSafetyBoxes)
+      ? window.RMV3.collectTextSafetyBoxes() : null;
+  };
   window.getLayoutBoxes = collectLayoutBoxes;
   window.TIMING = { dur: TOTAL_DUR, endT: END_T };
-  window.EVENTS = EVENTS;
+  window.EVENTS = (S.id !== "animated_characters" && window.RMV3) ? window.RMV3.buildV3Events(timeline) : EVENTS;
 
-  Promise.all([document.fonts.ready, ...preloadPromises]).then(() => {
+  // Font faces load lazily. Load every subset used by this style before measuring headlines,
+  // otherwise the fitted size depends on when the first frame is rendered.
+  if (S.id !== "animated_characters" && window.RMV3 && document.fonts) {
+    const wanted = new Set([S.display_font, S.body_font, S.accent_font, "Cairo", "Ar"].filter(Boolean));
+    for (const face of document.fonts) {
+      const family = String(face.family || "").replace(/["']/g, "");
+      if (wanted.has(family)) preloadPromises.push(face.load().catch(() => null));
+    }
+  }
+  Promise.all(preloadPromises).then(() => document.fonts ? document.fonts.ready : null).then(() => {
     window.setT(0);
     window.READY = true;
   });

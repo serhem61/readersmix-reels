@@ -17,6 +17,7 @@ existing writer call.
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 import re
 from typing import Any
@@ -613,6 +614,294 @@ def sync_emphasis_to_words(
     return beats, pacing
 
 
+
+CONCEPT_ARCHETYPES: tuple[str, ...] = (
+    "collision",
+    "counter",
+    "podium",
+    "step_tile",
+    "phone",
+    "flow",
+    "compare_stamp",
+    "meter_ring",
+    "checklist",
+    "cta_profile",
+)
+
+_ARCHETYPE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "collision": (
+        "ضد", "مقابل", "صراع", "يهزم", "اقوى", "الاقوى", "تفقد", "تقفد", "خساره",
+        "تدمير", "مواجهه", "تحدي", "vs", "versus", "ko", "knockout", "clash",
+        "battle", "conflict", "beats", "destroy", "fight",
+    ),
+    "phone": (
+        "هاتف", "جوال", "موبايل", "تطبيق", "رساله", "رسائل", "بريد", "ايميل",
+        "اجتماع", "اجتماعات", "تواصل", "فيديو", "ريل", "شاشه", "اشعار", "مكالمه",
+        "phone", "mobile", "app", "screen", "chat", "message", "email", "meeting",
+        "reel", "video", "dm", "notification",
+    ),
+    "flow": (
+        "اليه", "نظام", "عمليه", "دماغ", "عقل", "توازن", "مسار", "شبكه", "خطه",
+        "سلسله", "ترابط", "تاثير", "نفسيه", "نفسي", "سيكولوجيه", "استراتيجيه",
+        "flow", "system", "brain", "process", "pipeline", "network", "mechanism",
+        "chain", "workflow", "psychology", "strategy",
+    ),
+    "podium": (
+        "خطوات", "مراحل", "مستويات", "ترتيب", "اركان", "قواعد", "اساسيات",
+        "steps", "stages", "levels", "ranks", "tiers", "pillars", "podium",
+    ),
+    "step_tile": (
+        "قاعده", "خطوه", "سر", "سرك", "مبدا", "طريقه", "اسلوب", "مفتاح", "حيله",
+        "step", "rule", "secret", "principle", "method", "key", "tip", "trick",
+    ),
+    "meter_ring": (
+        "نسبه", "معدل", "بالمئه", "مئويه", "تقدم", "دقه", "تركيز", "طاقه",
+        "percent", "percentage", "rate", "progress", "meter", "score", "ratio",
+    ),
+    "counter": (
+        "ثوان", "ثواني", "ثانيه", "دقائق", "دقيقه", "ساعات", "ارقام", "رقم",
+        "تكلفه", "سعر", "مليون", "الف", "مرات", "اضعاف",
+        "seconds", "second", "minutes", "cost", "price", "count", "number", "times",
+    ),
+}
+
+_WHOLE_WORD_SPLIT_RE = re.compile(r"[^\w\u0600-\u06FF]+", re.UNICODE)
+
+
+def _tokenize_whole_words(text: str) -> set[str]:
+    """Return normalized Arabic + lowercase English whole-word tokens (no substring false positives)."""
+    norm = normalize_ar(text or "")
+    raw_en = (text or "").lower()
+    tokens: set[str] = set()
+    for part in _WHOLE_WORD_SPLIT_RE.split(norm):
+        if part:
+            tokens.add(part)
+            # Also allow common Arabic definite-article prefix 'ال' stripped for whole-word match
+            if len(part) > 3 and part.startswith("ال"):
+                tokens.add(part[2:])
+    for part in _WHOLE_WORD_SPLIT_RE.split(raw_en):
+        if part and part.isascii():
+            tokens.add(part)
+    return tokens
+
+
+def has_whole_word(text: str, candidates: tuple[str, ...] | list[str] | set[str]) -> bool:
+    """True only if at least one candidate matches a complete word token in text."""
+    tokens = _tokenize_whole_words(text)
+    if not tokens:
+        return False
+    for cand in candidates:
+        c_norm = normalize_ar(cand)
+        if c_norm and c_norm in tokens:
+            return True
+        c_low = cand.lower().strip()
+        if c_low and c_low.isascii() and c_low in tokens:
+            return True
+    return False
+
+
+_NUMERIC_ARCHETYPES = ("counter", "meter_ring")
+# Visually distinct, generally usable non-numeric archetypes, ordered by fallback preference.
+_NON_NUMERIC_FALLBACKS = ("flow", "phone", "step_tile", "podium", "checklist", "collision", "compare_stamp")
+_DIGIT_TRANSLATION = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def scene_has_number(sc: dict[str, Any]) -> bool:
+    """Return True only if the scene value or its text contains a real decimal number.
+
+    The content fields mirror extractExactNumber() in templates/v3_motion.js.
+    Numeric zero is valid; booleans and non-finite values are not.
+    """
+    value = sc.get("value")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return math.isfinite(value)
+    fields: list[Any] = [value]
+    fields.extend(sc.get(k) for k in ("title", "subtitle", "badge", "narr", "text", "bad", "good"))
+    items = sc.get("items")
+    if isinstance(items, list):
+        fields.extend(items)
+    fields.append(sc.get("cta_text"))
+    for field in fields:
+        if isinstance(field, (int, float)) and not isinstance(field, bool):
+            if math.isfinite(field):
+                return True
+        elif isinstance(field, str) and re.search(r"[0-9]", field.translate(_DIGIT_TRANSLATION)):
+            return True
+    return False
+
+
+class _ArchetypeUsage(set):
+    """Used archetypes plus their usage counts for explicitly recorded exhaustions."""
+
+    def __init__(self, values=()):
+        super().__init__(values)
+        self.counts: dict[str, int] = {v: 1 for v in self}
+
+    def add(self, value: str) -> None:
+        super().add(value)
+        self.counts[value] = self.counts.get(value, 0) + 1
+
+
+def _preferred_archetypes(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    used: set[str],
+):
+    """Yield meaning-based preferences. Only select_concept_archetype applies the uniqueness gate."""
+    explicit = str(sc.get("archetype") or "").strip().lower()
+    if explicit in CONCEPT_ARCHETYPES:
+        yield explicit
+
+    sc_type = str(sc.get("type") or "").strip().lower()
+    if sc_type == "cta" or category == "impact_ending" or (idx == total - 1 and sc_type in ("cta", "outro")):
+        yield "cta_profile"
+        yield from _NON_NUMERIC_FALLBACKS
+        return
+
+    text_blob = " ".join(
+        str(sc.get(k) or "")
+        for k in ("title", "subtitle", "badge", "narr", "bad", "good", "bad_label", "good_label")
+    )
+
+    if sc_type == "compare" or (sc.get("bad") and sc.get("good")) or layout in ("cmp_before_after", "cmp_right_wrong", "cmp_two_column"):
+        yield "compare_stamp"
+        yield "collision"
+
+    items = sc.get("items")
+    if sc_type == "checklist" or (isinstance(items, list) and len(items) >= 2):
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["podium"]):
+            yield "podium"
+        yield "checklist"
+        yield "podium"
+        yield "flow"
+
+    if sc_type == "stat" or sc.get("value") is not None:
+        if scene_has_number(sc):
+            sfx_str = str(sc.get("suffix") or "")
+            value_str = str(sc.get("value") if sc.get("value") is not None else "")
+            if "%" in sfx_str or "٪" in sfx_str or "%" in value_str or "٪" in value_str or has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["meter_ring"]):
+                yield "meter_ring"
+            yield "counter"
+            yield "meter_ring"
+        else:
+            yield "flow"
+            yield "phone"
+
+    # Hook scene (index 0)
+    if category == "hook" or idx == 0:
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["collision"]):
+            yield "collision"
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["phone"]):
+            yield "phone"
+        if "?" in str(sc.get("title") or "") or "؟" in str(sc.get("title") or ""):
+            yield "collision"
+        yield "step_tile"
+
+    # Check title/subtitle for explicit numbers (e.g. "قاعدة 20 بالمئة")
+    title_sub = f"{sc.get('title') or ''} {sc.get('subtitle') or ''}"
+    has_num = bool(re.search(r"(?<![\w؀-ۿ])\d+(?:\.\d+)?(?![\w؀-ۿ])", title_sub))
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["meter_ring"]):
+        yield "meter_ring"
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["counter"]):
+        yield "counter"
+
+    # Quote / story scenes
+    if sc_type == "quote":
+        if "،" in str(sc.get("title") or "") or "بل" in str(sc.get("title") or ""):
+            yield "flow"
+        for pref in ("phone", "step_tile", "flow", "podium"):
+            if pref != prev_archetype:
+                yield pref
+
+    # Semantic whole-word matching
+    for arch in ("phone", "flow", "step_tile", "podium", "collision"):
+        if arch != prev_archetype and has_whole_word(text_blob, _ARCHETYPE_KEYWORDS[arch]):
+            yield arch
+
+    # Remaining unused non-numeric archetypes. CTA profile is reserved for endings or explicit hints.
+    for arch in ("phone", "flow", "step_tile", "podium", "checklist", "collision", "compare_stamp"):
+        yield arch
+
+
+def _select_with_reuse_record(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    rng: random.Random,
+    used_archetypes: set[str] | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    used = used_archetypes if used_archetypes is not None else set()
+    has_number = scene_has_number(sc)
+
+    # Single uniqueness gate for explicit hints and every automatic selection path.
+    for candidate in _preferred_archetypes(sc, category, layout, idx, total, prev_archetype, used):
+        if candidate in _NUMERIC_ARCHETYPES and not has_number:
+            continue
+        if candidate not in used:
+            return candidate, None
+
+    counts = getattr(used, "counts", {})
+    choices = [a for a in _NON_NUMERIC_FALLBACKS if a != prev_archetype]
+    selected = min(choices, key=lambda a: (counts.get(a, 1 if a in used else 0), choices.index(a)))
+    return selected, {
+        "reason": "suitable_archetypes_exhausted",
+        "archetype": selected,
+        "previous_uses": counts.get(selected, 1 if selected in used else 0),
+    }
+
+
+def select_concept_archetype(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    rng: random.Random,
+    used_archetypes: set[str] | None = None,
+) -> str:
+    """Select one of 10 polished motion-graphics concept archetypes by scene meaning.
+
+    All paths, including explicit hints, pass through one uniqueness gate. An
+    archetype never repeats while any unused suitable archetype remains.
+    counter and meter_ring require a real number in the scene value or text.
+    cta_profile is used for endings or explicit hints. Once every suitable
+    archetype is exhausted, the least-used distinct non-numeric fallback
+    (different from the previous scene) is reused, and plan_scenes records
+    this reuse in the scene plan and the planning summary and prints a warning.
+    """
+    return _select_with_reuse_record(
+        sc, category, layout, idx, total, prev_archetype, rng, used_archetypes
+    )[0]
+
+
+def build_scene_beats(scene_dur: float, emphasis_beats: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Split scenes into 2-3s visual beats so longer scenes get a distinct second beat."""
+    beats: list[dict[str, Any]] = [{"t_local": 0.0, "kind": "enter"}]
+    if scene_dur >= 3.1:
+        # Prefer aligning beat 2 near a mid-scene emphasis beat if one exists in [1.9, 3.2]
+        b2 = round(min(2.6, max(2.1, scene_dur * 0.48)), 2)
+        if emphasis_beats:
+            for eb in emphasis_beats:
+                tl = float(eb.get("t_local", 0.0))
+                if 1.8 <= tl <= min(3.3, scene_dur - 0.8):
+                    b2 = round(tl, 2)
+                    break
+        beats.append({"t_local": b2, "kind": "zoom_punch"})
+    if scene_dur >= 5.6:
+        b3 = round(min(scene_dur - 1.1, beats[-1]["t_local"] + 2.5), 2)
+        if b3 - beats[-1]["t_local"] >= 1.8:
+            beats.append({"t_local": b3, "kind": "angle_shift"})
+    return beats
+
+
 def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     """Run the Intelligent Cinematic Scene Engine over cfg['scenes'].
 
@@ -634,6 +923,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     prev_cam = ""
     prev_entrance = ""
     prev_tr = ""
+    prev_archetype = ""
+    used_archetypes = _ArchetypeUsage()
     used_queries: set[str] = set()
     category_counts: dict[str, int] = {c: 0 for c in SCENE_CATEGORIES}
     plans: list[dict[str, Any]] = []
@@ -657,6 +948,13 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                 transition = tr_order[tr_cursor % len(tr_order)]
             tr_cursor += 1
 
+        archetype, reuse = _select_with_reuse_record(sc, category, layout, idx, total, prev_archetype, rng, used_archetypes)
+        if reuse:
+            reuse = {"index": idx, **reuse}
+            print(
+                f"[WARN] Scene {idx + 1}: all suitable archetypes are exhausted; "
+                f"reusing least-used non-numeric archetype '{archetype}'."
+            )
         emphasis = extract_emphasis_words(sc)
         visual_mode = decide_visual_mode(sc, layout, used_queries)
 
@@ -678,6 +976,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "category": category,
             "retention_stage": stage,
             "layout": layout,
+            "archetype": archetype,
+            "beats": build_scene_beats(float(sc.get("dur") or (1.85 if sc.get("type") == "cta" else 3.4))),
             "camera_motion": cam_motion,
             "text_entrance": text_entrance,
             "transition": transition,
@@ -688,6 +988,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             **extra,
         }
 
+        if reuse:
+            plan["archetype_reuse"] = dict(reuse)
         sc["_scene_plan"] = plan
         sc["_layout"] = layout
         if idx > 0:
@@ -701,6 +1003,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                     break
 
         prev_layout = layout
+        prev_archetype = archetype
+        used_archetypes.add(archetype)
         prev_cam = cam_motion
         prev_entrance = text_entrance
         if idx > 0:
@@ -712,6 +1016,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "category": category,
             "stage": stage,
             "layout": layout,
+            "archetype": archetype,
             "camera_motion": cam_motion,
             "visual_mode": visual_mode,
         })
@@ -721,8 +1026,15 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
         plan_row["visual_mode"] = sc["_scene_plan"].get("visual_mode")
         plan_row["transition"] = sc["_scene_plan"].get("transition")
 
+    reuses = [dict(sc["_scene_plan"]["archetype_reuse"]) for sc in scenes
+              if isinstance(sc, dict) and sc["_scene_plan"].get("archetype_reuse")]
+    for plan_row, sc in zip(plans, [x for x in scenes if isinstance(x, dict)]):
+        if sc["_scene_plan"].get("archetype_reuse"):
+            plan_row["archetype_reuse"] = dict(sc["_scene_plan"]["archetype_reuse"])
+
     summary = {
         "version": 1,
+        "archetype_reuse": reuses,
         "seed": seed,
         "scene_count": len(plans),
         "category_counts": category_counts,
@@ -757,4 +1069,5 @@ def sync_scene_timings(cfg: dict[str, Any]) -> None:
         )
         plan["emphasis_beats"] = beats
         plan["pacing_beats"] = pacing
+        plan["beats"] = build_scene_beats(dur, beats)
         cursor += dur
