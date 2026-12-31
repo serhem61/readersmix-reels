@@ -14,7 +14,9 @@ Responsibilities:
 """
 from __future__ import annotations
 
+import copy
 import math
+import unicodedata as _unicodedata
 import re
 from typing import Any
 
@@ -460,32 +462,29 @@ _ARABIC_CLOCK_PHRASES: list[tuple[str, int, str]] = [
 
 def extract_script_numbers(text: str) -> list[dict[str, str]]:
     """Return ONLY numbers explicitly present in the script text (never invented)."""
-    norm = normalize_ar(text)
     found: list[dict[str, str]] = []
     seen: set[str] = set()
-    for m in _NUMBER_TOKEN_RE.finditer(norm):
-        raw_num = m.group(1)
-        suffix = m.group(2) or ""
-        if not suffix and ("بالمئه" in norm or "في المئه" in norm or "بالميه" in norm):
-            suffix = "%"
-        key = raw_num + suffix
+    for context in _numeric_contexts(text):
+        key = context["raw"] + context["suffix"]
         if key not in seen:
             seen.add(key)
-            found.append({"raw": raw_num, "suffix": suffix})
+            found.append({"raw": context["raw"], "suffix": context["suffix"]})
     return found
 
 
 def extract_clock_minutes(text: str) -> int | None:
-    """Return exact clock minutes ONLY if stated explicitly in the text (e.g. 'نصف ساعة' -> 30, '30 دقيقة' -> 30)."""
-    norm = normalize_ar(text)
+    """Return exact clock minutes ONLY if stated explicitly in the text."""
+    norm = _canonical_text(text)
     for phrase, mins, _ in _ARABIC_CLOCK_PHRASES:
-        if phrase in norm:
+        if _is_narration_span(phrase, norm):
             return mins
-    m = re.search(r"(\d{1,2})\s*(?:دقيقه|دقائق|دقايق|min|minutes)", norm)
-    if m:
-        val = int(m.group(1))
-        if 1 <= val <= 60:
-            return val
+    for context in _numeric_contexts(text):
+        if context["raw"].isdigit() and normalize_ar(context["unit"]) in {
+            normalize_ar(x) for x in ("دقيقة", "دقائق", "دقايق", "min", "minutes", "minute")
+        } and not context["suffix"]:
+            val = int(context["raw"])
+            if 1 <= val <= 60:
+                return val
     return None
 
 
@@ -759,64 +758,383 @@ def _build_kinetic_headline(clause: str, scene_title: str, is_first_subbeat: boo
     return " ".join(out)
 
 
+
+# ---------------------------------------------------------------------------
+# Narration-grounded validation for every visible storyboard field
+# ---------------------------------------------------------------------------
+
+_QUANTITY_GROUPS: dict[str, str] = {
+    "0": "صفر اصفار zero",
+    "1": "واحد واحده احد احدي one",
+    "2": "اثنان اثنتان اثنين اثنتين ثنتان ثنتين two",
+    "3": "ثلاث ثلاثه three",
+    "4": "اربع اربعه four",
+    "5": "خمس خمسه five",
+    "6": "ست سته six",
+    "7": "سبع سبعه seven",
+    "8": "ثمان ثماني ثمانيه eight",
+    "9": "تسع تسعه nine",
+    "10": "عشر عشره عشرات ten",
+    "11": "eleven",
+    "12": "twelve",
+    "20": "عشرون عشرين twenty",
+    "30": "ثلاثون ثلاثين thirty",
+    "40": "اربعون اربعين forty",
+    "50": "خمسون خمسين fifty",
+    "60": "ستون ستين sixty",
+    "70": "سبعون سبعين seventy",
+    "80": "ثمانون ثمانين eighty",
+    "90": "تسعون تسعين ninety",
+    "100": "مئه ميه مئهً مئتان مئتين مائتان مائتين مئات مائات hundred hundreds",
+    "200": "مئتي مائتي",
+    "1000": "الف الفان الفين الفي الاف الوف thousands thousand",
+    "1000000": "مليون مليونان مليونين ملايين million millions",
+    "1000000000": "مليار ملياران مليارين مليارات بليون billion billions",
+    "1000000000000": "تريليون تريليونات trillion",
+    "1/2": "نصف نصفين نصفان نصفي انصاف half halves",
+    "1/3": "ثلث ثلثان ثلثين ثلثي اثلاث",
+    "1/4": "ربع ربعان ربعين ربعان ارباع quarter",
+    "2x": "ضعفين ضعفان ضعف أضعاف ضعف double twice",
+    "many-x": "اضعاف triple",
+    "2-times": "مرتين مرتان",
+    "2-days": "يومين يومان",
+    "2-hours": "ساعتين ساعتان",
+    "2-minutes": "دقيقتين دقيقتان",
+    "2-years": "سنتين سنتان عامين عامان",
+}
+_QUANTITY_WORDS: dict[str, str] = {}
+for _value, _words in _QUANTITY_GROUPS.items():
+    for _word in _words.split():
+        _QUANTITY_WORDS[normalize_ar(_word)] = _value
+# "ضعف" commonly means weakness; only unambiguous multiplier forms are quantities.
+_QUANTITY_WORDS.pop(normalize_ar("ضعف"), None)
+
+for _i, _forms in {
+    300: "ثلاثمئة ثلاثمائة",
+    400: "اربعمئة اربعمائة",
+    500: "خمسمئة خمسمائة",
+    600: "ستمئة ستمائة",
+    700: "سبعمئة سبعمائة",
+    800: "ثمانمئة ثمانمائة",
+    900: "تسعمائة تسعمائة",
+}.items():
+    for _word in _forms.split():
+        _QUANTITY_WORDS[normalize_ar(_word)] = str(_i)
+_QUANTITY_WORDS[normalize_ar("تسعمئة")] = "900"
+
+_QUANTITY_PREFIXES = ("وبال", "وال", "بال", "فال", "كال", "لل", "ال", "ول", "وب", "و", "ف", "ب", "ل", "ك")
+
+_UNIT_GROUPS = [
+    "%|٪|بالمئه|بالميه|بالمية|بالمئة|بالمئة|percent|percentage",
+    "يوم|يوما|يوميا|ايام|day|days",
+    "ليله|ليال|ليالي|night|nights",
+    "اسبوع|اسابيع|week|weeks",
+    "شهر|اشهر|شهور|month|months",
+    "سنه|سنوات|سنين|عام|عاما|اعوام|year|years",
+    "ساعه|ساعات|hour|hours|hr",
+    "دقيقه|دقائق|دقايق|minute|minutes|min",
+    "ثانيه|ثوان|ثواني|second|seconds|sec",
+    "دولار|دولارات|dollar|dollars|usd|$",
+    "دينار|دنانير",
+    "درهم|دراهم",
+    "ريال|ريالات",
+    "جنيه|جنيهات",
+    "يورو|euro|euros|€",
+    "kilo|kg|كيلو|كيلوغرام|كيلوجرام|كغم",
+    "متر|امتار|meter|meters",
+    "كيلومتر|كم|km",
+    "خطوه|خطوات|step|steps",
+    "مره|مرات|time|times",
+    "كتاب|كتب|book|books",
+    "صفحه|صفحات|page|pages",
+    "شخص|اشخاص|people|person",
+    "درجه|درجات|degree|degrees|°",
+    "الف", "الاف", "مليون", "ملايين", "مليار", "مليارات",
+]
+_UNIT_ALIASES: dict[str, str] = {}
+for _group in _UNIT_GROUPS:
+    _parts = [normalize_ar(x) for x in _group.split("|")]
+    for _part in _parts:
+        _UNIT_ALIASES[_part] = _parts[0]
+
+_NON_UNITS = {normalize_ar(w) for w in (
+    "من في على الى عن مع ثم او و هو هي هذا هذه هذه ذلك التي الذي حتى عندما "
+    "اذا ان لا لم لن قد كان كانت يكون تكون ايضا فقط تقريبا تقريباً لك لي لنا "
+    "and or of in on to the a an is are for with from then"
+).split()}
+
+
+def _canonical_text(text: Any) -> str:
+    s = _unicodedata.normalize("NFKC", str(text if text is not None else ""))
+    s = "".join(str(_unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in s)
+    s = s.replace("٪", "%").replace("﹪", "%").replace("٫", ".").replace("٬", ",")
+    s = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", s)
+    return normalize_ar(s)
+
+
+def _phrase_key(text: Any) -> str:
+    s = _canonical_text(text)
+    # Preserve numeric punctuation that changes meaning, while ignoring sentence punctuation.
+    tokens = re.findall(r"[-+−]?\d+(?:[.,]\d+)*|[%$€£‰]|\+|[^\W_]+", s, flags=re.UNICODE)
+    return " ".join(tokens).replace("−", "-")
+
+
+def _is_narration_span(span: Any, narration: str) -> bool:
+    key = _phrase_key(span)
+    return bool(key) and (" " + key + " ") in (" " + _phrase_key(narration) + " ")
+
+
+def _lookup_quantity_word(word: str) -> str | None:
+    if word in _QUANTITY_WORDS:
+        return _QUANTITY_WORDS[word]
+    for prefix in _QUANTITY_PREFIXES:
+        p = normalize_ar(prefix)
+        if word.startswith(p) and word[len(p):] in _QUANTITY_WORDS:
+            return _QUANTITY_WORDS[word[len(p):]]
+    return None
+
+
+def _quantity_tokens(text: Any) -> list[dict[str, Any]]:
+    """Locate written and numeric quantities, associating each with its adjacent unit."""
+    s = _canonical_text(text)
+    # Normalize multiword percentage expressions while retaining positions? Use a
+    # separate normalized string; adjacent units are read from that same string.
+    s = re.sub(r"(?:في|ب)\s+(?:ال)?(?:مئه|ميه|ماءه)(?!\w)", "%", s)
+    s = re.sub(r"(?<!\w)(?:بالمئه|بالميه|بالماءه|بالمائه|فيالمئه|per\s+cent|percent|percentage)(?!\w)", "%", s)
+
+    pattern = re.compile(r"(?:[-−](?=\d))?\d+(?:[.,]\d+)*|[%‰$€£]|[^\W\d_]+", flags=re.UNICODE)
+    raw = list(pattern.finditer(s))
+    out: list[dict[str, Any]] = []
+    for i, m in enumerate(raw):
+        token = m.group(0)
+        value = None
+        kind = ""
+        numeric = token.lstrip("-−")
+        if numeric and numeric[0].isdigit():
+            value = token.replace("−", "-")
+            kind = "number"
+        elif token in ("%", "‰"):
+            value = "percent"
+            kind = "percent"
+        else:
+            value = _lookup_quantity_word(token)
+            if token == normalize_ar("نص") and i + 1 < len(raw) and raw[i + 1].group(0) == normalize_ar("ساعة"):
+                value = "1/2"
+            if value is not None:
+                kind = "number"
+
+        if kind == "number":
+            unit = ""
+            if i + 1 < len(raw):
+                nxt = raw[i + 1]
+                between = s[m.end():nxt.start()]
+                if not re.search(r"[،؛.!؟,;!?\n]", between):
+                    candidate = nxt.group(0)
+                    if candidate in _UNIT_ALIASES:
+                        unit = _UNIT_ALIASES[candidate]
+            prefix_currency = ""
+            if i > 0 and raw[i - 1].group(0) in ("$", "€", "£") and not s[raw[i - 1].end():m.start()].strip():
+                prefix_currency = _UNIT_ALIASES.get(raw[i - 1].group(0), raw[i - 1].group(0))
+            out.append({
+                "value": value,
+                "kind": kind,
+                "unit": prefix_currency or unit,
+                "percent": unit == "%",
+            })
+        elif kind == "percent":
+            # A percent mark immediately attached to a quantity is already recorded above.
+            attached = bool(out and out[-1]["kind"] == "number" and out[-1].get("percent")
+                            and i > 0 and raw[i - 1].end() <= m.start()
+                            and not s[raw[i - 1].end():m.start()].strip()
+                            and (raw[i - 1].group(0).lstrip("-−")[:1].isdigit()
+                                 or _lookup_quantity_word(raw[i - 1].group(0)) is not None))
+            if not attached:
+                out.append({"value": "percent", "kind": "percent", "unit": "", "percent": True})
+    return out
+
+
+def quantities_supported(candidate: Any, narration: str) -> bool:
+    """True only when every quantity in candidate is supported by this narration."""
+    if candidate is None:
+        return True
+    wanted = _quantity_tokens(candidate)
+    source = _quantity_tokens(narration)
+    # Unicode numeric characters that are not decimal digits, e.g. superscripts.
+    src_raw = _canonical_text(narration)
+    for ch in _canonical_text(candidate):
+        if _unicodedata.category(ch) in ("No", "Nl") and ch not in src_raw:
+            return False
+    for q in wanted:
+        matches = [x for x in source if x["kind"] == q["kind"] and x["value"] == q["value"]]
+        if q["kind"] == "percent":
+            if not any(x.get("percent") for x in source):
+                return False
+            continue
+        if not matches:
+            return False
+        if q["unit"] and not any(x["unit"] == q["unit"] for x in matches):
+            return False
+        if q["percent"] and not any(x["percent"] for x in matches):
+            return False
+    return True
+
+
+_DIGIT_CONTEXT_RE = re.compile(r"(?:[-−](?=\d))?\d+(?:[.,]\d+)*")
+
+
+def _numeric_contexts(text: str) -> list[dict[str, str]]:
+    """Extract numeric occurrences and the unit immediately following each occurrence."""
+    # Use original text for displaying units, normalizing one character at a time
+    # through a translated string that preserves offsets.
+    raw = str(text or "")
+    chars = []
+    for ch in raw:
+        if ch.isdecimal():
+            chars.append(str(_unicodedata.decimal(ch)))
+        else:
+            chars.append("" if _AR_DIACRITICS_RE.fullmatch(ch) else ch)
+    raw = "".join(chars)
+    translated = raw.replace("٪", "%").replace("٫", ".").replace("٬", ",")
+    results: list[dict[str, str]] = []
+    for m in _DIGIT_CONTEXT_RE.finditer(translated):
+        # Allow attached Arabic prefixes (بـ20), but not fragments of Latin identifiers.
+        if m.start() > 0 and translated[m.start() - 1].isascii() and (
+            translated[m.start() - 1].isalnum() or translated[m.start() - 1] == "_"
+        ):
+            continue
+        tail = raw[m.end():]
+        unit = ""
+        suffix = ""
+        pct = re.match(
+            r"\s*(?:[%٪]|بالمئة|بالميه|بالمية|بالمائة|بالمئه|في\s+المئة|في\s+المائة|في\s+الميه|per\s+cent\b|percent\b)",
+            tail, flags=re.IGNORECASE,
+        )
+        if pct:
+            suffix = "%"
+            unit = "%"
+        else:
+            plus = re.match(r"\+", tail)
+            if plus:
+                suffix = "+"
+            word = re.match(r"\s+([^\W_]+)|([^\W\d_]+)", tail, flags=re.UNICODE)
+            if word and not plus:
+                first = word.group(1) or word.group(2) or ""
+                if normalize_ar(first) not in _NON_UNITS and not re.search(r"\d", first):
+                    # Only treat a following word as a unit if it is a known unit,
+                    # quantity multiplier, or a noun. Check the remaining caller logic.
+                    unit = first
+                    if _lookup_quantity_word(normalize_ar(first)) in (
+                        "100", "1000", "1000000", "1000000000", "1000000000000"
+                    ) or normalize_ar(first) in {normalize_ar(x) for x in ("الف", "مليون", "مليار", "الاف", "ملايين")}:
+                        more = re.match(r"\s+([^\W\d_]+)", tail[word.end():])
+                        if more and normalize_ar(more.group(1)) in _UNIT_ALIASES:
+                            unit += " " + more.group(1)
+            before = raw[:m.start()].rstrip()
+            if not unit and before and before[-1] in "$€£":
+                unit = before[-1]
+        results.append({"raw": m.group(0).replace("−", "-"), "suffix": suffix, "unit": unit})
+    return results
+
+
+def _narration_of(scene: dict[str, Any]) -> str:
+    return str(scene.get("narr") or scene.get("title") or "").strip()
+
+
+def _narration_headline(beat_text: str) -> str:
+    return _build_kinetic_headline(beat_text, "", False, False)
+
+
+def _verified_headline(headline: Any, beat_text: str, narration: str) -> str:
+    h = str(headline or "").strip()
+    if h and quantities_supported(h, narration):
+        return h
+    return _narration_headline(beat_text)
+
+
 def sanitize_metaphor_params(
     metaphor: str,
     raw_params: dict[str, Any] | None,
     beat_text: str,
     scene: dict[str, Any],
 ) -> dict[str, Any]:
-    """Strictly sanitize metaphor parameters: NEVER invent numbers or facts."""
+    """Strictly sanitize metaphor parameters against this scene's narration."""
     params: dict[str, Any] = {}
     src = raw_params if isinstance(raw_params, dict) else {}
-    full_text = f"{beat_text} {scene.get('title', '')} {scene.get('narr', '')} {scene.get('value', '')}"
+    narration = _narration_of(scene)
+    local_text = beat_text if _is_narration_span(beat_text, narration) else narration
 
-    # 1. Numbers: only allow verified numbers present in the script
     cand_num = src.get("number") if src.get("number") is not None else src.get("value")
-    if cand_num is not None and _number_exists_in_text(cand_num, full_text):
-        params["number"] = str(cand_num).strip()
-        if src.get("unit"):
-            params["unit"] = str(src["unit"]).strip()[:24]
-    else:
-        script_nums = extract_script_numbers(beat_text)
-        if script_nums:
-            params["number"] = script_nums[0]["raw"] + script_nums[0]["suffix"]
+    contexts = _numeric_contexts(local_text)
+    all_contexts = contexts + [c for c in _numeric_contexts(narration) if c not in contexts]
+    selected: dict[str, str] | None = None
 
-    # 2. Clock minutes (only if explicitly stated in text, e.g., 'نصف ساعة' -> 30)
-    clk = extract_clock_minutes(beat_text) or extract_clock_minutes(scene.get("narr", ""))
-    if clk is not None and metaphor in ("brain", "clock_hourglass", "calendar_streak"):
-        params["clock_minutes"] = clk
+    if cand_num is not None and not isinstance(cand_num, (bool, dict, list, tuple)):
+        cand = _canonical_text(cand_num)
+        m = re.fullmatch(r"([-+]?\d+(?:[.,]\d+)?)(?:\s*([%+]))?(?:\s+(.+))?", cand)
+        if m:
+            number, suffix, extra_unit = m.group(1), m.group(2) or "", (m.group(3) or "").strip()
+            matching = [c for c in all_contexts if c["raw"] == number and c["suffix"] == suffix]
+            requested_unit = _canonical_text(src.get("unit") or extra_unit or "")
+            if requested_unit:
+                exact = [c for c in matching if _unit_key(c["unit"]) == _unit_key(requested_unit)]
+            else:
+                exact = []
+            if matching and (not extra_unit or any(_unit_key(c["unit"]) == _unit_key(extra_unit) for c in matching)):
+                pool = exact or matching
+                if extra_unit:
+                    pool = [c for c in pool if _unit_key(c["unit"]) == _unit_key(extra_unit)] or matching
+                selected = pool[0]
+                params["number"] = str(cand_num).strip() if not extra_unit else number + suffix
+            else:
+                # Preserve explicit clock conversions such as "نصف ساعة" -> 30.
+                clock = extract_clock_minutes(narration)
+                if clock is not None and number == str(clock) and not suffix and not extra_unit and not _numeric_contexts(narration):
+                    params["number"] = str(clock)
+                    if src.get("unit"):
+                        params["unit"] = "دقيقة"
+
+    if "number" not in params and contexts:
+        selected = contexts[0]
+        params["number"] = selected["raw"] + selected["suffix"]
+
+    # Never copy a model-provided unit: derive it from the verified occurrence.
+    if selected is not None and src.get("unit") and selected["unit"]:
+        params["unit"] = selected["unit"][:24]
+
+    clock = extract_clock_minutes(local_text) or extract_clock_minutes(narration)
+    if clock is not None and metaphor in ("brain", "clock_hourglass", "calendar_streak"):
+        params["clock_minutes"] = clock
         params["show_clock"] = True
 
-    # 3. Battery mode (drain vs charge)
-    norm_b = normalize_ar(beat_text)
+    norm_b = normalize_ar(local_text)
     if metaphor == "battery_charge":
         if any(w in norm_b for w in ("استنزاف", "ارهاق", "تعب", "خمول", "نفاد", "drain", "burnout")):
             params["mode"] = "drain"
         else:
             params["mode"] = "charge"
 
-    # 4. Safe short label (only from provided param or beat text, max 36 chars)
     if isinstance(src.get("label"), str) and src["label"].strip():
-        lbl = src["label"].strip()[:36]
-        # Reject labels containing invented digits
-        lbl_nums = extract_script_numbers(lbl)
-        if not lbl_nums or all(_number_exists_in_text(n["raw"], full_text) for n in lbl_nums):
-            params["label"] = lbl
+        lbl = src["label"].strip()
+        if quantities_supported(lbl, narration) and quantities_supported(lbl[:36], narration):
+            params["label"] = lbl[:36]
 
-    # 5. Items list (e.g. for puzzle/stairs/compare — sanitized, no invented numbers)
     if isinstance(src.get("items"), list):
         clean_items: list[str] = []
         for it in src["items"][:4]:
-            s = str(it).strip()[:32]
-            if not s:
+            if not isinstance(it, (str, int, float)) or isinstance(it, bool):
                 continue
-            it_nums = extract_script_numbers(s)
-            if not it_nums or all(_number_exists_in_text(n["raw"], full_text) for n in it_nums):
-                clean_items.append(s)
+            item = str(it).strip()
+            if item and quantities_supported(item, narration) and quantities_supported(item[:32], narration):
+                clean_items.append(item[:32])
         if clean_items:
             params["items"] = clean_items
 
     return params
+
+
+def _unit_key(unit: Any) -> str:
+    key = _canonical_text(unit)
+    return _UNIT_ALIASES.get(key, key)
 
 
 # ---------------------------------------------------------------------------
@@ -876,6 +1194,103 @@ def validate_storyboard_entry(entry: Any) -> dict[str, Any] | None:
         "emphasis": emphasis,
         "sfx": sfx,
     }
+
+
+def _caption_text(caption: dict[str, Any]) -> str:
+    words = caption.get("words") if isinstance(caption.get("words"), list) else []
+    return str(caption.get("text") or " ".join(
+        str(w) if isinstance(w, str) else str(w.get("text") or w.get("word") or "")
+        for w in words if isinstance(w, (str, dict))
+    )).strip()
+
+
+def _sanitize_other_visible_text(cfg: dict[str, Any], beats: list[dict[str, Any]]) -> None:
+    """Validate subtitles and optional animated-character text against scene narration."""
+    scenes = cfg.get("scenes") or []
+    windows = []
+    for i, sc in enumerate(scenes):
+        matching = [b for b in beats if b["scene_index"] == i]
+        if matching:
+            windows.append((float(matching[0]["start"]), float(matching[-1]["end"]), sc))
+
+    def locate(item):
+        try:
+            start = float(item.get("start", item.get("t0", 0)) or 0)
+            end = float(item.get("end", item.get("t1", start)) or start)
+        except (TypeError, ValueError):
+            start = end = 0.0
+        mid = (start + end) / 2
+        for t0, t1, sc in windows:
+            if t0 <= mid <= t1:
+                return t0, t1, sc, start, end
+        if windows:
+            t0, t1, sc = min(windows, key=lambda w: abs(mid - max(w[0], min(w[1], mid))))
+            return t0, t1, sc, start, end
+        return None
+
+    def replacement(location):
+        t0, t1, sc, start, end = location
+        words = _narration_of(sc).split()
+        if not words:
+            return ""
+        duration = max(0.001, t1 - t0)
+        a = int(max(0.0, min(1.0, (start - t0) / duration)) * len(words))
+        a = min(a, len(words) - 1)
+        b = int(round(max(0.0, min(1.0, (end - t0) / duration)) * len(words)))
+        b = max(a + 1, min(len(words), b))
+        return " ".join(words[a:min(b, a + 6)])
+
+    if isinstance(cfg.get("captions"), list):
+        clean = []
+        for caption in cfg["captions"]:
+            if not isinstance(caption, dict):
+                continue
+            location = locate(caption)
+            text = _caption_text(caption)
+            if location and not quantities_supported(text, _narration_of(location[2])):
+                caption = dict(caption)
+                caption["text"] = replacement(location)
+                caption["words"] = []
+            clean.append(caption)
+        cfg["captions"] = clean
+
+    tts_data = cfg.get("_tts")
+    if isinstance(tts_data, dict) and isinstance(tts_data.get("words"), list):
+        words = []
+        changed = False
+        for word in tts_data["words"]:
+            if isinstance(word, dict):
+                location = locate(word)
+                text = str(word.get("word") or word.get("text") or "")
+                if location and not quantities_supported(text, _narration_of(location[2])):
+                    word = dict(word)
+                    safe = replacement(location)
+                    word["word"] = safe
+                    word["text"] = safe
+                    changed = True
+            words.append(word)
+        if changed:
+            cfg["_tts"] = dict(tts_data)
+            cfg["_tts"]["words"] = words
+
+    for i, sc in enumerate(scenes):
+        anim = sc.get("animation")
+        if not isinstance(anim, dict):
+            continue
+        narr = _narration_of(sc)
+        anim_copy = None
+        for group, field in (("characters", "label"), ("props", "text")):
+            entries = anim.get(group)
+            if not isinstance(entries, list):
+                continue
+            for j, entry in enumerate(entries):
+                if isinstance(entry, dict) and entry.get(field) and not quantities_supported(entry[field], narr):
+                    if anim_copy is None:
+                        anim_copy = copy.deepcopy(anim)
+                    anim_copy[group][j][field] = ""
+        if anim_copy is not None:
+            scenes[i] = dict(sc)
+            scenes[i]["animation"] = anim_copy
 
 
 def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -939,13 +1354,22 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
 
         llm_entries = llm_by_scene.get(si) or []
         if llm_entries:
-            clauses = [e["text_span"] or narr for e in llm_entries]
+            words = narr.split()
+            clauses = []
+            for bi, e in enumerate(llm_entries):
+                requested = e["text_span"]
+                if requested and _is_narration_span(requested, narr) and quantities_supported(requested, narr):
+                    clauses.append(requested)
+                else:
+                    count = len(llm_entries)
+                    start, end = bi * len(words) // count, (bi + 1) * len(words) // count
+                    clauses.append(" ".join(words[start:end]) or narr)
             ranges = _align_clauses_to_time(clauses, t0, t1, sc_words)
             for bi, (entry, (bt0, bt1)) in enumerate(zip(llm_entries, ranges)):
-                beat_text = entry["text_span"] or narr
+                beat_text = clauses[bi]
                 meta = "cta_arcs" if is_cta else entry["metaphor"]
                 # Prevent stat_callout without a real script number
-                if meta == "stat_callout" and not extract_script_numbers(f"{beat_text} {title} {sc.get('value', '')}"):
+                if meta == "stat_callout" and not extract_script_numbers(beat_text):
                     meta = pick_metaphor_deterministic(beat_text, sc_type, used_metaphors, prev_metaphor, global_beat_idx)
                 # Prevent accidental repetition when LLM repeats the same metaphor back-to-back
                 if meta != "cta_arcs" and meta == prev_metaphor:
@@ -957,7 +1381,10 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 if "zoom" not in cam:
                     cam = {**choose_camera_move(meta, global_beat_idx, is_cta=is_cta), **cam}
                 sfx = entry["sfx"] or list(METAPHOR_DEFAULT_SFX.get(meta, ["whoosh"]))
-                headline = entry["headline"] or _build_kinetic_headline(beat_text, title, bi == 0, is_cta)
+                headline = _verified_headline(
+                    entry["headline"] or _build_kinetic_headline(beat_text, title, bi == 0, is_cta),
+                    beat_text, narr,
+                )
                 emphasis = _extract_emphasis_words(headline + " " + beat_text, entry["emphasis"])
 
                 beats.append({
@@ -999,8 +1426,14 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 trans = choose_continuity_transition(prev_metaphor, meta, global_beat_idx)
                 cam = choose_camera_move(meta, global_beat_idx, is_cta=is_cta)
                 sfx = list(METAPHOR_DEFAULT_SFX.get(meta, ["whoosh"]))
-                headline = _build_kinetic_headline(beat_text, title, bi == 0, is_cta)
-                emphasis = _extract_emphasis_words(headline + " " + beat_text, sc.get("emphasis"))
+                headline = _verified_headline(
+                    _build_kinetic_headline(beat_text, title, bi == 0, is_cta), beat_text, narr
+                )
+                fallback_emphasis = sc.get("emphasis")
+                emphasis = _extract_emphasis_words(
+                    headline + " " + beat_text,
+                    fallback_emphasis if isinstance(fallback_emphasis, list) else None,
+                )
 
                 beats.append({
                     "id": f"b{global_beat_idx}",
@@ -1026,6 +1459,10 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_metaphor = meta
                 global_beat_idx += 1
 
+    for beat in beats:
+        narr = _narration_of(scenes[beat["scene_index"]])
+        beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
+
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if valid_llm_count > 0 else "fallback"
     )
@@ -1036,5 +1473,6 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         "metaphors": [b["metaphor"] for b in beats],
         "beats": beats,
     }
+    _sanitize_other_visible_text(cfg, beats)
     cfg["_v4_storyboard"] = sb
     return sb

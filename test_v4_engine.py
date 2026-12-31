@@ -258,9 +258,8 @@ class TestV4AudioAndBrowser(unittest.TestCase):
         pro_html = (ROOT / "templates" / "pro.html").read_text(encoding="utf-8")
         self.assertIn("../lib/readersmix-logo.svg", pro_html)
 
-        official_png = Path("/workspace/brand/readersmix-logo-official.png")
-        if not official_png.exists():
-            return  # CI runner without local /workspace/brand PNG still ran structural checks above
+        official_png = ROOT / "tests" / "fixtures" / "readersmix-logo-official.png"
+        self.assertTrue(official_png.is_file(), f"Missing official logo test fixture: {official_png}")
 
         import numpy as np
         from PIL import Image
@@ -470,6 +469,144 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 self.assertEqual(final_cursors, [])
             finally:
                 browser.close()
+
+class TestV4NarrationGrounding(unittest.TestCase):
+    def plan(self, narration, entries=None, **extra):
+        entry = {"scene_index": 0, "metaphor": "stat_callout", "text_span": narration}
+        provided = entries if entries is not None else [{}]
+        sb = [dict(entry, **e) for e in provided]
+        scene = {"type": "stat", "title": narration, "narr": narration, "start": 0, "end": 4}
+        scene.update(extra.pop("scene", {}))
+        cfg = {"template": "pro", "scenes": [scene], "storyboard": sb}
+        cfg.update(extra)
+        return cfg, director.plan_storyboard(cfg)["beats"]
+
+    def test_invented_headline_numbers_fall_back_to_narration(self):
+        narr = "القراءة اليومية تنشط خلايا الدماغ"
+        for invented in ("100 طريقة", "١٠٠ طريقة", "۱۰۰ طريقة", "عشرة أسرار", "مئة فائدة",
+                         "ألف فرصة", "مليون نتيجة", "نصف الوقت", "ربع الجهد"):
+            with self.subTest(invented=invented):
+                _, beats = self.plan(narr, [{"metaphor": "brain", "headline": invented}])
+                self.assertEqual(beats[0]["headline"], narr)
+
+    def test_unit_is_derived_from_the_verified_number_context(self):
+        _, beats = self.plan("استمر لمدة 100 يوم.", [{"headline": "100 يوم", "params": {"number": 100, "unit": "مليون"}}])
+        self.assertEqual(beats[0]["params"]["number"], "100")
+        self.assertEqual(beats[0]["params"]["unit"], "يوم")
+
+        _, beats = self.plan("استمر لمدة 100 يوم ثم ادفع 5 دولارات.", [{"params": {"number": 100, "unit": "دولارات"}}])
+        self.assertEqual(beats[0]["params"]["unit"], "يوم")
+
+        _, beats = self.plan("الرقم المفضل لديك هو 7.", [{"params": {"number": 7, "unit": "مليون"}}])
+        self.assertNotIn("unit", beats[0]["params"])
+
+        _, beats = self.plan("استمر لمدة 100 يوم.", [{"headline": "100 مليون"}])
+        self.assertEqual(beats[0]["headline"], "استمر لمدة 100 يوم")
+
+    def test_text_span_must_be_normalized_substring_of_scene_narration(self):
+        narr = "هل تعلم ماذا يحدث لعقلك لو قرأت نصف ساعة كل يوم؟"
+        _, beats = self.plan(narr, [{"metaphor": "brain", "text_span": "احفظ 1000 دولار في البنك", "headline": "1000 دولار"}])
+        self.assertEqual(beats[0]["text_span"], narr)
+        self.assertEqual(beats[0]["headline"], director._narration_headline(narr))
+
+        _, beats = self.plan("اقرأ ٣ كتب، ثم استرح.", [{"metaphor": "book_open", "text_span": "اقرأ 3 كتب"}])
+        self.assertEqual(beats[0]["text_span"], "اقرأ 3 كتب")
+
+        _, beats = self.plan("اقرأ 110 صفحة.", [{"metaphor": "book_open", "text_span": "10 صفحة"}])
+        self.assertEqual(beats[0]["text_span"], "اقرأ 110 صفحة.")
+
+    def test_unsupported_percentage_is_rejected(self):
+        narr = "اقرأ 20 صفحة كل يوم وادخر 5 بالمئة"
+        _, beats = self.plan(narr, [{
+            "headline": "20%",
+            "text_span": "اقرأ 20% صفحة كل يوم",
+            "params": {
+                "number": "20%",
+                "unit": "%",
+                "label": "٢٠٪",
+                "items": ["20 بالمئة", "20 صفحة"],
+            },
+        }])
+        b = beats[0]
+        self.assertEqual(b["headline"], director._narration_headline(narr))
+        self.assertNotIn("20%", b["headline"])
+        self.assertEqual(b["text_span"], narr)
+        self.assertEqual(b["params"]["number"], "20")
+        self.assertEqual(b["params"]["unit"], "صفحة")
+        self.assertNotIn("label", b["params"])
+        self.assertEqual(b["params"]["items"], ["20 صفحة"])
+
+        _, beats = self.plan("ادخر 20 بالمئة من دخلك.", [{
+            "headline": "ادخر ٢٠٪", "params": {"number": "20%", "unit": "%"}
+        }])
+        self.assertEqual(beats[0]["headline"], "ادخر ٢٠٪")
+        self.assertEqual(beats[0]["params"]["number"], "20%")
+
+    def test_other_scenes_and_titles_cannot_authorize_numbers(self):
+        cfg = {
+            "scenes": [
+                {"type": "hook", "narr": "اقرأ كل يوم", "title": "100 كتاب", "value": 100, "start": 0, "end": 3},
+                {"type": "cta", "narr": "تابعنا الآن", "title": "تابعنا خلال 7 أيام", "start": 3, "end": 6, "value": 7},
+                {"type": "image", "narr": "ادخر 100 دولار", "start": 6, "end": 9},
+            ],
+            "storyboard": [
+                {"scene_index": 0, "metaphor": "brain", "text_span": "اقرأ كل يوم", "headline": "100 كتاب",
+                 "params": {"number": 100, "unit": "كتاب", "label": "مليون", "items": ["ربع"],
+                            "clock_minutes": 99, "emphasis": ["100"]}, "emphasis": ["100"]},
+            ],
+        }
+        beats = director.plan_storyboard(cfg)["beats"]
+        self.assertEqual(beats[0]["headline"], "اقرأ كل يوم")
+        self.assertEqual(beats[0]["params"], {})
+        self.assertNotIn("100", beats[0]["emphasis"])
+        self.assertEqual(beats[1]["headline"], "تابعنا الآن")
+
+    def test_captions_and_character_text_are_grounded(self):
+        narr = "اقرأ كل يوم لتحافظ على تركيزك"
+        cfg, _ = self.plan(narr, [{"metaphor": "brain"}],
+            captions=[
+                {"start": 0, "end": 1, "text": "اقرأ 99 كتاب"},
+                {"start": 1, "end": 2, "words": [{"text": "مليون", "start": 1, "end": 2}]},
+                {"start": 2, "end": 3, "text": "اقرأ كل يوم"},
+            ],
+            _tts={"words": [{"word": "٨٨٪", "start": 0, "end": 1}]},
+            scene={"animation": {
+                "characters": [{"label": "10 أشخاص"}, {"label": "قارئ"}],
+                "props": [{"kind": "speech", "text": "نجاح كامل 100%"}],
+            }},
+        )
+        for caption in cfg["captions"]:
+            self.assertTrue(director.quantities_supported(director._caption_text(caption), narr))
+        self.assertEqual(cfg["captions"][2]["text"], "اقرأ كل يوم")
+        self.assertTrue(director.quantities_supported(cfg["_tts"]["words"][0]["word"], narr))
+        anim = cfg["scenes"][0]["animation"]
+        self.assertEqual(anim["characters"][0]["label"], "")
+        self.assertEqual(anim["characters"][1]["label"], "قارئ")
+        self.assertEqual(anim["props"][0]["text"], "")
+
+    def test_browser_does_not_render_invented_quantities(self):
+        from playwright.sync_api import sync_playwright
+        narr = "استمر لمدة 100 يوم"
+        cfg, _ = self.plan(narr, [{
+            "headline": "100% نجاح",
+            "params": {"number": 100, "unit": "مليون"},
+        }], captions=[{"start": 0, "end": 4, "text": "ربح 500 دولار"}])
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true")
+                pg.evaluate("setT(2)")
+                text = pg.locator("#v4-stage").text_content()
+                self.assertIn("100", text)
+                self.assertIn("يوم", text)
+                for bad in ("100%", "مليون", "500"):
+                    self.assertNotIn(bad, text)
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()

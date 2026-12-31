@@ -77,7 +77,7 @@
         end: t1,
         dur: Math.max(0.5, t1 - t0),
         text_span: String(sc.narr || sc.title || ""),
-        headline: String(sc.title || sc.narr || "").slice(0, 42),
+        headline: String(sc.narr || sc.title || "").trim().split(/\s+/).slice(0, 6).join(" "),
         metaphor: isCta ? "cta_arcs" : (i === 0 ? "brain" : "lightbulb"),
         params: {},
         camera: { move: "push_in", zoom: 1.09, pan_x: 0, pan_y: -10, tilt: 0 },

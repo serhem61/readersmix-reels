@@ -319,7 +319,7 @@
     // 3. CLOCK_HOURGLASS: Solid 3D glossy bevelled chronometer
     clock_hourglass(p, t, params) {
       const enter = springOut(p * 2.2);
-      const mins = params && params.clock_minutes ? Number(params.clock_minutes) : 30;
+      const mins = params && params.clock_minutes ? Number(params.clock_minutes) : 0;
       const targetDeg = (mins / 60) * 360;
       const sweep = targetDeg * easeInOutCubic(clamp((p - 0.05) / 0.78));
       let ticks = "";
