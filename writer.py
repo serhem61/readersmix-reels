@@ -168,7 +168,7 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
    - إذا كان "style" هو "animated_characters": أضف لكل مشهد حقل "animation" فيه:
      * "bg": إحدى الخلفيات ("forest", "room", "street", "night_sky", "office", "desert")
      * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"stickman|skeleton|man|woman|cat|dog|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
-     * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
+     * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk|fly", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
      * "props": قائمة اختيارية {"kind":"speech|thought|icon|arrow|desk", "text":"نص أو إيموجي", "x":0.5, "y":0.36, "start":0.1, "end":0.9}
 
 أعد JSON نقيًا فقط دون أي نص قبله أو بعده ودون علامات markdown."""
