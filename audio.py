@@ -812,6 +812,22 @@ class Mixer:
                 n = int(0.06 * SR)
                 cr = self.bp(self.noise(0.06), 600, 2400) * np.exp(-self.tt(n) / 0.015)
                 self.add(self.nrm(cr), t, 0, 0.22)
+            elif k == "hit":
+                # Tight, punchy K.O. / stamp slam (sub-punch + crisp transient)
+                self.add(self.thud(135, 38, 0.36, 0.085), t, 0, 0.78)
+                n = int(0.055 * SR)
+                tt = self.tt(n)
+                snap = self.bp(self.noise(0.055), 900, 3800) * np.exp(-tt / 0.012)
+                self.add(self.nrm(snap), t, 0, 0.32)
+            elif k == "click":
+                # Crisp tactile UI / mouse cursor click
+                n = int(0.028 * SR)
+                tt = self.tt(n)
+                clk = (
+                    np.sin(2 * np.pi * 2400 * tt) * np.exp(-tt / 0.0045)
+                    + 0.45 * np.sin(2 * np.pi * 4600 * tt) * np.exp(-tt / 0.003)
+                )
+                self.add(self.nrm(clk), t, float(e.get("pan", 0.0)), 0.28)
             elif k == "pop":
                 # Soft organic bubble/wood pop for sequential reveals
                 n = int(0.042 * SR)

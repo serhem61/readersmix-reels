@@ -613,6 +613,206 @@ def sync_emphasis_to_words(
     return beats, pacing
 
 
+
+CONCEPT_ARCHETYPES: tuple[str, ...] = (
+    "collision",
+    "counter",
+    "podium",
+    "step_tile",
+    "phone",
+    "flow",
+    "compare_stamp",
+    "meter_ring",
+    "checklist",
+    "cta_profile",
+)
+
+_ARCHETYPE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "collision": (
+        "ضد", "مقابل", "صراع", "يهزم", "اقوى", "الاقوى", "تفقد", "تقفد", "خساره",
+        "تدمير", "مواجهه", "تحدي", "vs", "versus", "ko", "knockout", "clash",
+        "battle", "conflict", "beats", "destroy", "fight",
+    ),
+    "phone": (
+        "هاتف", "جوال", "موبايل", "تطبيق", "رساله", "رسائل", "بريد", "ايميل",
+        "اجتماع", "اجتماعات", "تواصل", "فيديو", "ريل", "شاشه", "اشعار", "مكالمه",
+        "phone", "mobile", "app", "screen", "chat", "message", "email", "meeting",
+        "reel", "video", "dm", "notification",
+    ),
+    "flow": (
+        "اليه", "نظام", "عمليه", "دماغ", "عقل", "توازن", "مسار", "شبكه", "خطه",
+        "سلسله", "ترابط", "تاثير", "نفسيه", "نفسي", "سيكولوجيه", "استراتيجيه",
+        "flow", "system", "brain", "process", "pipeline", "network", "mechanism",
+        "chain", "workflow", "psychology", "strategy",
+    ),
+    "podium": (
+        "خطوات", "مراحل", "مستويات", "ترتيب", "اركان", "قواعد", "اساسيات",
+        "steps", "stages", "levels", "ranks", "tiers", "pillars", "podium",
+    ),
+    "step_tile": (
+        "قاعده", "خطوه", "سر", "سرك", "مبدا", "طريقه", "اسلوب", "مفتاح", "حيله",
+        "step", "rule", "secret", "principle", "method", "key", "tip", "trick",
+    ),
+    "meter_ring": (
+        "نسبه", "معدل", "بالمئه", "مئويه", "تقدم", "دقه", "تركيز", "طاقه",
+        "percent", "percentage", "rate", "progress", "meter", "score", "ratio",
+    ),
+    "counter": (
+        "ثوان", "ثواني", "ثانيه", "دقائق", "دقيقه", "ساعات", "ارقام", "رقم",
+        "تكلفه", "سعر", "مليون", "الف", "مرات", "اضعاف",
+        "seconds", "second", "minutes", "cost", "price", "count", "number", "times",
+    ),
+}
+
+_WHOLE_WORD_SPLIT_RE = re.compile(r"[^\w\u0600-\u06FF]+", re.UNICODE)
+
+
+def _tokenize_whole_words(text: str) -> set[str]:
+    """Return normalized Arabic + lowercase English whole-word tokens (no substring false positives)."""
+    norm = normalize_ar(text or "")
+    raw_en = (text or "").lower()
+    tokens: set[str] = set()
+    for part in _WHOLE_WORD_SPLIT_RE.split(norm):
+        if part:
+            tokens.add(part)
+            # Also allow common Arabic definite-article prefix 'ال' stripped for whole-word match
+            if len(part) > 3 and part.startswith("ال"):
+                tokens.add(part[2:])
+    for part in _WHOLE_WORD_SPLIT_RE.split(raw_en):
+        if part and part.isascii():
+            tokens.add(part)
+    return tokens
+
+
+def has_whole_word(text: str, candidates: tuple[str, ...] | list[str] | set[str]) -> bool:
+    """True only if at least one candidate matches a complete word token in text."""
+    tokens = _tokenize_whole_words(text)
+    if not tokens:
+        return False
+    for cand in candidates:
+        c_norm = normalize_ar(cand)
+        if c_norm and c_norm in tokens:
+            return True
+        c_low = cand.lower().strip()
+        if c_low and c_low.isascii() and c_low in tokens:
+            return True
+    return False
+
+
+def select_concept_archetype(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    rng: random.Random,
+    used_archetypes: set[str] | None = None,
+) -> str:
+    """Select one of 10 polished motion-graphics concept archetypes by scene meaning.
+    Strictly avoids repeating any archetype within the same reel (up to 10 scenes).
+    """
+    used = used_archetypes if used_archetypes is not None else set()
+
+    explicit = str(sc.get("archetype") or "").strip().lower()
+    if explicit in CONCEPT_ARCHETYPES:
+        return explicit
+
+    sc_type = str(sc.get("type") or "").strip().lower()
+    if sc_type == "cta" or category == "impact_ending" or (idx == total - 1 and sc_type in ("cta", "outro")):
+        return "cta_profile"
+
+    text_blob = " ".join(
+        str(sc.get(k) or "")
+        for k in ("title", "subtitle", "badge", "narr", "bad", "good", "bad_label", "good_label")
+    )
+
+    if sc_type == "compare" or (sc.get("bad") and sc.get("good")) or layout in ("cmp_before_after", "cmp_right_wrong", "cmp_two_column"):
+        if "compare_stamp" not in used:
+            return "compare_stamp"
+        if "collision" not in used:
+            return "collision"
+        return "compare_stamp"
+
+    items = sc.get("items")
+    if sc_type == "checklist" or (isinstance(items, list) and len(items) >= 2):
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["podium"]) and "podium" not in used:
+            return "podium"
+        if "checklist" not in used:
+            return "checklist"
+        if "podium" not in used:
+            return "podium"
+        return "checklist"
+
+    if sc_type == "stat" or sc.get("value") is not None:
+        sfx_str = str(sc.get("suffix") or "")
+        if ("%" in sfx_str or has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["meter_ring"])) and "meter_ring" not in used:
+            return "meter_ring"
+        if "counter" not in used:
+            return "counter"
+        return "meter_ring"
+
+    # Hook scene (index 0)
+    if category == "hook" or idx == 0:
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["collision"]) and "collision" not in used:
+            return "collision"
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["phone"]) and "phone" not in used:
+            return "phone"
+        if "collision" not in used and ("?" in str(sc.get("title") or "") or "؟" in str(sc.get("title") or "")):
+            return "collision"
+        if "step_tile" not in used:
+            return "step_tile"
+
+    # Check title/subtitle for explicit numbers (e.g. "قاعدة 20 بالمئة")
+    title_sub = f"{sc.get('title') or ''} {sc.get('subtitle') or ''}"
+    has_num = bool(re.search(r"(?<![\w؀-ۿ])\d+(?:\.\d+)?(?![\w؀-ۿ])", title_sub))
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["meter_ring"]) and "meter_ring" not in used:
+        return "meter_ring"
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["counter"]) and "counter" not in used:
+        return "counter"
+
+    # Quote / story scenes: prefer glossy phone mockup, step_tile, or flow (never repeat collision!)
+    if sc_type == "quote":
+        if ("،" in str(sc.get("title") or "") or "بل" in str(sc.get("title") or "")) and "flow" not in used:
+            return "flow"
+        for pref in ("phone", "step_tile", "flow", "podium"):
+            if pref != prev_archetype and pref not in used:
+                return pref
+
+    # Semantic whole-word matching strictly respecting used_archetypes (no duplicates in a reel)
+    for arch in ("phone", "flow", "step_tile", "podium", "collision"):
+        if arch != prev_archetype and arch not in used and has_whole_word(text_blob, _ARCHETYPE_KEYWORDS[arch]):
+            return arch
+
+    # Non-repeating fallback rotation across rich visual archetypes
+    fallbacks = ("phone", "flow", "step_tile", "podium", "checklist", "collision")
+    fresh = [a for a in fallbacks if a != prev_archetype and a not in used]
+    if fresh:
+        return fresh[0]
+    choices = [a for a in fallbacks if a != prev_archetype]
+    return rng.choice(choices) if choices else "step_tile"
+
+
+def build_scene_beats(scene_dur: float, emphasis_beats: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Split scenes into 2-3s visual beats so longer scenes get a distinct second beat."""
+    beats: list[dict[str, Any]] = [{"t_local": 0.0, "kind": "enter"}]
+    if scene_dur >= 3.1:
+        # Prefer aligning beat 2 near a mid-scene emphasis beat if one exists in [1.9, 3.2]
+        b2 = round(min(2.6, max(2.1, scene_dur * 0.48)), 2)
+        if emphasis_beats:
+            for eb in emphasis_beats:
+                tl = float(eb.get("t_local", 0.0))
+                if 1.8 <= tl <= min(3.3, scene_dur - 0.8):
+                    b2 = round(tl, 2)
+                    break
+        beats.append({"t_local": b2, "kind": "zoom_punch"})
+    if scene_dur >= 5.6:
+        b3 = round(min(scene_dur - 1.1, beats[-1]["t_local"] + 2.5), 2)
+        if b3 - beats[-1]["t_local"] >= 1.8:
+            beats.append({"t_local": b3, "kind": "angle_shift"})
+    return beats
+
+
 def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     """Run the Intelligent Cinematic Scene Engine over cfg['scenes'].
 
@@ -634,6 +834,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     prev_cam = ""
     prev_entrance = ""
     prev_tr = ""
+    prev_archetype = ""
+    used_archetypes: set[str] = set()
     used_queries: set[str] = set()
     category_counts: dict[str, int] = {c: 0 for c in SCENE_CATEGORIES}
     plans: list[dict[str, Any]] = []
@@ -657,6 +859,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                 transition = tr_order[tr_cursor % len(tr_order)]
             tr_cursor += 1
 
+        archetype = select_concept_archetype(sc, category, layout, idx, total, prev_archetype, rng, used_archetypes)
         emphasis = extract_emphasis_words(sc)
         visual_mode = decide_visual_mode(sc, layout, used_queries)
 
@@ -678,6 +881,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "category": category,
             "retention_stage": stage,
             "layout": layout,
+            "archetype": archetype,
+            "beats": build_scene_beats(float(sc.get("dur") or (1.85 if sc.get("type") == "cta" else 3.4))),
             "camera_motion": cam_motion,
             "text_entrance": text_entrance,
             "transition": transition,
@@ -701,6 +906,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                     break
 
         prev_layout = layout
+        prev_archetype = archetype
+        used_archetypes.add(archetype)
         prev_cam = cam_motion
         prev_entrance = text_entrance
         if idx > 0:
@@ -712,6 +919,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "category": category,
             "stage": stage,
             "layout": layout,
+            "archetype": archetype,
             "camera_motion": cam_motion,
             "visual_mode": visual_mode,
         })
@@ -757,4 +965,5 @@ def sync_scene_timings(cfg: dict[str, Any]) -> None:
         )
         plan["emphasis_beats"] = beats
         plan["pacing_beats"] = pacing
+        plan["beats"] = build_scene_beats(dur, beats)
         cursor += dur

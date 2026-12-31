@@ -49,7 +49,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/motifs.js", "templates/mascot.js",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/motifs.js", "templates/mascot.js", "templates/v3_motion.js", "templates/v3_motion.css",
         "lib/readersmix-logo.svg", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
@@ -216,7 +216,8 @@ def _render_chunk_worker(task):
                 ff.stdin.write(base64.b64decode(shot["data"]))
                 if i in sample_set:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
-                    samples.append({"t": round(t, 2), "boxes": boxes})
+                    cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
+                    samples.append({"t": round(t, 2), "boxes": boxes, "stage_coverage": cov, "text_safety": (pg.evaluate("window.getTextSafetyBoxes ? window.getTextSafetyBoxes() : null"))})
             if task.get("collect_events"):
                 events = pg.evaluate("window.EVENTS || []")
             b.close()
@@ -262,9 +263,13 @@ def render(cfg, out, workers=None):
             cdp = pg.context.new_cdp_session(pg)
             total_frames = int(round(cfg["dur"] * cap_fps))
             sample_frames = {0, min(total_frames - 1, int(round((cfg["endT"] + 0.6) * cap_fps)))}
-            step = max(1, int(round(1.25 * cap_fps)))
+            step = max(1, int(round(0.5 * cap_fps)))
             for fi in range(0, int(round(cfg["endT"] * cap_fps)), step):
                 sample_frames.add(fi)
+            if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+                # Include the closing CTA and the final frame in the v3 safe-area checks.
+                sample_frames.update(range(0, total_frames, step))
+                sample_frames.add(total_frames - 1)
 
             for i in range(total_frames):
                 t = i / cap_fps
@@ -273,7 +278,8 @@ def render(cfg, out, workers=None):
                 ff.stdin.write(base64.b64decode(shot["data"]))
                 if i in sample_frames:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
-                    samples.append({"t": round(t, 2), "boxes": boxes})
+                    cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
+                    samples.append({"t": round(t, 2), "boxes": boxes, "stage_coverage": cov, "text_safety": (pg.evaluate("window.getTextSafetyBoxes ? window.getTextSafetyBoxes() : null"))})
             events = pg.evaluate("window.EVENTS || []")
             b.close()
         ff.stdin.close()
@@ -288,9 +294,13 @@ def render(cfg, out, workers=None):
         eff_workers = min(n_workers, max(1, total_frames // 45))
 
         sample_frames = {0, min(total_frames - 1, int(round((end_t + 0.6) * cap_fps)))}
-        step = max(1, int(round(1.25 * cap_fps)))
+        step = max(1, int(round(0.5 * cap_fps)))
         for fi in range(0, int(round(end_t * cap_fps)), step):
             sample_frames.add(fi)
+        if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+            # Include the closing CTA and the final frame in the v3 safe-area checks.
+            sample_frames.update(range(0, total_frames, step))
+            sample_frames.add(total_frames - 1)
 
         tasks = []
         base_chunk = total_frames // eff_workers
@@ -386,7 +396,7 @@ def preview(cfg, out):
             png = pdir / f"p{idx}_{t:.2f}s.png"
             pg.screenshot(path=str(png), type="png")
             boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
-            samples.append({"t": t, "boxes": boxes})
+            samples.append({"t": t, "boxes": boxes, "stage_coverage": pg.evaluate("window.getStageCoverage ? window.getStageCoverage() : null"), "text_safety": pg.evaluate("window.getTextSafetyBoxes ? window.getTextSafetyBoxes() : null")})
             saved.append(png)
         b.close()
 

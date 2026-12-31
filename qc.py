@@ -68,13 +68,38 @@ def evaluate_layout_qc(layout_data):
     out_of_canvas = []
     out_of_safe = []
     overlaps = []
+    tiny_main_text = []
+    missing_main_text = []
+    empty_frames = []
+    has_font_metrics = False
+    has_coverage_metrics = False
+    MAIN_TEXT_IDS = {"title", "headline", "hero_text", "stat", "cta"}
 
     for sample in layout_data.get("samples", []):
         t = sample.get("t", 0)
         boxes = sample.get("boxes", [])
+        cov = sample.get("stage_coverage")
+        if cov is not None:
+            has_coverage_metrics = True
+            try:
+                if float(cov) < 0.35:
+                    empty_frames.append(f"t={t:.1f}s coverage={float(cov)*100:.1f}%")
+            except (TypeError, ValueError):
+                pass
+        sample_has_main = False
         for b in boxes:
             txt = b.get("text", "")
             lbl = b.get("label") or b.get("id") or "?"
+            if lbl in MAIN_TEXT_IDS:
+                sample_has_main = True
+                fs = b.get("fontSize")
+                if fs is not None:
+                    has_font_metrics = True
+                    try:
+                        if float(fs) < 48.0:
+                            tiny_main_text.append(f"t={t:.1f}s {lbl}={float(fs):.0f}px")
+                    except (TypeError, ValueError):
+                        pass
             if not txt.strip() or "undefined" in txt or "NaN" in txt:
                 bad_strings.append(f"t={t:.1f}s {lbl}={txt!r}")
             x, y, w, h = b["x"], b["y"], b["w"], b["h"]
@@ -87,6 +112,8 @@ def evaluate_layout_qc(layout_data):
             if x + w > 1015 and y < 1540 and y + h > 950:
                 out_of_safe.append(f"t={t:.1f}s {lbl} right={x+w:.0f}")
 
+        if (has_font_metrics or sample.get("stage_coverage") is not None) and not sample_has_main:
+            missing_main_text.append(f"t={t:.1f}s no main text")
         # Pairwise overlap check on the same frame
         for i in range(len(boxes)):
             a = boxes[i]
@@ -131,6 +158,26 @@ def evaluate_layout_qc(layout_data):
             "all captions inside safe zone" if not cap_bad else "; ".join(cap_bad[:3]),
         ))
 
+    strict_samples = [s for s in layout_data.get("samples", []) if isinstance(s.get("text_safety"), dict)]
+    if strict_samples:
+        violations = []
+        for sample in strict_samples:
+            safety = sample["text_safety"]
+            top = float(safety.get("top", 312))
+            for b in safety.get("boxes", []):
+                x, y, w, h = b["x"], b["y"], b["w"], b["h"]
+                if x < 60 or x + w > 1020 or y < top or y + h > 1565 or b.get("clipped"):
+                    violations.append(
+                        f"t={sample.get('t', 0):.1f}s {b.get('kind', 'text')} {b.get('text', '')!r} "
+                        f"({x:.0f},{y:.0f})..({x+w:.0f},{y+h:.0f})" + (" clipped" if b.get("clipped") else "")
+                    )
+        res.append((
+            "all text inside safe area",
+            "FAIL" if violations else "PASS",
+            f"{len(violations)} violation(s): " + "; ".join(violations[:4]) if violations
+            else f"all visible text within x=60..1020, below top chrome, y<=1565 ({len(strict_samples)} samples)",
+        ))
+
     # First-frame text check
     first = next((s for s in layout_data.get("samples", []) if s.get("t", 99) <= 0.05), None)
     has_f0_text = bool(first and first.get("boxes"))
@@ -139,6 +186,24 @@ def evaluate_layout_qc(layout_data):
         "PASS" if has_f0_text else "FAIL",
         f"{len(first['boxes'])} text box(es) at t=0" if has_f0_text else "no text box at t=0",
     ))
+    if has_font_metrics:
+        res.append((
+            "main text readable (>=48px)",
+            "PASS" if not tiny_main_text else "FAIL",
+            "all main text >= 48px" if not tiny_main_text else "; ".join(tiny_main_text[:3]),
+        ))
+    if has_font_metrics or has_coverage_metrics:
+        res.append((
+            "main text present on every scene",
+            "PASS" if not missing_main_text else "FAIL",
+            "all scenes have main text" if not missing_main_text else "; ".join(missing_main_text[:3]),
+        ))
+    if has_coverage_metrics:
+        res.append((
+            "frame visually filled",
+            "PASS" if not empty_frames else "FAIL",
+            "stage coverage >= 35%" if not empty_frames else "; ".join(empty_frames[:3]),
+        ))
     return res
 
 
