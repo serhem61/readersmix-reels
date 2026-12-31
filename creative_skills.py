@@ -100,3 +100,23 @@ def resolve_svg(registry: dict[str, Any], metaphor: str, *, role: str,
                 and (skill["numeric_policy"] != "verified_only" or has_verified_quantity)):
             return skill["id"]
     return None
+
+
+def select_composition(text: str, role: str, duration: float) -> str | None:
+    """Bounded semantic routing: require evidence for every depicted object."""
+    if role not in {"hook", "develop", "hold"} or duration < 1.5:
+        return None
+    # Local import avoids a circular import during director startup.
+    from director import normalize_ar, tokenize_normalized
+    normalized = normalize_ar(text)
+    tokens = set(tokenize_normalized(text))
+    phone = tokens.intersection({"هاتف", "جوال", "phone", "mobile"})
+    reading = tokens.intersection({"قراءه", "قراءتك", "تقرأ", "تقرا", "كتاب", "مطالعه", "reading", "read"})
+    distraction = tokens.intersection({"تشتيت", "تشتت", "مشتت", "يقاطع", "يشتت", "تشتتك", "distraction", "distracts"})
+    if phone and reading and distraction:
+        return "attention_conflict"
+    recall = any(p in normalized for p in ("استرجاع نشط", "استرجاع النشط", "اختبر نفسك", "active recall", "retrieval practice"))
+    comparison = any(p in normalized for p in ("بدلا من", "مقارنه", "مقابل", "instead of", "versus"))
+    if recall and reading and comparison:
+        return "recall_comparison"
+    return None
