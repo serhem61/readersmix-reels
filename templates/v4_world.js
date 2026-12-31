@@ -256,7 +256,7 @@
   function compositionForBeat(beat, index, progress) {
     const base = baseCompositionForBeat(beat, index, progress);
     if (beat.visual_fit === "compact" && !beat.is_cta &&
-        ["memory_decay","active_recall","spaced_review","attention_conflict","recall_comparison"].includes(beat.composition_id || beat.metaphor)) {
+        ["memory_decay","active_recall","spaced_review","attention_conflict","recall_comparison","device_security","saving_wallet","historical_records"].includes(beat.composition_id || beat.metaphor)) {
       return {...base, scale:base.scale*0.86};
     }
     return base;
@@ -272,6 +272,9 @@
       return { name:"editorial", x:0, y:-194, scale:0.96, headlineTop:1126 };
     if (beat.composition_id === "recall_comparison")
       return { name:"contrast", x:0, y:15, scale:1.06, headlineTop:316 };
+    if (beat.composition_id === "device_security") return {name:"focus",x:0,y:-5,scale:1.03,headlineTop:316};
+    if (beat.composition_id === "saving_wallet") return {name:"growth",x:0,y:-30,scale:1.02,headlineTop:350};
+    if (beat.composition_id === "historical_records") return {name:"editorial",x:0,y:-20,scale:1.02,headlineTop:316};
     const narrative = {
       memory_decay: {name:"editorial", x:0, y:12, scale:1.05, headlineTop:316},
       active_recall: {name:"contrast", x:0, y:32, scale:1.08, headlineTop:316},
