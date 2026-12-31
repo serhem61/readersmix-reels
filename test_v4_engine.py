@@ -1,0 +1,612 @@
+#!/usr/bin/env python3
+"""Real-behavior tests for Readers Mix Reels v4 Continuous World Engine."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import audio
+import director
+import scene_engine
+import styles
+import tts
+import writer
+
+ROOT = Path(__file__).resolve().parent
+
+
+class TestV4DirectorAndSchema(unittest.TestCase):
+    def test_metaphor_catalog_and_lexicon_scale_and_js_parity(self):
+        self.assertGreaterEqual(len(director.METAPHOR_CATALOG), 40)
+        self.assertGreaterEqual(len(director.ARABIC_METAPHOR_LEXICON), 300)
+        js_src = (ROOT / "templates" / "v4_metaphors.js").read_text(encoding="utf-8")
+        for m in director.METAPHOR_CATALOG:
+            self.assertRegex(
+                js_src,
+                rf"\b{re.escape(m)}\s*\(",
+                f"Metaphor {m!r} missing renderer in templates/v4_metaphors.js",
+            )
+
+    def test_fallback_whole_word_mapping_and_no_substring_bugs(self):
+        # Arabic semantic accuracy with proclitics/suffixes
+        cases = [
+            ("ماذا يحدث لعقلك كل يوم", "brain"),
+            ("تنشط خلايا الدماغ وتبني الوصلات العصبية", "neurons"),
+            ("ترفع تركيزك بدقة", "lens_target"),
+            ("تقوي ذاكرتك الحديدية", "vault_lock"),
+            ("حل أصعب المشكلات", "knot_untangle"),
+            ("الصمت والهدوء العميق", "water_ripples"),
+            ("ادخار أموالك وبناء الثروة", "money_growth"),
+        ]
+        for text, expected in cases:
+            ranked = director.score_metaphors_for_text(text)
+            top3 = [m for m, _ in ranked[:3]]
+            self.assertIn(expected, top3, f"Expected {expected!r} in top 3 for {text!r}, got {top3}")
+
+        # No substring collision ("happy" contains "app" -> must NOT trigger phone_distraction)
+        ranked_happy = director.score_metaphors_for_text("I feel happy today")
+        self.assertNotIn("phone_distraction", [m for m, _ in ranked_happy])
+
+    def test_zero_invented_numbers_gate_in_storyboard_and_fallback(self):
+        cfg = {
+            "template": "pro",
+            "title": "قوة الهدوء",
+            "scenes": [
+                {"type": "hook", "title": "قوة الهدوء", "narr": "الهدوء يمنحك وضوحًا في التفكير.", "start": 0.0, "end": 3.5},
+                {"type": "stat", "title": "أثر الصمت", "narr": "الصمت يجعل حضورك أقوى بلا أرقام.", "start": 3.5, "end": 7.0},
+                {"type": "cta", "title": "تابع ريدرز ميكس", "narr": "تابع ريدرز ميكس اليوم.", "start": 7.0, "end": 9.5},
+            ],
+            "storyboard": [
+                {
+                    "scene_index": 0,
+                    "text_span": "الهدوء يمنحك وضوحًا",
+                    "metaphor": "brain",
+                    "params": {"number": "100%", "label": "نجاح 99%"},
+                    "camera": {"move": "push_in", "zoom": 1.1},
+                    "transition": "slam_in",
+                },
+                {
+                    "scene_index": 1,
+                    "text_span": "الصمت يجعل حضورك أقوى",
+                    "metaphor": "stat_callout",
+                    "params": {"number": "100", "unit": "%"},
+                    "camera": {"move": "push_in"},
+                    "transition": "morph",
+                },
+            ],
+        }
+        sb = director.plan_storyboard(cfg)
+        b0, b1 = sb["beats"][0], sb["beats"][1]
+        self.assertNotIn("number", b0["params"])
+        self.assertNotIn("label", b0["params"])
+        self.assertNotEqual(b1["metaphor"], "stat_callout")
+        self.assertNotIn("number", b1["params"])
+
+    def test_real_script_numbers_and_half_hour_clock_preserved(self):
+        cfg = {
+            "template": "pro",
+            "title": "القراءة والادخار",
+            "scenes": [
+                {"type": "hook", "title": "نصف ساعة يوميًا", "narr": "ماذا يحدث لعقلك لو قرأت نصف ساعة كل يوم؟", "start": 0.0, "end": 4.0},
+                {"type": "stat", "title": "قاعدة 20 بالمئة", "value": 20, "suffix": "%", "narr": "ادخر 20 بالمئة من دخلك.", "start": 4.0, "end": 7.5},
+                {"type": "cta", "title": "تابعنا", "narr": "تابع ريدرز ميكس.", "start": 7.5, "end": 10.0},
+            ],
+        }
+        sb = director.plan_storyboard(cfg)
+        self.assertEqual(sb["beats"][0]["params"].get("clock_minutes"), 30)
+        self.assertEqual(sb["beats"][1]["metaphor"], "stat_callout")
+        self.assertEqual(sb["beats"][1]["params"].get("number"), "20%")
+
+    def test_storyboard_validation_drops_invalid_and_clamps_camera(self):
+        self.assertIsNone(director.validate_storyboard_entry("bad"))
+        self.assertIsNone(director.validate_storyboard_entry({"metaphor": "nonexistent_widget"}))
+        valid = director.validate_storyboard_entry({
+            "scene_index": 0,
+            "metaphor": "neurons",
+            "camera": {"move": "push_in", "zoom": 9.9, "pan_x": 999, "tilt": -99},
+            "transition": "swipe_left",  # invalid -> stripped
+            "sfx": ["sparkle", "bogus_sfx"],
+        })
+        self.assertIsNotNone(valid)
+        self.assertLessEqual(valid["camera"]["zoom"], 1.22)
+        self.assertLessEqual(valid["camera"]["pan_x"], 36.0)
+        self.assertGreaterEqual(valid["camera"]["tilt"], -2.5)
+        self.assertEqual(valid["transition"], "")
+        self.assertEqual(valid["sfx"], ["sparkle"])
+
+    def test_fallback_splits_long_scenes_and_prevents_repetition(self):
+        cfg = {
+            "template": "pro",
+            "title": "فوائد القراءة",
+            "scenes": [
+                {"type": "hook", "title": "ماذا يحدث لعقلك؟", "narr": "هل تعلم ماذا يحدث لعقلك لو قرأت نصف ساعة كل يوم؟", "start": 0.0, "end": 5.0},
+                {"type": "checklist", "title": "ثلاث فوائد", "narr": "ترفع تركيزك، تقوي ذاكرتك الحديدية، وتضاعف قدرتك الفائقة على حل أصعب المشكلات.", "start": 5.0, "end": 13.0},
+                {"type": "cta", "title": "تابعنا", "narr": "تابع ريدرز ميكس اليوم.", "start": 13.0, "end": 16.0},
+            ],
+        }
+        sb = director.plan_storyboard(cfg)
+        self.assertGreaterEqual(len(sb["beats"]), 5)
+        metas = [b["metaphor"] for b in sb["beats"]]
+        self.assertEqual(len(metas), len(set(metas)), f"Repeated metaphors in reel: {metas}")
+        self.assertEqual(metas[-1], "cta_arcs")
+
+    def test_writer_schema_preserves_valid_storyboard_without_extra_calls(self):
+        self.assertIn('"storyboard"', writer.SYSTEM_PROMPT)
+        self.assertNotIn('"mascot"', writer.SYSTEM_PROMPT)
+        raw = {
+            "title": "قوة القراءة",
+            "inferred_goal": "تعليمي",
+            "style": "cinematic_dark",
+            "pack": "mind",
+            "music": "cinematic",
+            "scenes": [
+                {"type": "hook", "title": "نصف ساعة", "narr": "ماذا يحدث لعقلك لو قرأت نصف ساعة؟", "image_query": "dark brain glow"},
+                {"type": "cta", "title": "تابع ريدرز ميكس", "narr": "تابع ريدرز ميكس اليوم."},
+            ],
+            "storyboard": [
+                {"scene_index": 0, "metaphor": "brain", "text_span": "نصف ساعة", "transition": "slam_in"},
+                {"scene_index": 0, "metaphor": "invalid_xyz"},
+                {"scene_index": 1, "metaphor": "cta_arcs", "transition": "draw_on"},
+            ],
+        }
+        norm = writer.normalize_config(raw, job_id="test-v4", topic="قوة القراءة", duration="short", voice="ar-SA-HamedNeural", music="auto")
+        self.assertIn("storyboard", norm)
+        self.assertEqual(len(norm["storyboard"]), 2)
+        self.assertEqual([e["metaphor"] for e in norm["storyboard"]], ["brain", "cta_arcs"])
+
+
+class TestV4AudioAndBrowser(unittest.TestCase):
+    def test_procedural_v4_sfx_events_build_cleanly(self):
+        events = [
+            {"k": "hit", "t": 0.05},
+            {"k": "whoosh", "t": 0.25},
+            {"k": "riser", "t": 0.60, "d": 0.35},
+            {"k": "sparkle", "t": 1.10},
+            {"k": "tick", "t": 1.40},
+            {"k": "thud", "t": 1.70},
+            {"k": "click", "t": 2.00},
+            {"k": "morph", "t": 2.30},
+            {"k": "sonic_logo", "t": 2.70},
+            {"k": "cta", "t": 2.85},
+        ]
+        cfg = {"template": "pro", "dur": 4.0, "endT": 2.7, "pack": "mind", "music": "off", "sfx": "soft"}
+        with tempfile.TemporaryDirectory() as td:
+            wav = Path(td) / "v4_sfx.wav"
+            audio.build(events, cfg, wav)
+            self.assertTrue(wav.exists())
+            self.assertGreater(wav.stat().st_size, 44000)
+
+    def test_playwright_determinism_safe_areas_and_no_carousel_chrome(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("CI"):
+                self.fail("playwright not installed in CI")
+            self.skipTest("playwright not installed")
+
+        cfg = {
+            "name": "test-v4-det",
+            "title": "ماذا يحدث لعقلك لو قرأت نصف ساعة يوميًا",
+            "template": "pro",
+            "style": "cinematic_dark",
+            "scenes": [
+                {"type": "hook", "title": "ماذا يحدث لعقلك؟", "narr": "هل تعلم ماذا يحدث لعقلك لو قرأت نصف ساعة كل يوم؟"},
+                {"type": "image", "title": "وصلات عصبية", "narr": "القراءة اليومية تنشط خلايا الدماغ وتبني آلاف الوصلات العصبية الجديدة."},
+                {"type": "cta", "title": "تابع ريدرز ميكس", "narr": "تابع ريدرز ميكس وابدأ رحلتك اليوم!"},
+            ],
+        }
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        cfg["_tts"] = tts._offline_fallback(cfg["scenes"])
+        cfg["captions"] = cfg["_tts"]["captions"]
+        scene_engine.sync_scene_timings(cfg)
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"]
+            )
+            pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+            errs = []
+            pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+            pg.goto((ROOT / "templates" / "pro.html").as_uri())
+            pg.wait_for_function("window.READY===true", timeout=15000)
+
+            # 1. Determinism: exact same frame bytes at t=2.25 after seeking away and back
+            pg.evaluate("setT(2.25)")
+            shot_a = pg.screenshot(type="png")
+            pg.evaluate("setT(6.50)")
+            pg.evaluate("setT(2.25)")
+            shot_b = pg.screenshot(type="png")
+            self.assertEqual(shot_a, shot_b, "setT(t) must be 100% deterministic across seeks")
+
+            # 2. No slide counter (1/3 etc.) anywhere in visible text
+            body_txt = pg.evaluate("document.body.innerText")
+            self.assertNotRegex(body_txt, r"\b\d+/\d+\b", f"Found slide counter in v4 DOM: {body_txt}")
+
+            # 3. Safe areas & zero clipped text across all beats
+            for b in cfg["_v4_storyboard"]["beats"]:
+                t_mid = (b["start"] + b["end"]) / 2.0
+                pg.evaluate(f"setT({t_mid:.3f})")
+                safety = pg.evaluate("window.getTextSafetyBoxes()")
+                cov = pg.evaluate("window.getStageCoverage()")
+                self.assertGreaterEqual(cov, 0.35, f"Low stage coverage at t={t_mid}: {cov}")
+                for box in safety["boxes"]:
+                    self.assertFalse(box["clipped"], f"Clipped text at t={t_mid}: {box}")
+                    self.assertGreaterEqual(box["x"], 60, f"Left safe violation: {box}")
+                    self.assertLessEqual(box["x"] + box["w"], 1020, f"Right safe violation: {box}")
+                    self.assertGreaterEqual(box["y"], 312, f"Top safe violation: {box}")
+                    self.assertLessEqual(box["y"] + box["h"], 1565, f"Bottom safe violation: {box}")
+
+            self.assertEqual(errs, [], f"Console/page errors: {errs}")
+            browser.close()
+
+
+    def test_official_logo_svg_silhouette_iou(self):
+        """Verify lib/readersmix-logo.svg matches the exact official Readers Mix logo silhouette (IoU >= 0.92)."""
+        svg_path = ROOT / "lib" / "readersmix-logo.svg"
+        svg_txt = svg_path.read_text(encoding="utf-8")
+        # Structural check: exactly 1 circle (dot) + 2 butt-ended 300-deg arcs, no extra rings
+        self.assertEqual(len(re.findall(r"<circle\b", svg_txt)), 1)
+        self.assertEqual(len(re.findall(r"<path\b", svg_txt)), 2)
+        self.assertIn('stroke-linecap="butt"', svg_txt)
+        # Watermark in pro.html must reference the single canonical SVG
+        pro_html = (ROOT / "templates" / "pro.html").read_text(encoding="utf-8")
+        self.assertIn("../lib/readersmix-logo.svg", pro_html)
+
+        official_png = ROOT / "tests" / "fixtures" / "readersmix-logo-official.png"
+        self.assertTrue(official_png.is_file(), f"Missing official logo test fixture: {official_png}")
+
+        import numpy as np
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as td:
+            rendered = Path(td) / "logo.png"
+            with sync_playwright() as p:
+                b = p.chromium.launch(args=["--disable-dev-shm-usage", "--disable-gpu"])
+                pg = b.new_page(viewport={"width": 400, "height": 400})
+                pg.set_content(f'<html><body style="margin:0;background:transparent">{svg_txt.replace("<svg ", "<svg width=400 height=400 ")}</body></html>')
+                pg.screenshot(path=str(rendered), omit_background=True)
+                b.close()
+
+            def to_mask(path, size=320):
+                im = Image.open(path).convert("RGBA")
+                m = np.array(im)[:, :, 3] > 128
+                ys, xs = np.where(m)
+                cropped = im.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+                w, h = cropped.size
+                scale = (size - 16) / max(w, h)
+                nw, nh = int(round(w * scale)), int(round(h * scale))
+                res = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+                canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+                canvas.paste(res, ((size - nw) // 2, (size - nh) // 2))
+                return np.array(canvas)[:, :, 3] > 128
+
+            m_png = to_mask(official_png)
+            m_svg = to_mask(rendered)
+            iou = float(np.logical_and(m_png, m_svg).sum()) / float(np.logical_or(m_png, m_svg).sum())
+            self.assertGreaterEqual(iou, 0.92, f"Logo SVG silhouette IoU too low: {iou:.4f} < 0.92")
+
+    def test_official_logo_is_flat_official_color(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring((ROOT / "lib" / "readersmix-logo.svg").read_text(encoding="utf-8"))
+        tags = [el.tag.split("}")[-1] for el in root.iter()]
+        self.assertNotIn("linearGradient", tags)
+        self.assertNotIn("radialGradient", tags)
+        self.assertNotIn("filter", tags)
+        self.assertNotIn("url(", ET.tostring(root, encoding="unicode"))
+        for el in root.iter():
+            tag = el.tag.split("}")[-1]
+            if tag == "circle":
+                self.assertEqual(el.attrib.get("fill"), "#62A939")
+            elif tag == "path":
+                self.assertEqual(el.attrib.get("stroke"), "#62A939")
+
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("CI"):
+                self.fail("playwright not installed in CI")
+            self.skipTest("playwright not installed")
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                cfg = {"template": "pro", "title": "اختبار الشعار", "scenes": [
+                    {"type": "cta", "title": "تابع ريدرز ميكس", "narr": "تابع ريدرز ميكس", "start": 0, "end": 4}
+                ]}
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+                for t in (0.4, 1.2, 3.9):
+                    pg.evaluate(f"setT({t})")
+                    result = pg.evaluate("""() => {
+                      const groups=[...document.querySelectorAll('[data-official-logo="cta"]')];
+                      return groups.map(g => ({
+                        grad: g.querySelectorAll('linearGradient,radialGradient').length,
+                        shapes:[...g.querySelectorAll('circle,path')].map(el => {
+                          const cs=getComputedStyle(el);
+                          return {tag:el.tagName, fill:cs.fill, stroke:cs.stroke, filter:el.getAttribute('filter')};
+                        })
+                      }));
+                    }""")
+                    self.assertGreater(len(result), 0)
+                    flat = "rgb(98, 169, 57)"
+                    for g in result:
+                        self.assertEqual(g["grad"], 0)
+                        for sh in g["shapes"]:
+                            self.assertIsNone(sh["filter"])
+                            if sh["tag"] == "circle":
+                                self.assertEqual(sh["fill"], flat)
+                                self.assertEqual(sh["stroke"], "none")
+                            else:
+                                self.assertEqual(sh["stroke"], flat)
+                                self.assertEqual(sh["fill"], "none")
+                wm = pg.evaluate("""async () => {
+                  const img=document.querySelector('#v4-watermark img');
+                  await img.decode();
+                  const c=document.createElement('canvas'); c.width=100; c.height=100;
+                  const x=c.getContext('2d'); x.drawImage(img,0,0,100,100);
+                  return {src:img.getAttribute('src'), opacity:getComputedStyle(img).opacity,
+                          parentOpacity:getComputedStyle(img.parentElement).opacity,
+                          filter:getComputedStyle(img).filter,
+                          center:[...x.getImageData(50,52,1,1).data],
+                          arc:[...x.getImageData(50,29,1,1).data]};
+                }""")
+                self.assertEqual(wm["src"], "../lib/readersmix-logo.svg")
+                self.assertEqual(wm["opacity"], "1")
+                self.assertEqual(wm["parentOpacity"], "1")
+                self.assertEqual(wm["filter"], "none")
+                self.assertEqual(wm["center"], [98, 169, 57, 255])
+                self.assertEqual(wm["arc"], [98, 169, 57, 255])
+
+                # Legacy brand helpers and signal intro must use the same flat color.
+                pg.add_script_tag(path=str(ROOT / "templates" / "brand.js"))
+                pg.add_script_tag(path=str(ROOT / "templates" / "mascot.js"))
+                legacy = pg.evaluate("""async () => {
+                  const out=[];
+                  for (const mode of ['fallback','mascot']) {
+                    const c=document.createElement('canvas'); c.width=400; c.height=400;
+                    const x=c.getContext('2d');
+                    if(mode==='fallback'){ BRAND.logoImg=null; BRAND.drawLogo(x,200,200,400,'brand'); }
+                    else { BRAND.logoImg=null; RMMascot.drawLogoArcs(x,200,200,180,1,1); }
+                    const d=x.getImageData(0,0,400,400).data;
+                    const colors=new Set();
+                    for(let i=0;i<d.length;i+=4){
+                      if(d[i+3]===255) colors.add(d[i]+','+d[i+1]+','+d[i+2]);
+                    }
+                    out.push([...colors]);
+                  }
+                  return out;
+                }""")
+                for colors in legacy:
+                    self.assertEqual(colors, ["98,169,57"])
+            finally:
+                browser.close()
+
+    def test_cta_cursor_never_covers_follow_button_text(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("CI"):
+                self.fail("playwright not installed in CI")
+            self.skipTest("playwright not installed")
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                cfg = {"template": "pro", "title": "تابع ريدرز ميكس", "scenes": [
+                    {"type": "cta", "title": "تابع ريدرز ميكس", "narr": "تابع ريدرز ميكس، وابدأ رحلتك اليوم!", "start": 0, "end": 4}
+                ]}
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+
+                seen = set()
+                after_click = 0
+                clicked_edge = 0
+                final_cursors = None
+                for i in range(80):
+                    pg.evaluate(f"setT({i * 0.05:.2f})")
+                    rows = pg.evaluate("""() => {
+                      const box = el => {
+                        const r=el.getBoundingClientRect();
+                        return {l:r.left,t:r.top,r:r.right,b:r.bottom};
+                      };
+                      return [...document.querySelectorAll('[data-cta-button="text"]')].map(text => {
+                        const svg=text.ownerSVGElement;
+                        const cursor=svg.querySelector('[data-cta-cursor] polygon');
+                        const button=svg.querySelector('[data-cta-button="bg"]');
+                        let tip=null;
+                        if(cursor){
+                          const pt=cursor.ownerSVGElement.createSVGPoint();
+                          const q=pt.matrixTransform(cursor.getScreenCTM());
+                          tip={x:q.x,y:q.y};
+                        }
+                        const bb=text.getBBox(), bg=button.getBBox();
+                        return {
+                          label:text.textContent.trim(), text:box(text), button:box(button),
+                          cursor:cursor ? box(cursor) : null, tip,
+                          local:{l:bb.x,r:bb.x+bb.width,t:bb.y,b:bb.y+bb.height},
+                          localButton:{l:bg.x,r:bg.x+bg.width,t:bg.y,b:bg.y+bg.height},
+                          opacity:Number(text.parentElement.getAttribute('opacity'))
+                        };
+                      });
+                    }""")
+                    self.assertGreater(len(rows), 0, f"CTA missing at {i * .05:.2f}s")
+                    for row in rows:
+                        seen.add(row["label"])
+                        if row["cursor"]:
+                            a, b = row["cursor"], row["text"]
+                            intersects = a["l"] < b["r"] and a["r"] > b["l"] and a["t"] < b["b"] and a["b"] > b["t"]
+                            self.assertFalse(intersects, f"Cursor covers CTA text at {i * .05:.2f}s: {row}")
+                            if row["label"] == "تمت المتابعة ✓":
+                                after_click += 1
+                            if not row["label"].endswith("✓") and row["tip"]:
+                                x, y = row["tip"]["x"], row["tip"]["y"]
+                                bt = row["button"]
+                                if bt["l"] <= x <= bt["r"] and bt["t"] <= y <= bt["b"]:
+                                    self.assertGreater(x, row["text"]["r"])
+                                    clicked_edge += 1
+                        if row["opacity"] > 0.5:
+                            a, b = row["local"], row["localButton"]
+                            self.assertGreaterEqual(a["l"], b["l"] + 16, str(row))
+                            self.assertLessEqual(a["r"], b["r"] - 16, str(row))
+                            self.assertGreaterEqual(a["t"], b["t"], str(row))
+                            self.assertLessEqual(a["b"], b["b"], str(row))
+                        if i == 79:
+                            final_cursors = [r for r in rows if r["cursor"] is not None]
+                self.assertEqual(seen, {"تابع الآن", "تمت المتابعة ✓"})
+                self.assertGreater(after_click, 0)
+                self.assertGreater(clicked_edge, 0)
+                self.assertEqual(final_cursors, [])
+            finally:
+                browser.close()
+
+class TestV4NarrationGrounding(unittest.TestCase):
+    def plan(self, narration, entries=None, **extra):
+        entry = {"scene_index": 0, "metaphor": "stat_callout", "text_span": narration}
+        provided = entries if entries is not None else [{}]
+        sb = [dict(entry, **e) for e in provided]
+        scene = {"type": "stat", "title": narration, "narr": narration, "start": 0, "end": 4}
+        scene.update(extra.pop("scene", {}))
+        cfg = {"template": "pro", "scenes": [scene], "storyboard": sb}
+        cfg.update(extra)
+        return cfg, director.plan_storyboard(cfg)["beats"]
+
+    def test_invented_headline_numbers_fall_back_to_narration(self):
+        narr = "القراءة اليومية تنشط خلايا الدماغ"
+        for invented in ("100 طريقة", "١٠٠ طريقة", "۱۰۰ طريقة", "عشرة أسرار", "مئة فائدة",
+                         "ألف فرصة", "مليون نتيجة", "نصف الوقت", "ربع الجهد"):
+            with self.subTest(invented=invented):
+                _, beats = self.plan(narr, [{"metaphor": "brain", "headline": invented}])
+                self.assertEqual(beats[0]["headline"], narr)
+
+    def test_unit_is_derived_from_the_verified_number_context(self):
+        _, beats = self.plan("استمر لمدة 100 يوم.", [{"headline": "100 يوم", "params": {"number": 100, "unit": "مليون"}}])
+        self.assertEqual(beats[0]["params"]["number"], "100")
+        self.assertEqual(beats[0]["params"]["unit"], "يوم")
+
+        _, beats = self.plan("استمر لمدة 100 يوم ثم ادفع 5 دولارات.", [{"params": {"number": 100, "unit": "دولارات"}}])
+        self.assertEqual(beats[0]["params"]["unit"], "يوم")
+
+        _, beats = self.plan("الرقم المفضل لديك هو 7.", [{"params": {"number": 7, "unit": "مليون"}}])
+        self.assertNotIn("unit", beats[0]["params"])
+
+        _, beats = self.plan("استمر لمدة 100 يوم.", [{"headline": "100 مليون"}])
+        self.assertEqual(beats[0]["headline"], "استمر لمدة 100 يوم")
+
+    def test_text_span_must_be_normalized_substring_of_scene_narration(self):
+        narr = "هل تعلم ماذا يحدث لعقلك لو قرأت نصف ساعة كل يوم؟"
+        _, beats = self.plan(narr, [{"metaphor": "brain", "text_span": "احفظ 1000 دولار في البنك", "headline": "1000 دولار"}])
+        self.assertEqual(beats[0]["text_span"], narr)
+        self.assertEqual(beats[0]["headline"], director._narration_headline(narr))
+
+        _, beats = self.plan("اقرأ ٣ كتب، ثم استرح.", [{"metaphor": "book_open", "text_span": "اقرأ 3 كتب"}])
+        self.assertEqual(beats[0]["text_span"], "اقرأ 3 كتب")
+
+        _, beats = self.plan("اقرأ 110 صفحة.", [{"metaphor": "book_open", "text_span": "10 صفحة"}])
+        self.assertEqual(beats[0]["text_span"], "اقرأ 110 صفحة.")
+
+    def test_unsupported_percentage_is_rejected(self):
+        narr = "اقرأ 20 صفحة كل يوم وادخر 5 بالمئة"
+        _, beats = self.plan(narr, [{
+            "headline": "20%",
+            "text_span": "اقرأ 20% صفحة كل يوم",
+            "params": {
+                "number": "20%",
+                "unit": "%",
+                "label": "٢٠٪",
+                "items": ["20 بالمئة", "20 صفحة"],
+            },
+        }])
+        b = beats[0]
+        self.assertEqual(b["headline"], director._narration_headline(narr))
+        self.assertNotIn("20%", b["headline"])
+        self.assertEqual(b["text_span"], narr)
+        self.assertEqual(b["params"]["number"], "20")
+        self.assertEqual(b["params"]["unit"], "صفحة")
+        self.assertNotIn("label", b["params"])
+        self.assertEqual(b["params"]["items"], ["20 صفحة"])
+
+        _, beats = self.plan("ادخر 20 بالمئة من دخلك.", [{
+            "headline": "ادخر ٢٠٪", "params": {"number": "20%", "unit": "%"}
+        }])
+        self.assertEqual(beats[0]["headline"], "ادخر ٢٠٪")
+        self.assertEqual(beats[0]["params"]["number"], "20%")
+
+    def test_other_scenes_and_titles_cannot_authorize_numbers(self):
+        cfg = {
+            "scenes": [
+                {"type": "hook", "narr": "اقرأ كل يوم", "title": "100 كتاب", "value": 100, "start": 0, "end": 3},
+                {"type": "cta", "narr": "تابعنا الآن", "title": "تابعنا خلال 7 أيام", "start": 3, "end": 6, "value": 7},
+                {"type": "image", "narr": "ادخر 100 دولار", "start": 6, "end": 9},
+            ],
+            "storyboard": [
+                {"scene_index": 0, "metaphor": "brain", "text_span": "اقرأ كل يوم", "headline": "100 كتاب",
+                 "params": {"number": 100, "unit": "كتاب", "label": "مليون", "items": ["ربع"],
+                            "clock_minutes": 99, "emphasis": ["100"]}, "emphasis": ["100"]},
+            ],
+        }
+        beats = director.plan_storyboard(cfg)["beats"]
+        self.assertEqual(beats[0]["headline"], "اقرأ كل يوم")
+        self.assertEqual(beats[0]["params"], {})
+        self.assertNotIn("100", beats[0]["emphasis"])
+        self.assertEqual(beats[1]["headline"], "تابعنا الآن")
+
+    def test_captions_and_character_text_are_grounded(self):
+        narr = "اقرأ كل يوم لتحافظ على تركيزك"
+        cfg, _ = self.plan(narr, [{"metaphor": "brain"}],
+            captions=[
+                {"start": 0, "end": 1, "text": "اقرأ 99 كتاب"},
+                {"start": 1, "end": 2, "words": [{"text": "مليون", "start": 1, "end": 2}]},
+                {"start": 2, "end": 3, "text": "اقرأ كل يوم"},
+            ],
+            _tts={"words": [{"word": "٨٨٪", "start": 0, "end": 1}]},
+            scene={"animation": {
+                "characters": [{"label": "10 أشخاص"}, {"label": "قارئ"}],
+                "props": [{"kind": "speech", "text": "نجاح كامل 100%"}],
+            }},
+        )
+        for caption in cfg["captions"]:
+            self.assertTrue(director.quantities_supported(director._caption_text(caption), narr))
+        self.assertEqual(cfg["captions"][2]["text"], "اقرأ كل يوم")
+        self.assertTrue(director.quantities_supported(cfg["_tts"]["words"][0]["word"], narr))
+        anim = cfg["scenes"][0]["animation"]
+        self.assertEqual(anim["characters"][0]["label"], "")
+        self.assertEqual(anim["characters"][1]["label"], "قارئ")
+        self.assertEqual(anim["props"][0]["text"], "")
+
+    def test_browser_does_not_render_invented_quantities(self):
+        from playwright.sync_api import sync_playwright
+        narr = "استمر لمدة 100 يوم"
+        cfg, _ = self.plan(narr, [{
+            "headline": "100% نجاح",
+            "params": {"number": 100, "unit": "مليون"},
+        }], captions=[{"start": 0, "end": 4, "text": "ربح 500 دولار"}])
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true")
+                pg.evaluate("setT(2)")
+                text = pg.locator("#v4-stage").text_content()
+                self.assertIn("100", text)
+                self.assertIn("يوم", text)
+                for bad in ("100%", "مليون", "500"):
+                    self.assertNotIn(bad, text)
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

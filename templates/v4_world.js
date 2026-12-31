@@ -1,0 +1,450 @@
+/* Readers Mix Reels v4 — Continuous World Camera, Continuity Transitions, Kinetic Typography & QC Hooks
+ * 100% deterministic from setT(t): safe for multi-worker parallel Playwright capture.
+ */
+(function (global) {
+  "use strict";
+
+  const M = global.V4Metaphors;
+  const { clamp, lerp, easeOutExpo, easeInOutCubic, springOut } = M.ease;
+  const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  function isLatinToken(tok) {
+    return /^[A-Za-z0-9@#%_+./:-]+$/.test(tok) && /[A-Za-z]/.test(tok);
+  }
+
+  function formatTokenHtml(tok) {
+    const safe = esc(tok);
+    return isLatinToken(tok) ? `<span class="bidi-ltr">${safe}</span>` : safe;
+  }
+
+  function buildCaptionsFromConfig(cfg, totalDur) {
+    if (Array.isArray(cfg.captions) && cfg.captions.length) {
+      return cfg.captions.map((c) => {
+        const wList = Array.isArray(c.words) ? c.words : [];
+        const derivedText = String(
+          c.text || wList.map((w) => (typeof w === "string" ? w : (w.text || w.word || ""))).join(" ")
+        ).trim();
+        return {
+          start: Number(c.start != null ? c.start : (c.t0 != null ? c.t0 : 0)),
+          end: Number(c.end != null ? c.end : (c.t1 != null ? c.t1 : 0)),
+          text: derivedText,
+          words: wList,
+        };
+      }).filter((c) => c.text && c.end > c.start);
+    }
+    // Synthesize captions from TTS words or scene narration
+    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    if (ttsWords.length) {
+      const chunks = [];
+      for (let i = 0; i < ttsWords.length; i += 4) {
+        const slice = ttsWords.slice(i, i + 4);
+        chunks.push({
+          start: Number(slice[0].start || 0),
+          end: Number(slice[slice.length - 1].end || 0) + 0.08,
+          text: slice.map((w) => w.word || w.text || "").join(" ").trim(),
+          words: slice,
+        });
+      }
+      return chunks.filter((c) => c.text);
+    }
+    const beats = (cfg._v4_storyboard && cfg._v4_storyboard.beats) || [];
+    return beats.map((b) => ({
+      start: Number(b.start || 0),
+      end: Number(b.end || totalDur),
+      text: String(b.text_span || b.headline || "").trim(),
+      words: [],
+    })).filter((c) => c.text);
+  }
+
+  function buildBeatsFallback(cfg) {
+    if (cfg._v4_storyboard && Array.isArray(cfg._v4_storyboard.beats) && cfg._v4_storyboard.beats.length) {
+      return cfg._v4_storyboard.beats;
+    }
+    const scenes = Array.isArray(cfg.scenes) ? cfg.scenes : [];
+    let cur = 0;
+    return scenes.map((sc, i) => {
+      const d = Number(sc.dur || 4.0);
+      const t0 = sc.start != null ? Number(sc.start) : cur;
+      const t1 = sc.end != null ? Number(sc.end) : t0 + d;
+      cur = t1;
+      const isCta = sc.type === "cta";
+      return {
+        id: "b" + i,
+        beat_index: i,
+        scene_index: i,
+        is_cta: isCta,
+        start: t0,
+        end: t1,
+        dur: Math.max(0.5, t1 - t0),
+        text_span: String(sc.narr || sc.title || ""),
+        headline: String(sc.narr || sc.title || "").trim().split(/\s+/).slice(0, 6).join(" "),
+        metaphor: isCta ? "cta_arcs" : (i === 0 ? "brain" : "lightbulb"),
+        params: {},
+        camera: { move: "push_in", zoom: 1.09, pan_x: 0, pan_y: -10, tilt: 0 },
+        transition: i === 0 ? "slam_in" : (isCta ? "draw_on" : "morph"),
+        emphasis: [],
+        sfx: isCta ? ["morph", "sonic_logo", "click"] : ["whoosh"],
+      };
+    });
+  }
+
+  function buildV4Events(beats, totalDur) {
+    const ev = [];
+    ev.push({ k: "hit", t: 0.04 });
+    ev.push({ k: "whoosh", t: 0.05 });
+
+    beats.forEach((b, i) => {
+      const t0 = Number(b.start || 0);
+      const d = Math.max(0.6, Number(b.dur || (b.end - b.start) || 2.5));
+      if (i > 0) {
+        if (b.transition === "zoom_into") {
+          ev.push({ k: "riser", t: Math.max(0.05, t0 - 0.34), d: 0.36 });
+          ev.push({ k: "whoosh", t: t0 });
+        } else if (b.transition === "draw_on" || b.transition === "morph") {
+          ev.push({ k: "morph", t: Math.max(0.05, t0 - 0.10) });
+        } else {
+          ev.push({ k: "whoosh", t: t0 });
+        }
+      }
+      const sfxList = Array.isArray(b.sfx) ? b.sfx : [];
+      sfxList.forEach((k, idx) => {
+        const dt = idx === 0 ? 0.14 : (0.14 + idx * Math.min(0.55, d * 0.28));
+        if (t0 + dt < totalDur - 0.05) {
+          ev.push({ k, t: Number((t0 + dt).toFixed(3)) });
+        }
+      });
+      if (b.is_cta || b.metaphor === "cta_arcs") {
+        ev.push({ k: "sonic_logo", t: Number((t0 + 0.12).toFixed(3)) });
+        ev.push({ k: "click", t: Number((t0 + d * 0.72).toFixed(3)) });
+        ev.push({ k: "cta", t: Number((t0 + 0.20).toFixed(3)) });
+      }
+    });
+    return ev.sort((a, b) => a.t - b.t);
+  }
+
+  function renderParticlesSvg(t, layerSeed, count, speed) {
+    let out = "";
+    for (let i = 0; i < count; i++) {
+      const s = layerSeed * 101 + i * 17;
+      const rx = ((Math.sin(s * 12.9898) * 43758.5453) % 1 + 1) % 1;
+      const ry = ((Math.sin(s * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const x = 60 + rx * 960 + Math.sin(t * 0.5 + i) * 18;
+      const y = ((ry * 1920 - t * speed * (0.6 + (i % 4) * 0.25)) % 1920 + 1920) % 1920;
+      const r = layerSeed === 2 ? (3.5 + (i % 3) * 2.5) : (1.5 + (i % 3) * 1.1);
+      const op = layerSeed === 2
+        ? (0.14 + 0.18 * (0.5 + 0.5 * Math.sin(t * 2 + i)))
+        : (0.18 + 0.28 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.3)));
+      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${i % 3 === 0 ? "#EAF3E6" : "#7FE35A"}" opacity="${op.toFixed(2)}"/>`;
+    }
+    return out;
+  }
+
+  function renderContinuityRibbon(trans, u, t) {
+    if (u <= 0.01 || u >= 0.99) return "";
+    const env = Math.sin(u * Math.PI);
+    if (trans === "draw_on" || trans === "morph") {
+      // Sweeping glowing filament connecting previous visual into the incoming visual
+      const yMid = 905 + Math.sin(u * Math.PI * 2 + t) * 42;
+      const x0 = lerp(180, 540, easeInOutCubic(u));
+      const x1 = lerp(540, 900, easeInOutCubic(u));
+      return `
+        <path d="M${x0.toFixed(1)} 905 Q540 ${yMid.toFixed(1)} ${x1.toFixed(1)} 905"
+              fill="none" stroke="#7FE35A" stroke-width="${(10 * env).toFixed(1)}" stroke-linecap="round" opacity="${(0.75 * env).toFixed(2)}"/>
+        <circle cx="${lerp(240, 840, u).toFixed(1)}" cy="${yMid.toFixed(1)}" r="${(12 * env).toFixed(1)}" fill="#EAF3E6" opacity="${(0.85 * env).toFixed(2)}"/>
+      `;
+    }
+    if (trans === "zoom_into") {
+      const r = lerp(40, 520, easeOutExpo(u));
+      return `<circle cx="540" cy="905" r="${r.toFixed(1)}" fill="none" stroke="#7FE35A" stroke-width="${(6 * env).toFixed(1)}" opacity="${(0.45 * env).toFixed(2)}"/>`;
+    }
+    return "";
+  }
+
+  function fitKineticText(el) {
+    if (!el) return;
+    let fs = 88;
+    el.style.fontSize = fs + "px";
+    // Keep bold 72-88px headlines whenever possible; shrink smoothly only to guarantee zero clipping in safe zone!
+    while (fs > 54 && (el.scrollWidth > 936 || el.getBoundingClientRect().height > 228)) {
+      fs -= 2;
+      el.style.fontSize = fs + "px";
+    }
+  }
+
+  function initWorld(cfg) {
+    const beats = buildBeatsFallback(cfg);
+    const totalDur = Math.max(
+      1.0,
+      Number(cfg.dur || 0),
+      beats.length ? Number(beats[beats.length - 1].end || 0) : 0
+    );
+    const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
+    const captions = buildCaptionsFromConfig(cfg, totalDur);
+    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+
+    const stage = document.getElementById("v4-stage");
+    const bgLayer = document.getElementById("v4-bg-layer");
+    const fgLayer = document.getElementById("v4-fg-layer");
+    const bgParticles = document.getElementById("v4-bg-particles");
+    const fgParticles = document.getElementById("v4-fg-particles");
+    const cameraEl = document.getElementById("v4-camera");
+    const ribbonSvg = document.getElementById("v4-continuity-svg");
+    const slotPrev = document.getElementById("v4-slot-prev");
+    const slotCurr = document.getElementById("v4-slot-curr");
+    const kineticEl = document.getElementById("v4-kinetic-text");
+    const captionPill = document.getElementById("v4-caption-pill");
+    const captionEl = document.getElementById("v4-caption-text");
+
+    let lastHeadlineKey = "";
+    let lastCaptionKey = "";
+    let currentBeatIdx = 0;
+
+    function findBeatIndex(t) {
+      for (let i = 0; i < beats.length; i++) {
+        if (t < beats[i].end || i === beats.length - 1) return i;
+      }
+      return Math.max(0, beats.length - 1);
+    }
+
+    function computeCamera(beat, p, t) {
+      const cam = beat.camera || {};
+      const move = cam.move || "push_in";
+      const targetZoom = Number(cam.zoom || 1.10);
+      const px = Number(cam.pan_x || 0);
+      const py = Number(cam.pan_y || -10);
+      const tilt = Number(cam.tilt || 0);
+      const u = easeInOutCubic(p);
+
+      // Subtle continuous breathing drift so the stage is NEVER frozen
+      const driftX = Math.sin(t * 0.85) * 6;
+      const driftY = Math.cos(t * 0.72) * 5;
+
+      let zoom = lerp(1.0, targetZoom, u);
+      let x = lerp(-px * 0.4, px * 0.6, u) + driftX;
+      let y = lerp(-py * 0.4, py * 0.6, u) + driftY;
+      let rot = lerp(-tilt * 0.5, tilt * 0.5, u);
+
+      if (move === "pull_back") {
+        zoom = lerp(targetZoom + 0.06, 1.0, u);
+      } else if (move === "zoom_into_center") {
+        zoom = lerp(0.96, targetZoom + 0.06, easeOutExpo(p));
+      } else if (move === "rise_up") {
+        y = lerp(22, -22, u) + driftY;
+      } else if (move === "settle") {
+        zoom = lerp(1.06, 1.0, easeOutExpo(p));
+        x = driftX * 0.35;
+        y = driftY * 0.35;
+        rot = 0;
+      }
+      return { x, y, zoom, rot };
+    }
+
+    function setT(tRaw) {
+      const t = clamp(Number(tRaw || 0), 0, totalDur);
+      const bi = findBeatIndex(t);
+      currentBeatIdx = bi;
+      const beat = beats[bi];
+      const prevBeat = bi > 0 ? beats[bi - 1] : null;
+      const dur = Math.max(0.3, beat.end - beat.start);
+      const p = clamp((t - beat.start) / dur, 0, 1);
+
+      // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
+      const transDur = bi === 0 ? 0.40 : Math.min(0.52, dur * 0.32);
+      const tu = clamp((t - beat.start) / Math.max(0.12, transDur), 0, 1);
+      const trans = beat.transition || "morph";
+
+      // 1. Virtual 2.5D camera + 3-layer parallax
+      const cam = computeCamera(beat, p, t);
+      cameraEl.style.transform = `translate3d(${cam.x.toFixed(1)}px, ${cam.y.toFixed(1)}px, 0) scale(${cam.zoom.toFixed(4)}) rotate(${cam.rot.toFixed(2)}deg)`;
+      bgLayer.style.transform = `translate3d(${(cam.x * 0.25).toFixed(1)}px, ${(cam.y * 0.25).toFixed(1)}px, 0) scale(${(1 + (cam.zoom - 1) * 0.28).toFixed(4)})`;
+      fgLayer.style.transform = `translate3d(${(cam.x * 1.45).toFixed(1)}px, ${(cam.y * 1.45).toFixed(1)}px, 0)`;
+
+      bgParticles.innerHTML = renderParticlesSvg(t, 1, 14, 18);
+      fgParticles.innerHTML = renderParticlesSvg(t, 2, 7, 36);
+
+      // 2. Continuity ribbon + outgoing/incoming illustrated metaphors
+      ribbonSvg.innerHTML = prevBeat ? renderContinuityRibbon(trans, tu, t) : "";
+
+      if (prevBeat && tu < 0.99) {
+        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, t, prevBeat.params)}</svg>`;
+        slotPrev.innerHTML = outSvg;
+        slotPrev.style.display = "block";
+        let outScale = 1, outOp = 1 - easeInOutCubic(tu), outY = 0;
+        if (trans === "zoom_into") {
+          outScale = lerp(1.0, 2.35, easeInOutCubic(tu));
+          outOp = 1 - smoothStep(0.15, 0.85, tu);
+        } else if (trans === "pull_back") {
+          outScale = lerp(1.0, 0.62, easeInOutCubic(tu));
+        } else if (trans === "morph" || trans === "draw_on") {
+          outScale = lerp(1.0, 0.88, easeInOutCubic(tu));
+        }
+        slotPrev.style.opacity = outOp.toFixed(3);
+        slotPrev.style.transform = `translate3d(0, ${outY.toFixed(1)}px, 0) scale(${outScale.toFixed(4)})`;
+      } else {
+        slotPrev.style.display = "none";
+        slotPrev.innerHTML = "";
+      }
+
+      // Incoming / active metaphor
+      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
+      slotCurr.innerHTML = currSvg;
+      let inScale = 1, inOp = 1, inY = 0;
+      if (bi === 0) {
+        const slam = springOut(tu);
+        inScale = lerp(0.84, 1.0, slam);
+        inOp = clamp(tu * 3.5, 0.72, 1); // Frame 0 always has crisp visible hook!
+      } else if (trans === "zoom_into") {
+        inScale = lerp(0.42, 1.0, easeOutExpo(tu));
+        inOp = smoothStep(0.10, 0.80, tu);
+      } else if (trans === "pull_back") {
+        inScale = lerp(1.42, 1.0, easeOutExpo(tu));
+        inOp = easeInOutCubic(tu);
+      } else if (trans === "draw_on" || trans === "morph") {
+        inScale = lerp(0.90, 1.0, springOut(tu));
+        inOp = smoothStep(0.05, 0.75, tu);
+      } else {
+        inScale = lerp(0.92, 1.0, springOut(tu));
+        inOp = easeInOutCubic(tu);
+      }
+      slotCurr.style.opacity = inOp.toFixed(3);
+      slotCurr.style.transform = `translate3d(0, ${inY.toFixed(1)}px, 0) scale(${inScale.toFixed(4)})`;
+
+      // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
+      const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
+      const emphSet = new Set((beat.emphasis || []).map((w) => String(w).trim()));
+      const trackedIdx = hWords.length ? Math.min(hWords.length - 1, Math.floor(p * hWords.length)) : -1;
+      const hKey = bi + "|" + trackedIdx;
+      if (hKey !== lastHeadlineKey) {
+        lastHeadlineKey = hKey;
+        kineticEl.innerHTML = hWords.map((w, idx) => {
+          const cls = ["v4-kword"];
+          if (idx === trackedIdx) cls.push("tracked");
+          else if (emphSet.has(w)) cls.push("emph");
+          return `<span class="${cls.join(" ")}">${formatTokenHtml(w)}</span>`;
+        }).join(" ");
+        fitKineticText(kineticEl);
+      }
+      const kOp = bi === 0 ? 1 : clamp(tu * 2.4, 0.25, 1);
+      const kY = bi === 0 ? lerp(10, 0, easeOutExpo(tu)) : lerp(18, 0, easeOutExpo(tu));
+      kineticEl.style.opacity = kOp.toFixed(3);
+      kineticEl.style.transform = `translate3d(0, ${kY.toFixed(1)}px, 0)`;
+
+      // 4. Clean Word-Synced Bottom Captions
+      let activeCap = null;
+      for (let i = 0; i < captions.length; i++) {
+        if (t >= captions[i].start - 0.04 && t <= captions[i].end + 0.08) {
+          activeCap = captions[i];
+          break;
+        }
+      }
+      if (!activeCap && captions.length) {
+        activeCap = captions[Math.min(captions.length - 1, bi)] || captions[0];
+      }
+      if (activeCap && activeCap.text) {
+        captionPill.style.visibility = "visible";
+        const cWords = activeCap.text.split(/\s+/).filter(Boolean);
+        let activeW = -1;
+        if (activeCap.words && activeCap.words.length) {
+          for (let wi = 0; wi < activeCap.words.length; wi++) {
+            const ws = Number(activeCap.words[wi].start || 0);
+            const we = Number(activeCap.words[wi].end || 0);
+            if (t >= ws - 0.03 && t <= we + 0.08) { activeW = wi; break; }
+          }
+        }
+        if (activeW < 0 && cWords.length) {
+          const cp = clamp((t - activeCap.start) / Math.max(0.2, activeCap.end - activeCap.start), 0, 0.999);
+          activeW = Math.floor(cp * cWords.length);
+        }
+        const cKey = activeCap.text + "|" + activeW;
+        if (cKey !== lastCaptionKey) {
+          lastCaptionKey = cKey;
+          captionEl.innerHTML = cWords.map((w, idx) =>
+            `<span class="v4-cword${idx === activeW ? " active" : ""}">${formatTokenHtml(w)}</span>`
+          ).join(" ");
+        }
+      } else {
+        captionPill.style.visibility = "hidden";
+      }
+    }
+
+    function smoothStep(e0, e1, x) {
+      const u = clamp((x - e0) / Math.max(1e-5, e1 - e0), 0, 1);
+      return u * u * (3 - 2 * u);
+    }
+
+    function getLayoutBoxes() {
+      const boxes = [];
+      const add = (id, el) => {
+        if (!el) return;
+        const txt = (el.innerText || el.textContent || "").trim();
+        if (!txt) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        const cs = getComputedStyle(el);
+        boxes.push({
+          id,
+          label: id,
+          text: txt,
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          fontSize: parseFloat(cs.fontSize) || 0,
+        });
+      };
+      add("headline", kineticEl);
+      if (captionPill.style.visibility !== "hidden") add("caption", captionEl);
+      return boxes;
+    }
+
+    function getStageCoverage() {
+      // Combined visual presence of active/transitioning metaphors + kinetic headline + caption pill
+      const safeArea = 960 * 1240;
+      const mRect = slotCurr.getBoundingClientRect();
+      const pRect = slotPrev.style.display !== "none" ? slotPrev.getBoundingClientRect() : { width: 0, height: 0 };
+      const heroArea = Math.max(mRect.width * mRect.height, pRect.width * pRect.height);
+      const kRect = kineticEl.getBoundingClientRect();
+      const cRect = captionPill.style.visibility !== "hidden" ? captionPill.getBoundingClientRect() : { width: 0, height: 0 };
+      const visArea = heroArea + (kRect.width * kRect.height) + (cRect.width * cRect.height);
+      return Number(clamp(visArea / safeArea, 0, 1).toFixed(3));
+    }
+
+    function getTextSafetyBoxes() {
+      const boxes = [];
+      [
+        { kind: "headline", el: kineticEl },
+        { kind: "caption", el: captionEl },
+      ].forEach(({ kind, el }) => {
+        if (!el) return;
+        const txt = (el.innerText || el.textContent || "").trim();
+        if (!txt) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        const clipped = (el.scrollWidth > el.clientWidth + 4) || (r.left < 60) || (r.right > 1020);
+        boxes.push({
+          kind,
+          text: txt.slice(0, 60),
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          clipped,
+        });
+      });
+      return { top: 312, bottom: 1565, boxes };
+    }
+
+    // Initialize at t=0 and publish global hooks
+    setT(0);
+    global.TIMING = { dur: totalDur, endT };
+    global.EVENTS = buildV4Events(beats, totalDur);
+    global.setT = setT;
+    global.getLayoutBoxes = getLayoutBoxes;
+    global.getStageCoverage = getStageCoverage;
+    global.getTextSafetyBoxes = getTextSafetyBoxes;
+    global.__V4_BEATS__ = beats;
+    return { setT, totalDur, endT, beats };
+  }
+
+  global.V4World = { initWorld, buildV4Events };
+})(window);

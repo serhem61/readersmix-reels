@@ -332,13 +332,20 @@ class TestIntelligentSceneEngine(unittest.TestCase):
         self.assertEqual(modes, ["photo", "procedural"])
 
     def test_brand_lock_in_pro_template_scene_engine_css(self):
-        pro_html = (ROOT / "templates" / "pro.html").read_text(encoding="utf-8")
-        marker = "Intelligent Cinematic Scene Engine Layouts"
-        self.assertIn(marker, pro_html)
-        se_css = pro_html.split(marker, 1)[1].split("</style>", 1)[0]
-        # Every hex color in our added CSS must be from Readers Mix brand palette (or muted neutral #AEB9AE)
-        allowed = {"#7FE35A", "#5EC93B", "#4BB42A", "#050805", "#0B1A0E", "#15311B", "#EAF3E6", "#AEB9AE"}
-        found = {m.upper() for m in re.findall(r"#[0-9A-Fa-f]{6}\b", se_css)}
+        v4_css = (ROOT / "templates" / "v4_world.css").read_text(encoding="utf-8")
+        v4_meta = (ROOT / "templates" / "v4_metaphors.js").read_text(encoding="utf-8")
+        # Every hex color in v4 CSS and metaphors must come strictly from Readers Mix brand palette
+        allowed = {
+            "#7FE35A", "#5EC93B", "#4BB42A", "#050805", "#0B1A0E",
+            "#15311B", "#EAF3E6", "#C9D6C9", "#AEB9AE", "#07140A",
+        }
+        # #62A939 is permitted only for the official flat logo and its outer shadow.
+        logo_blocks = re.findall(r'<g data-official-logo="cta"[\s\S]*?</g>|<filter id="fLogoShadow"[\s\S]*?</filter>', v4_meta)
+        self.assertEqual(len(logo_blocks), 2)
+        for block in logo_blocks:
+            v4_meta = v4_meta.replace(block, "")
+        found = {m.upper() for m in re.findall(r"#[0-9A-Fa-f]{6}\b", v4_css + "\n" + v4_meta)}
+        self.assertTrue(len(found) >= 6, "Expected brand colors in v4 CSS/metaphors")
         self.assertTrue(found.issubset(allowed), f"Non-brand hex colors found: {found - allowed}")
 
     def test_playwright_rtl_safe_zones_and_animation_timing(self):
@@ -349,6 +356,7 @@ class TestIntelligentSceneEngine(unittest.TestCase):
 
         cfg = _sample_reel_cfg()
         styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        scene_engine.sync_scene_timings(cfg)
 
         try:
             with sync_playwright() as p:
@@ -363,13 +371,14 @@ class TestIntelligentSceneEngine(unittest.TestCase):
                 pg.goto((ROOT / "templates" / "pro.html").as_uri())
                 pg.wait_for_function("window.READY===true", timeout=15000)
 
-                # Check every scene for RTL, zero letter-spacing on Arabic, safe zones, and non-zero boxes
-                for idx in range(len(cfg["scenes"])):
-                    t_mid = idx * 3.4 + 1.4
+                # Check beats for RTL, zero letter-spacing on Arabic, safe zones, and non-zero boxes
+                beats = cfg["_v4_storyboard"]["beats"]
+                for idx, b in enumerate(beats):
+                    t_mid = (b["start"] + b["end"]) / 2.0
                     pg.evaluate(f"setT({t_mid:.3f})")
                     check = pg.evaluate("""() => {
                         const boxes = window.getLayoutBoxes();
-                        const arabEls = [...document.querySelectorAll('#hero [data-qc]')];
+                        const arabEls = [document.getElementById('v4-kinetic-text'), document.getElementById('v4-caption-text')].filter(Boolean);
                         const rtlIssues = [];
                         for (const el of arabEls) {
                             const txt = (el.innerText || '').trim();
@@ -381,58 +390,29 @@ class TestIntelligentSceneEngine(unittest.TestCase):
                                 }
                             }
                         }
-                        return { boxes, rtlIssues };
+                        const tracked = document.querySelectorAll('.v4-kword.tracked').length;
+                        return { boxes, rtlIssues, tracked };
                     }""")
-                    self.assertEqual(check["rtlIssues"], [], f"RTL issues on scene {idx}: {check['rtlIssues']}")
-                    self.assertGreater(len(check["boxes"]), 0, f"No layout boxes on scene {idx}")
-                    for b in check["boxes"]:
-                        self.assertGreaterEqual(b["x"], 0, f"Left overflow scene {idx}: {b}")
-                        self.assertLessEqual(b["x"] + b["w"], 1080, f"Right overflow scene {idx}: {b}")
-                        self.assertGreaterEqual(b["y"], 140, f"Top safe zone violation scene {idx}: {b}")
-                        self.assertLessEqual(b["y"] + b["h"], 1620, f"Bottom safe zone violation scene {idx}: {b}")
+                    self.assertEqual(check["rtlIssues"], [], f"RTL issues on beat {idx}: {check['rtlIssues']}")
+                    self.assertGreater(len(check["boxes"]), 0, f"No layout boxes on beat {idx}")
+                    self.assertGreaterEqual(check["tracked"], 1, f"Missing tracking box on beat {idx}")
+                    for box in check["boxes"]:
+                        self.assertGreaterEqual(box["x"], 60, f"Left safe overflow beat {idx}: {box}")
+                        self.assertLessEqual(box["x"] + box["w"], 1020, f"Right safe overflow beat {idx}: {box}")
+                        self.assertGreaterEqual(box["y"], 312, f"Top safe zone violation beat {idx}: {box}")
+                        self.assertLessEqual(box["y"] + box["h"], 1565, f"Bottom safe zone violation beat {idx}: {box}")
 
-                # Verify real animation progression across timestamps in scene 2 (compare)
-                pg.evaluate("setT(6.85)")
-                op_early = pg.evaluate("parseFloat(getComputedStyle(document.querySelector('[data-anim=cmp_good]')).opacity)")
-                pg.evaluate("setT(8.80)")
-                op_late = pg.evaluate("parseFloat(getComputedStyle(document.querySelector('[data-anim=cmp_good]')).opacity)")
-                self.assertLess(op_early, 0.2)
-                self.assertGreater(op_late, 0.9)
-
-                # Emphasis must actually render for TTS-shaped word timings.
-                sync_cfg = _sample_reel_cfg()
-                styles.resolve_style_runtime(sync_cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
-                sync_cfg["_tts"] = tts._offline_fallback(sync_cfg["scenes"])
-                scene_engine.sync_scene_timings(sync_cfg)
-                sync_page = browser.new_page(viewport={"width": 1080, "height": 1920})
-                sync_page.on("pageerror", lambda e: errs.append(str(e)))
-                sync_page.add_init_script("window.CFG=" + json.dumps(sync_cfg, ensure_ascii=False))
-                sync_page.goto((ROOT / "templates" / "pro.html").as_uri())
-                sync_page.wait_for_function("window.READY===true", timeout=15000)
-                active_js = "[...document.querySelectorAll('#hero .hl-active')].map(e => e.textContent.trim())"
-                for idx in (0, 1):
-                    beats = sync_cfg["scenes"][idx]["_scene_plan"]["emphasis_beats"]
-                    self.assertTrue(beats, f"no emphasis beats for scene {idx}")
-                    selected = beats[0]
-                    beat = selected["t_global"]
-                    target_active = lambda active, word=selected["word"]: any(
-                            a and (word in a or a.strip("؟?!.،") in word.split()) for a in active
-                        )
-                    sync_page.evaluate(f"setT({beat - 0.20:.3f})")
-                    self.assertFalse(target_active(sync_page.evaluate(active_js)))
-                    sync_page.evaluate(f"setT({beat + 0.15:.3f})")
-                    active = sync_page.evaluate(active_js)
-                    self.assertTrue(target_active(active), f"no .hl-active emphasis at spoken beat in scene {idx}: {active}")
-                    after = sync_cfg["_tts"]["scenes"][idx]["end"] - 0.25 if idx == 0 else beat + 0.75
-                    sync_page.evaluate(f"setT({after:.3f})")
-                    self.assertFalse(target_active(sync_page.evaluate(active_js)))
-                sync_page.close()
-
+                # Verify real continuous camera & visual progression across timestamps
+                pg.evaluate("setT(0.20)")
+                cam_early = pg.evaluate("document.getElementById('v4-camera').style.transform")
+                pg.evaluate("setT(2.40)")
+                cam_late = pg.evaluate("document.getElementById('v4-camera').style.transform")
+                self.assertNotEqual(cam_early, cam_late, "Virtual camera must continuously animate")
+                self.assertEqual(errs, [], f"Browser console/page errors: {errs}")
                 browser.close()
-                self.assertEqual(errs, [], f"Browser console errors: {errs}")
         except Exception as exc:
-            if "Executable doesn't exist" in str(exc) or "BrowserType.launch" in str(exc):
-                self._browser_unavailable(f"Chromium binary not installed in this environment: {exc}")
+            if "Executable doesn't exist" in str(exc) or "browserType.launch" in str(exc):
+                self._browser_unavailable(f"Chromium unavailable: {exc}")
             raise
 
 

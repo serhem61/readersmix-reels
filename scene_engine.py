@@ -20,6 +20,7 @@ import hashlib
 import math
 import random
 import re
+import director
 from typing import Any
 
 SCENE_CATEGORIES = (
@@ -1070,4 +1071,9 @@ def sync_scene_timings(cfg: dict[str, Any]) -> None:
         plan["emphasis_beats"] = beats
         plan["pacing_beats"] = pacing
         plan["beats"] = build_scene_beats(dur, beats)
+        sc["start"] = round(cursor, 3)
+        sc["end"] = round(cursor + dur, 3)
         cursor += dur
+    if cursor > 0:
+        cfg["dur"] = round(cursor, 3)
+    director.plan_storyboard(cfg)
