@@ -744,25 +744,41 @@
   // Bird flight uses the same scene clock and horizontal path as other actors.
   function drawBird(ctx, ch, pose, localT) {
     const p = clamp01(pose.actionProgress || 0);
-    const flying = pose.actName === "fly";
-    const height = flying ? 235 * Math.sin(Math.PI * p) : Math.max(0, -pose.dy);
-    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
-      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.72 : 1.08)));
-    const margin = 150 * scale;
-    const x = Math.max(margin, Math.min(W - margin, ch.cx));
+    const flying = pose.actName === "fly", landing = pose.actName === "land";
+    const heightAt = (q) => flying ? 160 + 105 * easeInOutCubic(q) : landing ? 265 * (1-easeInOutCubic(q)) : 0;
+    const height = flying || landing ? heightAt(p) : Math.max(0, -pose.dy);
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 2.85 : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 2.35 : 1.08)));
+    const margin = 112 * scale;
+    const safeX = v => Math.max(margin, Math.min(W-margin,v));
+    const x = safeX(ch.cx);
     const facing = ch.facing < 0 ? -1 : 1;
     const air = Math.max(0.35, 1 - height / 350);
+    // A faint trajectory follows the authored motion, rather than decorative scenery.
+    if ((flying || landing) && ch.actorCount === 1 && Number.isFinite(ch.actionFromX) && Number.isFinite(ch.actionToX)) {
+      ctx.save();
+      ctx.strokeStyle="rgba(127,227,90,0.65)";ctx.lineWidth=4;ctx.setLineDash([10,13]);
+      ctx.beginPath();
+      for(let i=0;i<=32;i++){
+        const q=i/32, xx=safeX(lerp(ch.actionFromX,ch.actionToX,easeInOutCubic(q))*W);
+        const yy=GROUND_Y-heightAt(q)-76*scale;
+        if(i===0)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy);
+      }
+      ctx.stroke();ctx.setLineDash([]);ctx.restore();
+    }
     ctx.save();
     ctx.fillStyle = "rgba(5,8,5,0.65)";
     ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 62 * scale * air, 12 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
     ctx.translate(x, GROUND_Y - height - 76 * scale);
     ctx.scale(facing * scale, scale);
-    const flap = flying ? Math.sin(localT * 15) * Math.sin(Math.PI * p) : 0;
-    ctx.rotate(flying ? -0.18 * Math.cos(Math.PI * p) * Math.sin(Math.PI * p) : 0);
+    const airborne = flying || landing;
+    const wing = landing ? Math.max(0,1-p) : 1;
+    const flap = airborne ? Math.sin(localT * 15) * wing : 0;
+    ctx.rotate(airborne ? (landing ? 0.12 : -0.08) * wing : 0);
     ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5; ctx.lineJoin = "round";
     const walking = ["walk", "run"].includes(pose.actName);
     const stride = walking ? Math.sin(localT * 10) * 13 : 0;
-    const tuck = flying ? Math.sin(Math.PI * p) : 0;
+    const tuck = airborne ? wing : 0;
     for (const [lx, s] of [[-13, stride], [14, -stride]]) {
       ctx.strokeStyle = "#AEB9AE"; ctx.lineWidth = 7; ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(lx, 37);
@@ -1243,7 +1259,7 @@
     return evs;
   }
 
-  function renderStage(ctx, item, tc) {
+  function renderStage(ctx, item, tc, probe) {
     const anim = item.sc && item.sc.animation;
     if (!anim) return;
     const localT = tc - item.start;
@@ -1282,6 +1298,7 @@
 
     // 1. Background
     drawBackground(ctx, anim.bg || "forest", localT, dur, camP);
+    if (probe) probe("background",ctx);
 
     // 2. Characters with interpolated action timeline
     const chars = Array.isArray(anim.characters) ? anim.characters : [];
@@ -1339,7 +1356,8 @@
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
-      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length }), pose, localT, charSpeaking);
+      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length,
+        actionFromX:activeAct && Number(activeAct.from_x),actionToX:activeAct && Number(activeAct.to_x) }), pose, localT, charSpeaking);
     }
 
     // 3. Props
@@ -1371,6 +1389,8 @@
       }
     }
 
+    if (probe) probe("foreground",ctx);
+
     // Subtle top & bottom gradient vignettes so top title & bottom captions always stay ultra-readable
     const topG = ctx.createLinearGradient(0, 0, 0, 560);
     topG.addColorStop(0, "rgba(5, 8, 5, 0.78)");
@@ -1389,8 +1409,30 @@
     ctx.restore();
   }
 
+  // Only used at QC sample times. Measure the actual foreground envelope on
+  // a 1:10 scratch render, subtracting the exact background of that frame.
+  function measureStageForeground(item,tc) {
+    const canvas=document.createElement("canvas");canvas.width=108;canvas.height=192;
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.scale(.1,.1);
+    let bg,fg;
+    renderStage(ctx,item,tc,(phase,c)=>{
+      const pixels=c.getImageData(0,0,108,192).data;
+      if(phase==="background")bg=pixels;else fg=pixels;
+    });
+    if(!bg||!fg)return 0;
+    let l=102,r=-1,t=156,b=-1;
+    for(let y=32;y<156;y++)for(let x=6;x<102;x++){
+      const i=(y*108+x)*4;
+      if(Math.max(Math.abs(bg[i]-fg[i]),Math.abs(bg[i+1]-fg[i+1]),Math.abs(bg[i+2]-fg[i+2]))>24){
+        l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+      }
+    }
+    return r>=l&&b>=t ? (r-l+1)*(b-t+1)/(96*124) : 0;
+  }
+
   global.AnimEngine = {
     renderStage: renderStage,
+    measureStageForeground: measureStageForeground,
     collectEvents: collectEvents,
   };
 })(window);

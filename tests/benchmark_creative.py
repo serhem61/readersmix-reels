@@ -133,7 +133,7 @@ def sample(root,output,name,frames_only=False):
             scene=cfg["scenes"][b["scene_index"]]
             visual=dict(b)
             if scene.get("_use_animation"):
-                visual["composition_id"]="canvas:"+str(scene.get("animation",{}).get("character","character"))
+                visual["composition_id"]="canvas:"+"+".join(str(c.get("kind","character")) for c in scene.get("animation",{}).get("characters",[]))
             beats.append(visual)
         report["pixel_diagnostics"]=critic.inspect_visual_frames(qc.frames(output/"preview.mp4",fps=5),beats)
     (output/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")

@@ -20,12 +20,13 @@ ACTIONS = {
     "run": {"يركض","تركض","يجري","تجري","run","runs"},
     "jump": {"يقفز","تقفز","jump","jumps"},
     "fly": {"يطير","تطير","fly","flies"},
+    "land": {"يهبط","تهبط","land","lands"},
     "sit": {"يجلس","تجلس","sit","sits"},
 }
 ANIMAL_ACTIONS = {
     "cat":{"walk","run","jump","sit"},
     "dog":{"walk","run","jump","sit"},
-    "bird":{"walk","run","jump","fly"},
+    "bird":{"walk","run","jump","fly","land"},
 }
 PROTECTED_TYPES = frozenset({"stat","compare","quote","checklist","cta"})
 
@@ -55,7 +56,7 @@ def offline_animation(scene):
     if len(subjects)!=1 or len(actions)!=1:
         return None
     kind, action = subjects[0], actions[0]
-    if action=="fly" and kind!="bird" or kind in ANIMAL_ACTIONS and action not in ANIMAL_ACTIONS[kind]:
+    if action in {"fly","land"} and kind!="bird" or kind in ANIMAL_ACTIONS and action not in ANIMAL_ACTIONS[kind]:
         return None
     # Require adjacent subject and action in actual narration, to avoid
     # treating a distant mention or an unrelated verb as the same event.
@@ -65,7 +66,12 @@ def offline_animation(scene):
     motion = {"char":"c1","action":action,"start":0,"end":1}
     if action in {"walk","run","fly"}:
         motion.update(from_x=.72,to_x=.28)
-    return {"bg":"studio","characters":[{"id":"c1","kind":kind,"x":.55,"facing":-1}],
+    if action=="land":
+        motion.update(from_x=.28,to_x=.22)
+    actor={"id":"c1","kind":kind,"x":.55,"facing":-1}
+    if kind=="bird":
+        actor["scale"]=1.25
+    return {"bg":"studio","characters":[actor],
             "actions":[motion],"props":[]}
 
 

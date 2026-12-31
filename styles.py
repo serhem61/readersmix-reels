@@ -648,7 +648,7 @@ VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird"
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",
     "fall", "fall_flat", "point", "think", "celebrate", "facepalm",
-    "shrug", "sit", "talk", "fly",
+    "shrug", "sit", "talk", "fly", "land",
 }
 VALID_ANIM_EXPRS = {"normal", "happy", "sad", "shocked", "angry", "thinking"}
 VALID_ANIM_PROPS = {"speech", "thought", "icon", "arrow", "desk"}
@@ -761,8 +761,8 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
         kind = next(ch["kind"] for ch in chars if ch["id"] == cid)
         animal_actions = {"idle", "walk", "run", "jump", "sit"}
         if kind == "bird":
-            animal_actions = {"idle", "walk", "run", "jump", "fly"}
-        if (act not in VALID_ANIM_ACTIONS or (act == "fly" and kind != "bird")
+            animal_actions = {"idle", "walk", "run", "jump", "fly", "land"}
+        if (act not in VALID_ANIM_ACTIONS or (act in {"fly","land"} and kind != "bird")
                 or (kind in {"cat", "dog", "bird"} and act not in animal_actions)):
             act = "idle"
         st = _clamp_float(a.get("start"), 0.0, 0.95, 0.0)
