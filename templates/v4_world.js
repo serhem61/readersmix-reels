@@ -194,28 +194,49 @@
     return "";
   }
 
-  function fitKineticText(el) {
+  // Measure real glyph containers before capture. Compact spacing first,
+  // then allow wrapping of exceptional long tokens without dropping words.
+  // Reset every inline override so random seeks remain deterministic.
+  function fitSafeText(el, headline) {
     if (!el) return;
-    let fs = 88;
+    const maxHeight = headline ? 228 : 110;
+    const minFont = headline ? 48 : 30;
+    const words = Array.from(el.children);
+    el.style.width = "";
+    el.style.maxWidth = "";
+    for (const word of words) {
+      word.style.paddingInline = "";
+      word.style.marginInline = "";
+      word.style.maxWidth = "";
+      word.style.overflowWrap = "";
+      word.style.whiteSpace = "";
+    }
+    let fs = headline ? 88 : 48;
     el.style.fontSize = fs + "px";
-    // Keep bold 72-88px headlines whenever possible; shrink smoothly only to guarantee zero clipping in safe zone!
-    while (fs > 54 && (el.scrollWidth > 936 || el.getBoundingClientRect().height > 228)) {
+    const fits = () => {
+      const rect = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 2 &&
+        rect.width <= (headline ? 936 : 846) + 1 &&
+        rect.height <= maxHeight;
+    };
+    if (fits()) return;
+    // Compact word decoration, not the Arabic glyphs.
+    el.style.maxWidth = headline ? "936px" : "846px";
+    for (const word of words) {
+      word.style.paddingInline = headline ? "4px" : "2px";
+      word.style.marginInline = "0";
+      word.style.maxWidth = "100%";
+      word.style.overflowWrap = "anywhere";
+      word.style.whiteSpace = "normal";
+    }
+    while (fs > minFont && !fits()) {
       fs -= 2;
       el.style.fontSize = fs + "px";
     }
   }
 
-  // Prefer large, readable captions; shrink only when the actual rendered
-  // text would exceed the mobile-safe subtitle area.
-  function fitCaption(el) {
-    let fs = 48;
-    el.style.fontSize = fs + "px";
-    while (fs > 30 && (el.scrollWidth > el.clientWidth + 2 ||
-           el.getBoundingClientRect().height > 110)) {
-      fs -= 2;
-      el.style.fontSize = fs + "px";
-    }
-  }
+  function fitKineticText(el) { fitSafeText(el, true); }
+  function fitCaption(el) { fitSafeText(el, false); }
 
   // Each visual family has an independent staging and motion language.
   // No new narrative claims, text, external assets or random state.
