@@ -8,6 +8,15 @@
   const { clamp, lerp, easeOutExpo, easeInOutCubic, springOut } = M.ease;
   const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+  // SVG fragment IDs are document-wide, even in separate inline SVGs.
+  // Isolate trusted renderer-generated definitions and their references.
+  function scopedSvg(markup, scope) {
+    return markup.replace(/\bid="([A-Za-z][\w.-]*)"/g, (_, id) => 'id="' + scope + id + '"')
+      .replace(/url\(#([A-Za-z][\w.-]*)\)/g, (_, id) => "url(#" + scope + id + ")")
+      .replace(/\b(href|xlink:href)="#([A-Za-z][\w.-]*)"/g, (_, attr, id) =>
+        attr + '="#' + scope + id + '"');
+  }
+
   function isLatinToken(tok) {
     return /^[A-Za-z0-9@#%_+./:-]+$/.test(tok) && /[A-Za-z]/.test(tok);
   }
@@ -466,7 +475,7 @@
       const crossfade = easeInOutCubic(tu);
       if (prevBeat && tu < 1) {
         const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, prevBeat.end, prevBeat.params)}</svg>`;
-        slotPrev.innerHTML = outSvg;
+        slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
         if (trans === "zoom_into") {
@@ -486,7 +495,7 @@
 
       // Incoming / active metaphor
       const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
-      slotCurr.innerHTML = currSvg;
+      slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
         const slam = springOut(tu);
