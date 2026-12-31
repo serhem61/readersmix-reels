@@ -44,7 +44,7 @@
     saving_wallet(p) {
       const u=ease(p/.75);
       return '<g data-composed-scene="saving_wallet">'
-        +icon("wallet",108,265,424,"#EAF3E6")
+        +icon("wallet",130,250,380,"#EAF3E6")
         +'<path d="M320 174V'+f(174+110*u)+'" fill="none" stroke="#7FE35A" stroke-width="7" stroke-dasharray="8 12"/>'
         +'<g transform="translate(0,'+f(120*u)+')" opacity="'+f(1-.28*u)+'">'
         +icon("coins",244,42,152,"#7FE35A")+'</g></g>';
