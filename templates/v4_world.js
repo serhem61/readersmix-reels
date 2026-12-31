@@ -390,9 +390,7 @@
           break;
         }
       }
-      if (!activeCap && captions.length) {
-        activeCap = captions[Math.min(captions.length - 1, bi)] || captions[0];
-      }
+      // Do not display a stale caption during genuine gaps in speech.
       if (activeCap && activeCap.text) {
         captionPill.style.visibility = "visible";
         const cWords = activeCap.text.split(/\s+/).filter(Boolean);
