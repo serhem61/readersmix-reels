@@ -506,6 +506,34 @@ def select_layout(
     return rng.choice(candidates)
 
 
+
+def select_visual_archetype(sc: dict[str, Any], category: str, layout: str) -> str:
+    """Choose a concept-first motion-graphic metaphor using only existing scene content."""
+    st = str(sc.get("type") or "").strip().lower()
+    txt = normalize_ar(_scene_text(sc))
+    if category == "hook":
+        if any(k in txt for k in ("تطبيق", "هاتف", "جوال", "منصه", "برنامج", "app")):
+            return "phone"
+        if any(k in txt for k in ("رقم", "نسبه", "مره", "دقيقه", "ساعه")):
+            return "counter"
+        return "collision"
+    if st == "stat" or _NUMBER_RE.search(_scene_text(sc)):
+        return "counter"
+    if st == "checklist" or isinstance(sc.get("items"), list) and len(sc["items"]) >= 2:
+        return "steps"
+    if has_before_after_cue(sc) or has_two_column_cue(sc):
+        return "versus"
+    if has_right_wrong_cue(sc):
+        return "stamp"
+    if has_diagram_cue(sc):
+        return "flow"
+    if category == "impact_ending" or st == "cta":
+        return "ring"
+    if any(k in txt for k in ("تطبيق", "هاتف", "جوال", "منصه", "برنامج", "app")):
+        return "phone"
+    return "editorial"
+
+
 def _pick_non_repeating(options: tuple[str, ...], prev: str, rng: random.Random) -> str:
     cands = [o for o in options if o != prev] or list(options)
     return rng.choice(cands)
@@ -674,6 +702,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
         elif category == "impact_ending":
             extra["prompt"] = str(sc.get("cta_text") or cfg.get("question") or "تابعنا للمزيد").strip()
 
+        visual_archetype = select_visual_archetype(sc, category, layout)
+
         plan: dict[str, Any] = {
             "category": category,
             "retention_stage": stage,
@@ -683,6 +713,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             "transition": transition,
             "emphasis": emphasis,
             "visual_mode": visual_mode,
+            "visual_archetype": visual_archetype,
             "emphasis_beats": [],
             "pacing_beats": [0.0],
             **extra,
