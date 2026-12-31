@@ -986,6 +986,26 @@ class SemanticDirectorTests(unittest.TestCase):
             self.assertEqual(director.score_metaphors_for_text("كل يوم"), [("calendar_streak", 3.6)])
 
 
+    def test_editorial_sound_events_respect_silence_and_closing_signature(self):
+        from pathlib import Path
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page()
+                page.goto((Path(__file__).resolve().parent / "templates" / "pro.html").as_uri())
+                events = page.evaluate("""() => window.V4World.buildV4Events([
+                    {start:0, dur:2, sfx:['hit','whoosh']},
+                    {start:2, dur:2, transition:'morph', sfx:[]},
+                    {start:4, dur:1, transition:'match_cut', sfx:['whoosh']},
+                    {start:5, dur:2, transition:'draw_on', sfx:['morph','click']},
+                    {start:7, dur:2, is_cta:true, sfx:['sonic_logo','click']}
+                ], 9)""")
+                self.assertEqual([e["k"] for e in events], ["hit", "morph", "sonic_logo"])
+                self.assertTrue(all(0 <= e["t"] < 9 for e in events))
+            finally:
+                browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
