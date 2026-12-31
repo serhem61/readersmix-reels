@@ -390,7 +390,6 @@ def preview(cfg, out):
     layout_qc = {"console_errors": console_errors, "samples": samples}
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
     res = qc.evaluate_layout_qc(layout_qc)
-    res, repair_report = repair_audio_qc(final, wav, cfg, layout_qc, res)
     lines = [f"[{s}] {n}: {d}" for n, s, d in res]
     print("\n".join(lines))
     return saved, res
@@ -657,6 +656,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     except Exception as qc_exc:
         res = [("qc runtime", "WARN", str(qc_exc))]
         print(f"[WARN] QC checks could not finish ({qc_exc}); keeping the rendered MP4.")
+    res, repair_report = repair_audio_qc(final, wav, cfg, layout_qc, res)
     lines = [f"[{s}] {n}: {d}" for n, s, d in res]
     (out / "qc_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
