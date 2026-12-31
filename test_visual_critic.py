@@ -34,3 +34,9 @@ class VisualCriticTests(unittest.TestCase):
         self.assertEqual(advisory_checks(inspect_visual_frames([],self.beats)),[])
         self.beats[1]["end"]=float("nan")
         self.assertEqual(len(inspect_visual_frames(self.frames,self.beats)["samples"]),1)
+
+    def test_compact_pixels_preserve_float32_diagnostics(self):
+        rng=np.random.default_rng(42)
+        frames=rng.integers(0,256,size=(21,480,270),dtype=np.uint8)
+        self.assertEqual(inspect_visual_frames(frames,self.beats),
+                         inspect_visual_frames(frames.astype(np.float32),self.beats))

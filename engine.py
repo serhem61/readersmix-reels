@@ -175,6 +175,25 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
     return cmd
 
 
+def _capture_frame(pg, cdp, ff, t, profile):
+    """Measure serial wall times without changing the rendering or codec."""
+    a = time.perf_counter()
+    pg.evaluate(f"setT({t:.6f})")
+    b = time.perf_counter()
+    shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
+    c = time.perf_counter()
+    ff.stdin.write(base64.b64decode(shot["data"]))
+    e = time.perf_counter()
+    profile["seek_s"] += b-a
+    profile["capture_s"] += c-b
+    profile["pipe_s"] += e-c
+    profile["frames"] += 1
+
+
+def _new_capture_profile():
+    return {"frames":0,"seek_s":0.0,"capture_s":0.0,"pipe_s":0.0}
+
+
 def _render_chunk_worker(task):
     """Top-level worker: render [start_f, end_f) in its own Chromium via fast CDP capture -> ffmpeg."""
     cfg = task["cfg"]
@@ -193,15 +212,14 @@ def _render_chunk_worker(task):
     samples = []
     console_errors = []
     events = None
+    profile = _new_capture_profile()
     try:
         with sync_playwright() as p:
             b, pg, console_errors = _open_page(p, cfg)
             cdp = pg.context.new_cdp_session(pg)
             for i in range(start_f, end_f):
                 t = i / cap_fps
-                pg.evaluate(f"setT({t:.6f})")
-                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
-                ff.stdin.write(base64.b64decode(shot["data"]))
+                _capture_frame(pg, cdp, ff, t, profile)
                 if i in sample_set:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
                     cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
@@ -223,6 +241,7 @@ def _render_chunk_worker(task):
         "samples": samples,
         "console_errors": console_errors,
         "events": events,
+        "capture_profile": profile,
     }
 
 
@@ -238,6 +257,9 @@ def render(cfg, out, workers=None):
     direct_final = _can_direct_final_encode(cfg)
     crf = int(round(cfg.get("crf", 21)))
     n_workers = max(1, int(workers if workers is not None else default_render_workers()))
+    profile = _new_capture_profile()
+    capture_started = time.perf_counter()
+    effective_workers = 1
 
     if n_workers == 1:
         # Single-process fast CDP path (no extra probe needed)
@@ -261,9 +283,7 @@ def render(cfg, out, workers=None):
 
             for i in range(total_frames):
                 t = i / cap_fps
-                pg.evaluate(f"setT({t:.6f})")
-                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
-                ff.stdin.write(base64.b64decode(shot["data"]))
+                _capture_frame(pg, cdp, ff, t, profile)
                 if i in sample_frames:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
                     cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
@@ -280,6 +300,7 @@ def render(cfg, out, workers=None):
         cfg["dur"], cfg["endT"] = dur, end_t
         total_frames = max(1, int(round(dur * cap_fps)))
         eff_workers = min(n_workers, max(1, total_frames // 45))
+        effective_workers = eff_workers
 
         sample_frames = {0, min(total_frames - 1, int(round((end_t + 0.6) * cap_fps)))}
         step = max(1, int(round(0.5 * cap_fps)))
@@ -320,6 +341,8 @@ def render(cfg, out, workers=None):
             samples.extend(wr["samples"])
             console_errors.extend(wr["console_errors"])
             chunk_paths.append(Path(wr["chunk_path"]))
+            for key,value in wr.get("capture_profile",{}).items():
+                profile[key] += value
         samples.sort(key=lambda x: x["t"])
 
         if len(chunk_paths) == 1:
@@ -342,7 +365,9 @@ def render(cfg, out, workers=None):
             for p in chunk_paths:
                 p.unlink(missing_ok=True)
 
-    layout_qc = {"console_errors": console_errors, "samples": samples}
+    # Worker sums are CPU/process wall time, not additive pipeline wall time.
+    profile.update(wall_s=time.perf_counter()-capture_started,workers=effective_workers)
+    layout_qc = {"console_errors": console_errors, "samples": samples, "capture_profile": profile}
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
     meta = {
         "cache_hash": compute_cache_hash(cfg, cfg["template"]),

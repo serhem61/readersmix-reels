@@ -11,7 +11,7 @@ def inspect_visual_frames(frames, beats=(), fps=5):
     A low-detail or near-duplicate warning is an invitation to inspect the frame,
     not a proof of bad design. Identical intentional beats are not penalized.
     """
-    arr = np.asarray(frames, dtype=np.float32)
+    arr = np.asarray(frames)
     if arr.ndim != 3 or len(arr) == 0 or arr.shape[1] < 80 or arr.shape[2] < 60:
         return {"samples": [], "low_detail": [], "near_duplicates": []}
     if not math.isfinite(fps) or fps <= 0:
@@ -38,7 +38,7 @@ def inspect_visual_frames(frames, beats=(), fps=5):
         index = int(round(time*fps))
         if index >= len(crop):
             continue
-        hero = crop[index]
+        hero = crop[index].astype(np.float32, copy=False)
         # Count tiles with genuine local variation, rather than DOM bounding area.
         tiles = [tile for row in np.array_split(hero, 6, axis=0)
                  for tile in np.array_split(row, 6, axis=1)]

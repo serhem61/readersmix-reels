@@ -42,14 +42,17 @@ data class ReleaseAssetsInfo(
 
 class GitHubHttpException(val code: Int, message: String) : RuntimeException(message)
 
-class GitHubApiClient {
-
-    private val client = OkHttpClient.Builder()
+class GitHubApiClient(
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
-        .build()
+        .build(),
+    private val encodeBase64: (String) -> String = {
+        Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    }
+) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -103,7 +106,7 @@ class GitHubApiClient {
             put("ref", settings.branch.trim().ifEmpty { "main" })
             put("inputs", com.readersmix.reels.model.DispatchInputs.topic(
                 jobId, topic, goal, duration, voiceId, music, voiceStyle,
-                encode = { Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) },
+                encode = encodeBase64,
                 visualStyle = visualStyle
             ))
         }
@@ -118,9 +121,7 @@ class GitHubApiClient {
         val url = "https://api.github.com/repos/${settings.username.trim()}/${settings.repo.trim()}/actions/workflows/render.yml/dispatches"
         val payload = JSONObject().apply {
             put("ref", settings.branch.trim().ifEmpty { "main" })
-            put("inputs", com.readersmix.reels.model.DispatchInputs.config(jobId, configJson) {
-                Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            })
+            put("inputs", com.readersmix.reels.model.DispatchInputs.config(jobId, configJson, encodeBase64))
         }
         return@withContext sendDispatch(url, settings, payload)
     }
@@ -266,12 +267,26 @@ class GitHubApiClient {
                     return@withContext Result.failure(GitHubHttpException(resp.code, "فشل تحميل الملف (HTTP ${resp.code})"))
                 }
                 val body = resp.body ?: return@withContext Result.failure(RuntimeException("ملف فارغ"))
-                val tmp = File(destFile.parentFile, "${destFile.name}.part")
-                FileOutputStream(tmp).use { fos ->
-                    body.byteStream().copyTo(fos)
+                // Download beside the destination so a successful rename is atomic
+                // on Android's local filesystem. Never delete an earlier valid file first.
+                val parent = destFile.absoluteFile.parentFile
+                    ?: throw java.io.IOException("Missing destination directory")
+                val tmp = File.createTempFile("reel-", ".part", parent)
+                try {
+                    val received = FileOutputStream(tmp).use { fos ->
+                        body.byteStream().copyTo(fos).also { fos.fd.sync() }
+                    }
+                    val expected = body.contentLength()
+                    if (received <= 0 || (expected >= 0 && received != expected)) {
+                        throw java.io.IOException("Incomplete download")
+                    }
+                    if (!tmp.renameTo(destFile)) {
+                        throw java.io.IOException("Could not finalize download")
+                    }
+                    Result.success(destFile)
+                } finally {
+                    tmp.delete()
                 }
-                tmp.renameTo(destFile)
-                Result.success(destFile)
             }
         } catch (e: Exception) {
             Result.failure(e)
