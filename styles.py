@@ -630,7 +630,7 @@ VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird"
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",
     "fall", "fall_flat", "point", "think", "celebrate", "facepalm",
-    "shrug", "sit", "talk",
+    "shrug", "sit", "talk", "fly",
 }
 VALID_ANIM_EXPRS = {"normal", "happy", "sad", "shocked", "angry", "thinking"}
 VALID_ANIM_PROPS = {"speech", "thought", "icon", "arrow", "desk"}
