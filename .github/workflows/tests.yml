@@ -76,6 +76,19 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+      - name: Measure real render and QC memory
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/render-qc-baseline'
+        timeout-minutes: 4
+        run: python tests/benchmark_render_qc.py
+
+      - name: Upload performance evidence
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/render-qc-baseline'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-performance
+          path: render-performance/
+          retention-days: 7
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'
