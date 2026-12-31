@@ -1249,16 +1249,38 @@
 
     // 39. MAP_PIN: Solid 3D perspective map slab + bouncing glossy 3D pin
     map_pin(p, t) {
-      const routeU = easeInOutCubic(clamp(p / 0.68)), pinU = springOut(clamp((p - 0.30) / 0.42)), bounce = Math.sin(t * 6) * 10;
+      // Schematic route only: no invented geographic coordinates or place names.
+      const routeU = easeInOutCubic(clamp(p / 0.78));
+      const points = [[128,444],[205,390],[270,415],[350,333],[423,359],[492,278]];
+      const lengths = points.slice(1).map((q,i)=>Math.hypot(q[0]-points[i][0],q[1]-points[i][1]));
+      const total = lengths.reduce((sum,n)=>sum+n,0);
+      let remaining = total*routeU, cursor = points[0], traveled = 0;
+      for(let i=0;i<lengths.length;i++){
+        const u = clamp(remaining/lengths[i]);
+        cursor = [lerp(points[i][0],points[i+1][0],u),lerp(points[i][1],points[i+1][1],u)];
+        if(remaining<=lengths[i]) break;
+        remaining -= lengths[i];
+      }
+      const route = points.map((q,i)=>(i?"L":"M")+q.join(" ")).join(" ");
+      const nodes = points.map(([x,y],i)=>{
+        const reached = total*routeU+0.01>=traveled;
+        traveled += lengths[i] || 0;
+        return `<circle cx="${x}" cy="${y}" r="${i===0||i===points.length-1?12:7}" fill="${reached?C.white:C.surf}" stroke="${reached?C.neon:C.muted}" stroke-width="3"/>`;
+      }).join("");
+      const pinU = smooth(clamp((p-0.78)/0.18));
       return `
-        ${studioPedestal(558, 265, 34)}
+        ${studioPedestal(558,265,34)}
         <circle cx="320" cy="295" r="250" fill="url(#gHalo)"/>
-        <g filter="url(#fShadow)">
-          <polygon points="74,478 178,256 462,256 566,478" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="10"/>
-          <path d="M150 442 Q240 344 298 386 T406 320" fill="none" stroke="url(#gClay)" stroke-width="16" stroke-linecap="round" stroke-dasharray="400" stroke-dashoffset="${f(400 * (1 - routeU))}"/>
-          <g transform="translate(406,${f(316 + bounce)}) scale(${f(pinU)})">
-            <path d="M0 0 C-48 -66 -68 -106 -68 -148 C-68 -188 -38 -218 0 -218 C38 -218 68 -188 68 -148 C68 -106 48 -66 0 0 Z" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="7"/>
-            <circle cx="0" cy="-148" r="28" fill="url(#gDarkOrb)"/>
+        <g data-schematic-route="1" filter="url(#fShadow)">
+          <path d="M70 465 L156 258 L322 225 L493 254 L570 469 L398 508 L234 488 Z" fill="url(#gBody)" stroke="#5EC93B" stroke-width="5"/>
+          <path d="M156 258 L234 488 M322 225 L398 508 M493 254 L398 508 M108 374 L537 369" fill="none" stroke="#AEB9AE" stroke-width="2" opacity="0.3"/>
+          <path d="${route}" fill="none" stroke="#AEB9AE" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.35"/>
+          <path d="${route}" fill="none" stroke="#7FE35A" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1-routeU).toFixed(5)}"/>
+          ${nodes}
+          <circle cx="${f(cursor[0])}" cy="${f(cursor[1])}" r="15" fill="#EAF3E6" stroke="#07140A" stroke-width="4"/>
+          <g transform="translate(492,278) scale(${pinU.toFixed(4)})">
+            <path d="M0 0 C-30 -42 -46 -67 -46 -94 A46 46 0 0 1 46 -94 C46 -67 30 -42 0 0 Z" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="5"/>
+            <circle cx="0" cy="-94" r="18" fill="#07140A"/>
           </g>
         </g>
       `;
@@ -1310,7 +1332,14 @@
     stat_callout(p, t, params) {
       const numStr = (params && params.number) ? String(params.number) : "";
       const unitStr = (params && params.unit) ? String(params.unit) : "";
-      const sc = springOut(p * 2.1), sweep = 295 * easeInOutCubic(clamp(p / 0.72));
+      const sc = springOut(p * 2.1);
+      // A quantitative arc is meaningful only for a verified percentage in range.
+      const normalized = numStr.replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d))
+        .replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٪/g,"%").replace(/٫/g,".");
+      const match = /^\s*(\d+(?:[.,]\d+)?)\s*%\s*$/.exec(normalized);
+      const value = match ? Number(match[1].replace(",",".")) : NaN;
+      const percent = Number.isFinite(value) && value>=0 && value<=100;
+      const sweep = percent ? 295*(value/100)*easeInOutCubic(clamp(p/0.72)) : 0;
       return `
         ${studioPedestal(570, 250, 34)}
         <circle cx="320" cy="315" r="265" fill="url(#gHalo)"/>
@@ -1318,7 +1347,7 @@
         <g filter="url(#fShadow)">
           <circle cx="328" cy="330" r="232" fill="url(#gExtrude)"/>
           <circle cx="320" cy="315" r="232" fill="url(#gBody)" stroke="#15311B" stroke-width="24"/>
-          <path d="${arcPath(320, 315, 224, -145, -145 + Math.max(4, sweep))}" fill="none" stroke="url(#gClay)" stroke-width="28" stroke-linecap="round" filter="url(#fGlow)"/>
+          ${percent && sweep>0.5 ? `<path data-verified-percent="1" d="${arcPath(320,315,224,-145,-145+sweep)}" fill="none" stroke="url(#gClay)" stroke-width="28" stroke-linecap="round" filter="url(#fGlow)"/>` : ""}
           <circle cx="320" cy="315" r="188" fill="url(#gDarkOrb)" stroke="#5EC93B" stroke-width="4" opacity="0.9"/>
           <ellipse cx="268" cy="192" rx="92" ry="28" transform="rotate(-22 268 192)" fill="url(#gSpec)" opacity="0.55"/>
           <g transform="translate(320,315) scale(${f(0.82 + 0.18 * sc)}) translate(-320,-315)">
