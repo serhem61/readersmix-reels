@@ -385,6 +385,15 @@
       const composition = compositionForBeat(beat, bi, p);
       stage.dataset.composition = composition.name;
       kineticWrap.style.top = composition.headlineTop + "px";
+      // Editorial alignment is semantic, while keeping the entire line in the
+      // existing horizontal and vertical mobile-safe region.
+      const align = composition.name === "journey" || composition.name === "editorial"
+        ? "right" : composition.name === "contrast" ? "left" : "center";
+      kineticWrap.style.justifyContent = align === "right" ? "flex-start"
+        : align === "left" ? "flex-end" : "center";
+      kineticWrap.style.textAlign = align;
+      kineticEl.style.textAlign = align;
+
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
       const transDur = bi === 0 ? 0.40 : Math.min(0.52, dur * 0.32);
@@ -508,14 +517,17 @@
         captionPill.style.visibility = "visible";
         const cWords = activeCap.text.split(/\s+/).filter(Boolean);
         let activeW = -1;
-        if (activeCap.words && activeCap.words.length) {
+        const hasWordTiming = activeCap.words && activeCap.words.length === cWords.length &&
+          activeCap.words.every(w => w && w.start != null && w.end != null &&
+            Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)) && Number(w.end) > Number(w.start));
+        if (hasWordTiming) {
           for (let wi = 0; wi < activeCap.words.length; wi++) {
             const ws = Number(activeCap.words[wi].start || 0);
             const we = Number(activeCap.words[wi].end || 0);
             if (t >= ws - 0.03 && t <= we + 0.08) { activeW = wi; break; }
           }
         }
-        if (activeW < 0 && cWords.length) {
+        if (activeW < 0 && !hasWordTiming && cWords.length) {
           const cp = clamp((t - activeCap.start) / Math.max(0.2, activeCap.end - activeCap.start), 0, 0.999);
           activeW = Math.floor(cp * cWords.length);
         }
@@ -580,7 +592,7 @@
         { kind: "headline", el: kineticEl },
         { kind: "caption", el: captionEl },
       ].forEach(({ kind, el }) => {
-        if (!el) return;
+        if (!el || (kind === "caption" && captionPill.style.visibility === "hidden")) return;
         const txt = (el.innerText || el.textContent || "").trim();
         if (!txt) return;
         const r = el.getBoundingClientRect();
