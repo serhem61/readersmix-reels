@@ -72,7 +72,11 @@
       const scenes = Array.isArray(CFG.scenes) ? CFG.scenes : [];
       window.setT = function (t) {
         baseSetT(t);
-        if (!animCtx) return;
+        if (!animCtx) {
+          if (animCanvas) animCanvas.style.display = "none";
+          document.getElementById("v4-camera").style.display = "block";
+          return;
+        }
         const tc = Math.max(0, Math.min(world.totalDur, Number(t) || 0));
         const sc = scenes.find((s, i) => tc >= Number(s.start || 0) &&
           (tc < Number(s.end || world.totalDur) || i === scenes.length - 1));
@@ -86,6 +90,8 @@
         const start = Number(sc.start || 0);
         const dur = Math.max(0.2, Number(sc.end || world.totalDur) - start);
         try {
+          // Reset leaked drawing state if a previous frame threw mid-render.
+          animCtx.reset();
           window.AnimEngine.renderStage(animCtx, {
             sc, start, dur, words: (CFG._tts && CFG._tts.words) || []
           }, tc);
