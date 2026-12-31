@@ -1551,6 +1551,18 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
 
+    # Phase 1: registry audit only. The proven renderer remains authoritative.
+    # External providers cannot execute, and unresolved skills are never advertised.
+    from creative_skills import load_registry, resolve_svg
+    registry = load_registry()
+    for beat in beats:
+        narr = _narration_of(scenes[beat["scene_index"]])
+        beat["creative_skill_id"] = resolve_svg(
+            registry, beat["metaphor"], role=beat["editorial_role"],
+            valid_metaphors=VALID_METAPHORS,
+            has_verified_quantity=bool(extract_script_numbers(narr)),
+        )
+
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )
