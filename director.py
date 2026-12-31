@@ -1521,6 +1521,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_metaphor = meta
                 global_beat_idx += 1
 
+    # Editorial pacing uses actual narrated timing, never fabricated claims.
     for i, beat in enumerate(beats):
         # Sound and camera energy serve the editorial arc, not every cut.
         previous = beats[i - 1] if i else None
@@ -1529,6 +1530,10 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             beat["transition"] = "draw_on" if i else "slam_in"
             beat["sfx"] = ["sonic_logo"]
         elif i:
+            # A rapid beat gets a stable shot instead of a new camera flourish.
+            if beat["dur"] < 1.5:
+                beat["camera"] = {"move": "settle", "zoom": 1.04,
+                                  "pan_x": 0, "pan_y": 0, "tilt": 0.0}
             if previous["metaphor"] == beat["metaphor"]:
                 beat["transition"] = "match_cut"
                 beat["sfx"] = []
@@ -1537,6 +1542,12 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 beat["sfx"] = []
             else:
                 beat["sfx"] = beat["sfx"][:1]
+        # Attach observable pacing diagnostics for later quality evaluation;
+        # these are internal metadata, not numbers shown on the video.
+        beat["editorial_role"] = ("close" if beat["is_cta"] else
+                                  "hook" if i == 0 else
+                                  "hold" if previous and previous["metaphor"] == beat["metaphor"] else
+                                  "develop")
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
 
