@@ -1,0 +1,206 @@
+name: Android app
+
+# Builds the Readers Mix Reels Android app (android/).
+#   - pull_request touching android/**  -> unit tests + UNSIGNED release build, APK uploaded as an artifact. Nothing is committed.
+#   - push to main touching android/**  -> signed release build, signature + certificate check, commit app/ReadersMix-Reels.apk
+#                                          and app/VERSION back to main, create/update the GitHub Release app-v<versionName>.
+#   - workflow_dispatch                 -> same as push to main.
+#
+# Required repository secrets for the signed build:
+#   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-build:
+    name: Build and test (unsigned)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
+
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build unsigned release APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-unit-test-reports
+          path: android/app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Upload unsigned APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ReadersMix-Reels-unsigned
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  release:
+    name: Build, sign and publish
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      # Public SHA-256 fingerprint of the Readers Mix release certificate (CN=Readers Mix).
+      # Every published APK must be signed with this certificate so it installs over older versions.
+      EXPECTED_CERT_SHA256: "47003ba3b26d8e0c22a2453807ffa823fa4c9b87367da6ae5faefb485725819c"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check signing secrets
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "$(printenv "$name")" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub Actions secret(s):$missing. Add them under Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            exit 1
+          fi
+          echo "All 4 Android signing secrets are present."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
+
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Decode keystore and build signed release
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RMR_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RMR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RMR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/readersmix-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "$KS"
+          chmod 600 "$KS"
+          echo "RMR_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          RMR_KEYSTORE_FILE="$KS" ./gradlew --no-daemon assembleRelease
+          test -f app/build/outputs/apk/release/app-release.apk
+
+      - name: Verify signature and certificate
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')"
+          echo "Certificate SHA-256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK certificate $ACTUAL does not match the expected Readers Mix certificate $EXPECTED_CERT_SHA256. Refusing to publish."
+            exit 1
+          fi
+          echo "Certificate matches the published v1.6.0/v1.7.0 certificate."
+
+      - name: Read version from build.gradle.kts
+        run: |
+          GRADLE=android/app/build.gradle.kts
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE" | head -1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE" | head -1)"
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::Could not read versionName/versionCode from $GRADLE"
+            exit 1
+          fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "App version: $VERSION_NAME (versionCode $VERSION_CODE)"
+
+      - name: Commit APK and VERSION to main
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          mkdir -p app
+          cp "$APK" app/ReadersMix-Reels.apk
+          printf '%s (versionCode %s)\n' "$VERSION_NAME" "$VERSION_CODE" > app/VERSION
+          if [ -f app/README.md ]; then
+            sed -i -E "s/(versionCode )[0-9]+/\1${VERSION_CODE}/g; s/[0-9]+\.[0-9]+\.[0-9]+ \(versionCode/${VERSION_NAME} (versionCode/g; s/[0-9a-f]{64}/${SHA}/g" app/README.md
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/ReadersMix-Reels.apk app/VERSION
+          if [ -f app/README.md ]; then git add app/README.md; fi
+          if git diff --cached --quiet; then
+            echo "app/ already up to date; nothing to commit."
+          else
+            git commit -m "Android app v${{ env.VERSION_NAME }} (versionCode ${{ env.VERSION_CODE }}) built by CI [skip ci]"
+            for attempt in 1 2 3; do
+              if git push origin HEAD:main; then break; fi
+              echo "Push failed (attempt $attempt); rebasing on latest main."
+              git fetch origin main
+              git rebase origin/main
+              if [ "$attempt" = 3 ]; then exit 1; fi
+            done
+          fi
+          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="app-v${{ env.VERSION_NAME }}"
+          ASSET="app/ReadersMix-Reels.apk"
+          NOTES="$(printf 'Readers Mix Reels Android app %s (versionCode %s)\n\nSHA-256: %s\nSigning certificate SHA-256: %s\n\nDirect download (always latest on main): https://github.com/%s/raw/main/app/ReadersMix-Reels.apk\n' "$VERSION_NAME" "$VERSION_CODE" "$APK_SHA256" "$EXPECTED_CERT_SHA256" "$GITHUB_REPOSITORY")"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+            gh release edit "$TAG" --title "Readers Mix Reels app ${{ env.VERSION_NAME }}" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$ASSET" --target main --title "Readers Mix Reels app ${{ env.VERSION_NAME }}" --notes "$NOTES"
+          fi
+
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/readersmix-release.jks"
