@@ -6,8 +6,8 @@
 
 https://github.com/serhem61/readersmix-reels/raw/main/app/ReadersMix-Reels.apk
 
-- الإصدار: `1.7.0 (versionCode 9)`
-- SHA-256: `77e456f7a1693326770b55a483a004ca5db7f73d378705e5fae8169e9360e8d6`
+- الإصدار: `1.8.0 (versionCode 10)`
+- SHA-256: `d59846c8110adc90e4d5ec64f253815f71ba769e698315efd0d10908bf423ec8`
 
 يثبَّت هذا الملف فوق الإصدارات الأقدم لأنه موقَّع بنفس مفتاح التوقيع.
 
@@ -17,7 +17,7 @@ Download the Android app directly from the repository (the filename is fixed, so
 
 https://github.com/serhem61/readersmix-reels/raw/main/app/ReadersMix-Reels.apk
 
-- Version: `1.7.0 (versionCode 9)`
-- SHA-256: `77e456f7a1693326770b55a483a004ca5db7f73d378705e5fae8169e9360e8d6`
+- Version: `1.8.0 (versionCode 10)`
+- SHA-256: `d59846c8110adc90e4d5ec64f253815f71ba769e698315efd0d10908bf423ec8`
 
 This APK installs over older versions because it is signed with the same signing key.
