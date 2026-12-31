@@ -20,6 +20,40 @@ ROOT = Path(__file__).resolve().parent
 
 
 class TestV4DirectorAndSchema(unittest.TestCase):
+    def test_beat_timing_matches_normalized_arabic_tokens(self):
+        words = [
+            {"text": "إقرأْ", "start": 0.1},
+            {"word": "كل", "start": 0.4},
+            {"text": "يوم", "start": 0.8},
+            {"text": "ثم استرح", "start": 2.7},
+        ]
+        ranges = director._align_clauses_to_time(
+            ["اقرأ كل يوم،", "ثم استرح"], 0.0, 4.0, words
+        )
+        self.assertEqual(ranges, [(0.0, 2.7), (2.7, 4.0)])
+
+    def test_beat_timing_repeated_words_align_in_order(self):
+        words = [
+            {"text": "اقرأ", "start": 0.1},
+            {"text": "كل", "start": 0.4},
+            {"text": "يوم", "start": 0.6},
+            {"text": "اقرأ كتابا", "start": 2.5},
+        ]
+        self.assertEqual(director._align_clauses_to_time(
+            ["اقرأ كل يوم", "اقرأ كتابا"], 0.0, 4.0, words
+        ), [(0.0, 2.5), (2.5, 4.0)])
+
+    def test_beat_timing_mismatched_tokens_use_proportional_fallback(self):
+        words = [
+            {"text": "مختلف", "start": 0.1},
+            {"text": "عن", "start": 0.8},
+            {"text": "النص", "start": 2.7},
+            {"text": "الأصلي", "start": 3.0},
+        ]
+        self.assertEqual(director._align_clauses_to_time(
+            ["اقرأ كل يوم", "ثم استرح"], 0.0, 4.0, words
+        ), [(0.0, 2.7), (2.7, 4.0)])
+
     def test_storyboard_skips_malformed_word_timestamps(self):
         cfg = {
             "scenes": [
