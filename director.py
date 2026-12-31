@@ -1389,6 +1389,17 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         sc_words.sort(key=lambda w: float(w["start"]))
 
         llm_entries = llm_by_scene.get(si) or []
+        # A storyboard must cover the spoken sentence exactly once, in order.
+        # Reject fragmented, reordered or over-cut proposals as a group rather
+        # than silently attaching a valid visual to the wrong spoken clause.
+        if llm_entries:
+            proposed_tokens = [token for entry in llm_entries
+                               for token in _phrase_key(entry["text_span"]).split()]
+            max_beats = 1 if is_cta else max(1, min(3, int(round(dur / 2.1))))
+            if (len(llm_entries) > max_beats
+                    or any(not _phrase_key(e["text_span"]) for e in llm_entries)
+                    or proposed_tokens != _phrase_key(narr).split()):
+                llm_entries = []
         if llm_entries:
             words = narr.split()
             clauses = []
@@ -1491,12 +1502,27 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_metaphor = meta
                 global_beat_idx += 1
 
-    for beat in beats:
+    for i, beat in enumerate(beats):
+        # Sound and camera energy serve the editorial arc, not every cut.
+        previous = beats[i - 1] if i else None
+        if beat["is_cta"]:
+            beat["camera"] = choose_camera_move("cta_arcs", i, is_cta=True)
+            beat["transition"] = "draw_on" if i else "slam_in"
+            beat["sfx"] = ["sonic_logo"]
+        elif i:
+            if previous["metaphor"] == beat["metaphor"]:
+                beat["transition"] = "match_cut"
+                beat["sfx"] = []
+            elif beat["dur"] < 1.5:
+                beat["transition"] = "match_cut"
+                beat["sfx"] = []
+            else:
+                beat["sfx"] = beat["sfx"][:1]
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
 
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
-        "hybrid" if valid_llm_count > 0 else "fallback"
+        "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )
     sb = {
         "version": 4,
