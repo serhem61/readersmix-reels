@@ -165,10 +165,12 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
      * "notebook_card": للشرح التعليمي والدراسة والخطوات والملخصات المنظمة.
      * "news_tech": للتقنية والذكاء الاصطناعي والخرافات والحقائق الصادمة والأخبار.
      * "animated_characters": للمواقف اليومية المضحكة والطريفة والقصص السريعة والمواقف النفسية (شخصيات كرتونية ثنائية الأبعاد متحركة).
+   - الإخراج البصري: اختر الاستعارة بحسب معنى كل فقرة، لا بحسب الزخرفة. خصص map_pin للمسار التخطيطي فقط (ليس خريطة حقيقية)، وstat_callout لكمية موثقة في السرد، وvault_lock للأمان أو الحماية، وweights_strength للقوة أو التدريب. نوّع التكوين والحركة دون اختراع حقائق أو أرقام.
    - إذا كان "style" هو "animated_characters": أضف لكل مشهد حقل "animation" فيه:
      * "bg": إحدى الخلفيات ("forest", "room", "street", "night_sky", "office", "desert")
-     * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"skeleton|man|woman|cat|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
-     * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
+     * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"stickman|skeleton|man|woman|cat|dog|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
+     * "actions": قائمة حركات مؤقتة بنسب 0..1 من المشهد {"char":"c1", "action":"idle|walk|run|jump|hug|punch|hit|fall|point|think|celebrate|facepalm|shrug|sit|talk|fly", "from_x":0.2, "to_x":0.5, "start":0.0, "end":0.6, "expr":"normal|happy|sad|shocked|angry|thinking", "impact":true/false}
+     * قواعد إخراج الشخصيات: اختر stickman لتبسيط الأفكار المجردة، وman أو woman للمواقف الإنسانية، والحيوان فقط إذا كان مناسبًا لمعنى السرد. fly للطيور فقط؛ لا تستخدم حركات الإنسان مع الحيوانات. لا تكرر الخلفية نفسها في مشاهد متتالية إلا لاستمرار المكان. اجعل الحركة متوافقة مع الفعل المروي، ولا تجعل كل الشخصيات تتحرك بلا سبب. لا تضف أسماء أو أقوالًا أو أحداثًا غير موجودة في السرد.
      * "props": قائمة اختيارية {"kind":"speech|thought|icon|arrow|desk", "text":"نص أو إيموجي", "x":0.5, "y":0.36, "start":0.1, "end":0.9}
 
 أعد JSON نقيًا فقط دون أي نص قبله أو بعده ودون علامات markdown."""

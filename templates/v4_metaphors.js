@@ -207,6 +207,77 @@
   // =========================================================================
   // 44 VOLUMETRIC 3D-STYLED ILLUSTRATED SVG METAPHORS (640x640 viewBox)
   // =========================================================================
+  // Small CPU-only mesh projector. Vertices remain in object coordinates;
+  // camera rotation, perspective, depth sort and face shading are deterministic.
+  function projectMesh(parts, yaw, pitch, cy = 315) {
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const cb = Math.cos(pitch), sb = Math.sin(pitch);
+    const rotate = ([x,y,z]) => {
+      const xx = x*ca + z*sa, zz = -x*sa + z*ca;
+      return [xx, y*cb - zz*sb, y*sb + zz*cb];
+    };
+    const faces = [];
+    for (const part of parts) {
+      const vertices = part.vertices.map(rotate);
+      for (const face of part.faces) {
+        const points = face.map(i => vertices[i]);
+        const [a,b,c] = points;
+        const u = b.map((v,i) => v-a[i]), v = c.map((v,i) => v-a[i]);
+        const n = [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+        const length = Math.hypot(...n);
+        if (length < 1e-6) continue;
+        const center = [0,1,2].map(i=>points.reduce((sum,q)=>sum+q[i],0)/points.length);
+        // Camera is on the positive z axis, 850 units from the origin.
+        if (n[0]*(-center[0])+n[1]*(-center[1])+n[2]*(850-center[2]) <= 0) continue;
+        const light = clamp((n[0]*(-0.4)+n[1]*(-0.6)+n[2]*0.69)/length,0,1);
+        const coords = points.map(([x,y,z]) => {
+          const s = 850 / Math.max(100,850-z);
+          return f(320+x*s)+","+f(cy+y*s);
+        }).join(" ");
+        faces.push({z:center[2],coords,fill:part.color,shade:0.44*(1-light)});
+      }
+    }
+    return faces.sort((a,b)=>a.z-b.z).map(q =>
+      `<polygon data-mesh-face="1" points="${q.coords}" fill="${q.fill}" stroke="${q.fill}" stroke-width="0.8"/><polygon points="${q.coords}" fill="#050805" opacity="${q.shade.toFixed(3)}"/>`
+    ).join("");
+  }
+
+  // Cylinder along the x axis: caps and side quads share exact vertices.
+  function cylinderMesh(x, half, radius, color, segments = 20) {
+    const vertices = [];
+    for (const end of [-half,half]) {
+      for (let i=0;i<segments;i++) {
+        const a=2*Math.PI*i/segments;
+        vertices.push([x+end,radius*Math.cos(a),radius*Math.sin(a)]);
+      }
+    }
+    const faces = [Array.from({length:segments},(_,i)=>segments-1-i),
+      Array.from({length:segments},(_,i)=>segments+i)];
+    for(let i=0;i<segments;i++){
+      const j=(i+1)%segments;
+      faces.push([i,j,segments+j,segments+i]);
+    }
+    return {vertices,faces,color};
+  }
+
+  // A rigid part may be translated independently before camera projection.
+  function translateMesh(part, dx, dy, dz) {
+    return Object.assign({}, part, {
+      vertices: part.vertices.map(([x,y,z]) => [x+dx,y+dy,z+dz])
+    });
+  }
+
+  // Reusable box mesh with outward-facing winding for educational assemblies.
+  function boxMesh(x,y,z,hx,hy,hz,color) {
+    return {
+      vertices: [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],
+        [-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]]
+        .map(([a,b,c])=>[a+x,b+y,c+z]),
+      faces: [[3,2,1,0],[4,5,6,7],[0,1,5,4],[3,7,6,2],[0,4,7,3],[1,2,6,5]],
+      color
+    };
+  }
+
   const R = {
     // 1. BRAIN: Unmistakable glossy 3D anatomical brain (sculpted left/right hemispheres + sulci) inside dark-glass head silhouette + 30m clock
     brain(p, t, params) {
@@ -390,6 +461,12 @@
       const wheelRot = lerp(-135, 0, easeInOutCubic(clamp(p / 0.62)));
       const boltPush = springOut(clamp((p - 0.44) / 0.34));
       const locked = p > 0.60;
+      // Reveal a shallow exploded assembly at entry, then seat it into the lock.
+      const gap = 1 - smooth(clamp(p / 0.43));
+      const housing = [
+        boxMesh(0,0,0,188,188,34,C.surf),
+        translateMesh(boxMesh(0,0,42,174,174,8,C.deep),0,0,42*gap)
+      ];
       let spokes = "";
       for (let i = 0; i < 4; i++) {
         const [x1, y1] = polar(320, 315, 108, i * 90);
@@ -406,7 +483,10 @@
         ${studioPedestal(574, 255, 34)}
         <circle cx="320" cy="315" r="265" fill="url(#gHalo)"/>
         ${orbitDepth(t, 5, 6, 278)}
-        <g transform="translate(320,315) scale(${f(0.84 + 0.16 * enter)}) translate(-320,-315)" filter="url(#fShadow)">
+        <g data-projected-mesh="vault" opacity="${f(gap)}">
+          ${projectMesh(housing,-0.48,0.16,315)}
+        </g>
+        <g transform="translate(320,315) scale(${f(0.84 + 0.16 * enter)}) translate(-320,-315)" opacity="${f(1-0.75*gap)}" filter="url(#fShadow)">
           <rect x="108" y="114" width="444" height="444" rx="74" fill="url(#gExtrude)"/>
           <rect x="96" y="96" width="448" height="448" rx="74" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="14"/>
           <rect x="134" y="134" width="372" height="372" rx="52" fill="#07140A" stroke="#15311B" stroke-width="8"/>
@@ -1169,16 +1249,38 @@
 
     // 39. MAP_PIN: Solid 3D perspective map slab + bouncing glossy 3D pin
     map_pin(p, t) {
-      const routeU = easeInOutCubic(clamp(p / 0.68)), pinU = springOut(clamp((p - 0.30) / 0.42)), bounce = Math.sin(t * 6) * 10;
+      // Schematic route only: no invented geographic coordinates or place names.
+      const routeU = easeInOutCubic(clamp(p / 0.78));
+      const points = [[128,444],[205,390],[270,415],[350,333],[423,359],[492,278]];
+      const lengths = points.slice(1).map((q,i)=>Math.hypot(q[0]-points[i][0],q[1]-points[i][1]));
+      const total = lengths.reduce((sum,n)=>sum+n,0);
+      let remaining = total*routeU, cursor = points[0], traveled = 0;
+      for(let i=0;i<lengths.length;i++){
+        const u = clamp(remaining/lengths[i]);
+        cursor = [lerp(points[i][0],points[i+1][0],u),lerp(points[i][1],points[i+1][1],u)];
+        if(remaining<=lengths[i]) break;
+        remaining -= lengths[i];
+      }
+      const route = points.map((q,i)=>(i?"L":"M")+q.join(" ")).join(" ");
+      const nodes = points.map(([x,y],i)=>{
+        const reached = total*routeU+0.01>=traveled;
+        traveled += lengths[i] || 0;
+        return `<circle cx="${x}" cy="${y}" r="${i===0||i===points.length-1?12:7}" fill="${reached?C.white:C.surf}" stroke="${reached?C.neon:C.muted}" stroke-width="3"/>`;
+      }).join("");
+      const pinU = smooth(clamp((p-0.78)/0.18));
       return `
-        ${studioPedestal(558, 265, 34)}
+        ${studioPedestal(558,265,34)}
         <circle cx="320" cy="295" r="250" fill="url(#gHalo)"/>
-        <g filter="url(#fShadow)">
-          <polygon points="74,478 178,256 462,256 566,478" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="10"/>
-          <path d="M150 442 Q240 344 298 386 T406 320" fill="none" stroke="url(#gClay)" stroke-width="16" stroke-linecap="round" stroke-dasharray="400" stroke-dashoffset="${f(400 * (1 - routeU))}"/>
-          <g transform="translate(406,${f(316 + bounce)}) scale(${f(pinU)})">
-            <path d="M0 0 C-48 -66 -68 -106 -68 -148 C-68 -188 -38 -218 0 -218 C38 -218 68 -188 68 -148 C68 -106 48 -66 0 0 Z" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="7"/>
-            <circle cx="0" cy="-148" r="28" fill="url(#gDarkOrb)"/>
+        <g data-schematic-route="1" filter="url(#fShadow)">
+          <path d="M70 465 L156 258 L322 225 L493 254 L570 469 L398 508 L234 488 Z" fill="url(#gBody)" stroke="#5EC93B" stroke-width="5"/>
+          <path d="M156 258 L234 488 M322 225 L398 508 M493 254 L398 508 M108 374 L537 369" fill="none" stroke="#AEB9AE" stroke-width="2" opacity="0.3"/>
+          <path d="${route}" fill="none" stroke="#AEB9AE" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.35"/>
+          <path d="${route}" fill="none" stroke="#7FE35A" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1-routeU).toFixed(5)}"/>
+          ${nodes}
+          <circle cx="${f(cursor[0])}" cy="${f(cursor[1])}" r="15" fill="#EAF3E6" stroke="#07140A" stroke-width="4"/>
+          <g transform="translate(492,278) scale(${pinU.toFixed(4)})">
+            <path d="M0 0 C-30 -42 -46 -67 -46 -94 A46 46 0 0 1 46 -94 C46 -67 30 -42 0 0 Z" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="5"/>
+            <circle cx="0" cy="-94" r="18" fill="#07140A"/>
           </g>
         </g>
       `;
@@ -1208,16 +1310,20 @@
 
     // 41. WEIGHTS_STRENGTH: Heavy 3D glossy barbell plates lifting steadily
     weights_strength(p, t) {
-      const lift = lerp(44, -34, easeInOutCubic(p));
+      const lift = lerp(44,-34,easeInOutCubic(p));
+      const yaw = 0.32 + 0.42 * Math.sin(p * Math.PI);
+      const parts = [
+        cylinderMesh(0,236,13,C.soft),
+        cylinderMesh(-185,22,80,C.surf),
+        cylinderMesh(-140,27,115,C.core),
+        cylinderMesh(140,27,115,C.core),
+        cylinderMesh(185,22,80,C.surf),
+      ];
       return `
-        ${studioPedestal(566, 265, 34)}
-        <circle cx="320" cy="${f(315 + lift)}" r="250" fill="url(#gHalo)"/>
-        <g transform="translate(0,${f(lift)})" filter="url(#fShadow)">
-          <rect x="68" y="302" width="504" height="28" rx="14" fill="#EAF3E6"/>
-          <rect x="92" y="216" width="52" height="200" rx="20" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="8"/>
-          <rect x="154" y="176" width="64" height="280" rx="24" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="6"/>
-          <rect x="422" y="176" width="64" height="280" rx="24" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="6"/>
-          <rect x="496" y="216" width="52" height="200" rx="20" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="8"/>
+        ${studioPedestal(566,265,34)}
+        <circle cx="320" cy="${f(315+lift)}" r="250" fill="url(#gHalo)"/>
+        <g data-projected-mesh="weights" filter="url(#fShadow)">
+          ${projectMesh(parts,yaw,-0.18,315+lift)}
         </g>
       `;
     },
@@ -1226,7 +1332,14 @@
     stat_callout(p, t, params) {
       const numStr = (params && params.number) ? String(params.number) : "";
       const unitStr = (params && params.unit) ? String(params.unit) : "";
-      const sc = springOut(p * 2.1), sweep = 295 * easeInOutCubic(clamp(p / 0.72));
+      const sc = springOut(p * 2.1);
+      // A quantitative arc is meaningful only for a verified percentage in range.
+      const normalized = numStr.replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d))
+        .replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٪/g,"%").replace(/٫/g,".");
+      const match = /^\s*(\d+(?:[.,]\d+)?)\s*%\s*$/.exec(normalized);
+      const value = match ? Number(match[1].replace(",",".")) : NaN;
+      const percent = Number.isFinite(value) && value>=0 && value<=100;
+      const sweep = percent ? 295*(value/100)*easeInOutCubic(clamp(p/0.72)) : 0;
       return `
         ${studioPedestal(570, 250, 34)}
         <circle cx="320" cy="315" r="265" fill="url(#gHalo)"/>
@@ -1234,7 +1347,7 @@
         <g filter="url(#fShadow)">
           <circle cx="328" cy="330" r="232" fill="url(#gExtrude)"/>
           <circle cx="320" cy="315" r="232" fill="url(#gBody)" stroke="#15311B" stroke-width="24"/>
-          <path d="${arcPath(320, 315, 224, -145, -145 + Math.max(4, sweep))}" fill="none" stroke="url(#gClay)" stroke-width="28" stroke-linecap="round" filter="url(#fGlow)"/>
+          ${percent && sweep>0.5 ? `<path data-verified-percent="1" d="${arcPath(320,315,224,-145,-145+sweep)}" fill="none" stroke="url(#gClay)" stroke-width="28" stroke-linecap="round" filter="url(#fGlow)"/>` : ""}
           <circle cx="320" cy="315" r="188" fill="url(#gDarkOrb)" stroke="#5EC93B" stroke-width="4" opacity="0.9"/>
           <ellipse cx="268" cy="192" rx="92" ry="28" transform="rotate(-22 268 192)" fill="url(#gSpec)" opacity="0.55"/>
           <g transform="translate(320,315) scale(${f(0.82 + 0.18 * sc)}) translate(-320,-315)">

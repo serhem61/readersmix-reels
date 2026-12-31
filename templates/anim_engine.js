@@ -69,6 +69,30 @@
     };
 
     if (name === "room") {
+      // Architectural depth behind the existing window and frame. Low
+      // contrast preserves the silhouette and avoids competing with captions.
+      ctx.save();
+      ctx.strokeStyle = "rgba(174,185,174,0.10)";
+      ctx.lineWidth = 2;
+      for (let i=0;i<5;i++) {
+        const x=55+i*244-px*0.18;
+        ctx.beginPath();ctx.moveTo(x,480);ctx.lineTo(x,GROUND_Y-25);ctx.stroke();
+      }
+      const shelfX=700-px*0.25;
+      ctx.fillStyle="#0B1A0E";
+      roundRectPath(ctx,shelfX,800,270,340,12);ctx.fill();
+      ctx.strokeStyle="rgba(127,227,90,0.18)";ctx.lineWidth=3;
+      roundRectPath(ctx,shelfX,800,270,340,12);ctx.stroke();
+      for(let row=0;row<3;row++){
+        const y=900+row*105;
+        ctx.fillStyle="#15311B";ctx.fillRect(shelfX+12,y,246,8);
+        for(let book=0;book<6;book++){
+          const h=38+((row*17+book*13)%43);
+          ctx.fillStyle=book%3===0?"#345039":"#213527";
+          ctx.fillRect(shelfX+20+book*38,y-h,24,h);
+        }
+      }
+      ctx.restore();
       // Dark room: window with green night glow, framed line-art, baseboard
       const wx = 120 - px * 0.35, wy = 560, ww = 290, wh = 340;
       ctx.fillStyle = "#07140A";
@@ -515,6 +539,19 @@
   // =========================================================================
   // 4. HIERARCHICAL FLAT-VECTOR CHARACTER RIGS
   // =========================================================================
+  // Shared forward kinematics in Canvas coordinates. Joint angles are
+  // relative to their parent; no dependence on the preceding rendered frame.
+  function limbEndpoints(sx, sy, l1, l2, a, b) {
+    const ex = sx - Math.sin(a) * l1, ey = sy + Math.cos(a) * l1;
+    return [ex, ey, ex - Math.sin(a+b)*l2, ey + Math.cos(a+b)*l2];
+  }
+
+  // Analytic support height including root rotation and nonuniform squash.
+  function supportHeight(legs, rootAngle, sx, sy, padding) {
+    const sin = Math.sin(rootAngle), cos = Math.cos(rootAngle);
+    return Math.max(...legs.map(([x,y]) => sy * (x*sin+y*cos))) + padding*Math.max(sx,sy);
+  }
+
   function drawBoneLimb(ctx, x0, y0, len1, len2, a1, a2, thickness, fillCol, isFoot) {
     ctx.save();
     ctx.translate(x0, y0);
@@ -528,6 +565,8 @@
 
     // Joint -> Lower segment
     ctx.translate(0, len1);
+    // Visible joint cap keeps the elbow/knee connected at steep bends.
+    ctx.beginPath(); ctx.arc(0,0,thickness*0.49,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.rotate(a2);
     roundRectPath(ctx, -thickness * 0.46, -thickness * 0.25, thickness * 0.92, len2 + thickness * 0.45, thickness / 2);
     ctx.fill(); ctx.stroke();
@@ -543,14 +582,234 @@
     ctx.restore();
   }
 
+  // Original line-art rig. Existing action poses supply the joint angles;
+  // each frame is a pure function of time, including the contact shadow.
+  function drawStickman(ctx, ch, pose, localT, isSpeaking) {
+    // Larger solo staging; keep room for other actors in ensemble scenes.
+    const solo = ch.actorCount === 1;
+    const scale = Math.max(0.65, Math.min(solo ? 2.0 : 1.45,
+      (Number(ch.scale) || 1.12) * (solo ? 1.65 : 1.15)));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const margin = Math.min(360, 145 * scale);
+    const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
+    const y = GROUND_Y + pose.dy;
+    const endpoint = limbEndpoints;
+    const limb = (sx, sy, l1, l2, a, b, foot) => {
+      const [ex, ey, hx, hy] = endpoint(sx, sy, l1, l2, a, b);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy);
+      if (foot) ctx.lineTo(hx + 18, hy);
+      ctx.stroke();
+    };
+    // Keep the lowest foot at floor level in upright locomotion. This is
+    // vertical grounding, not full inverse-kinematic foot locking.
+    const grounded = ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
+    const left = endpoint(-10, 0, 67, 67, pose.legLA, pose.legLB);
+    const right = endpoint(10, 0, 67, 67, pose.legRA, pose.legRB);
+    const support = supportHeight([[left[2],left[3]],[left[2]+18,left[3]],
+      [right[2],right[3]],[right[2]+18,right[3]]],
+      pose.bodyRot, pose.squashX, pose.squashY, 6.5);
+    const hipY = grounded ? GROUND_Y - support * scale : y - 138 * scale;
+    ctx.save();
+    const glow = ctx.createRadialGradient(x, hipY - 90 * scale, 15, x, hipY - 90 * scale, 190 * scale);
+    glow.addColorStop(0, "rgba(127,227,90,0.16)");
+    glow.addColorStop(1, "rgba(127,227,90,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 190 * scale, hipY - 280 * scale, 380 * scale, 380 * scale);
+    const air = Math.max(0.4, 1 + Math.min(0, pose.dy) / 280);
+    ctx.fillStyle = "rgba(5,8,5,0.68)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 69 * scale * air, 12 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(127,227,90,0.22)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 82 * scale * air, 19 * scale * air, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.translate(x, hipY);
+    ctx.scale(scale * facing * pose.squashX, scale * pose.squashY);
+    ctx.rotate(pose.bodyRot);
+    ctx.lineWidth = 13; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = "#AEB9AE";
+    limb(-10, 0, 67, 67, pose.legLA, pose.legLB, true);
+    ctx.strokeStyle = "#EAF3E6";
+    limb(10, 0, 67, 67, pose.legRA, pose.legRB, true);
+    ctx.rotate(pose.torsoRot);
+    ctx.strokeStyle = "#AEB9AE";
+    limb(0, -105, 58, 53, pose.armLA, pose.armLB, false);
+    ctx.strokeStyle = "#EAF3E6";
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -125); ctx.stroke();
+    ctx.strokeStyle = "#7FE35A";
+    limb(0, -105, 58, 53, pose.armRA, pose.armRB, false);
+    ctx.translate(0, -172);
+    ctx.rotate(pose.headRot);
+    ctx.fillStyle = "#EAF3E6"; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(0, 0, 43, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    drawFace(ctx, "man", pose.expr, localT, isSpeaking);
+    ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, hipY - 245 * scale), 250);
+      ctx.restore();
+    }
+  }
+
+  // Blend numeric joint channels across action boundaries, independent of seek order.
+  function blendPose(a, b, mix) {
+    const out = Object.assign({}, b);
+    for (const key of Object.keys(b)) {
+      if (typeof a[key] === "number" && typeof b[key] === "number") {
+        out[key] = lerp(a[key], b[key], mix);
+      }
+    }
+    return out;
+  }
+
+  // Original quadruped silhouette: shared action timeline, species-specific gait.
+  function drawQuadruped(ctx, ch, pose, localT, kind) {
+    const cat = kind === "cat";
+    const moving = pose.actName === "walk" || pose.actName === "run";
+    const running = pose.actName === "run";
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.72 : 1.08)));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const margin = 155 * scale;
+    const x = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
+    const y = GROUND_Y + (pose.actName === "jump" ? Math.min(0, pose.dy) : 0);
+    const phase = localT * (running ? 14 : 8);
+    const air = Math.max(0.4, 1 + (y - GROUND_Y) / 280);
+    ctx.save();
+    ctx.fillStyle = "rgba(5,8,5,0.65)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 6, 112 * scale * air, 16 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, y);
+    ctx.scale(facing * scale, scale);
+    const sit = pose.actName === "sit";
+    const bob = moving ? Math.abs(Math.sin(phase)) * (running ? 9 : 4) : 0;
+    const rearY = sit ? -43 : -78 - bob;
+    const frontY = -78 - bob;
+    const coat = cat ? "#AEB9AE" : "#C9D6C9";
+    const leg = (lx, ly, offset, far, rear) => {
+      const w = moving ? Math.sin(phase + offset) : 0;
+      const swing = w * (running ? 37 : 23);
+      const lift = moving ? Math.max(0, Math.cos(phase + offset)) * (running ? 23 : 12) : 0;
+      const pawX = lx + swing + (sit && rear ? 25 : 0);
+      const pawY = -8 - lift;
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const trace = () => {
+        ctx.beginPath(); ctx.moveTo(lx, ly);
+        ctx.lineTo(lx - swing * 0.22 + (rear ? -12 : 5), (ly + pawY) / 2);
+        ctx.lineTo(pawX, pawY); ctx.lineTo(pawX + 12, pawY);
+      };
+      ctx.strokeStyle = "#07140A"; ctx.lineWidth = 22; trace(); ctx.stroke();
+      ctx.strokeStyle = far ? "#AEB9AE" : coat; ctx.lineWidth = 15; trace(); ctx.stroke();
+    };
+    leg(-66, rearY, Math.PI, true, true);
+    leg(63, frontY, 0, true, false);
+    // Tail and body are independent of human arm angles.
+    const wag = Math.sin(localT * (cat ? 3.2 : 6.5)) * 16;
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = cat ? 19 : 24;
+    const tail = () => {ctx.beginPath(); ctx.moveTo(-86, rearY - 20);
+      ctx.quadraticCurveTo(-145, rearY - 45 + wag, -124, rearY - 95 + wag);};
+    tail(); ctx.stroke(); ctx.strokeStyle = coat; ctx.lineWidth -= 7; tail(); ctx.stroke();
+    ctx.fillStyle = coat; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.ellipse(-8, (rearY + frontY) / 2 - 20, 101, 43,
+      sit ? -0.18 : 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    leg(-66, rearY, 0, false, true);
+    leg(63, frontY, Math.PI, false, false);
+    ctx.save(); ctx.translate(82, frontY - 51);
+    ctx.rotate(Math.sin(localT * 2.1) * 0.035);
+    ctx.fillStyle = coat; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 6;
+    if (cat) {
+      ctx.beginPath(); ctx.moveTo(-32,-20); ctx.lineTo(-33,-62); ctx.lineTo(-4,-34);
+      ctx.lineTo(17,-60); ctx.lineTo(34,-15); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.ellipse(0,0,40,36,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    if (!cat) {
+      ctx.fillStyle = "#AEB9AE";
+      ctx.beginPath(); ctx.ellipse(-24,-1,15,33,-0.25,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillStyle = "#EAF3E6"; ctx.beginPath(); ctx.ellipse(28,12,25,17,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#07140A"; ctx.beginPath(); ctx.arc(43,7,7,0,Math.PI*2); ctx.fill();
+    const blink = Math.floor(localT * 10) % 34 === 0;
+    ctx.beginPath(); ctx.ellipse(12,-9,5,blink ? 1.5 : 6,0,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = "#7FE35A"; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(-34,26); ctx.lineTo(-13,39); ctx.stroke();
+    ctx.restore(); ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, y - 245 * scale), 250); ctx.restore();
+    }
+  }
+
+  // Bird flight uses the same scene clock and horizontal path as other actors.
+  function drawBird(ctx, ch, pose, localT) {
+    const p = clamp01(pose.actionProgress || 0);
+    const flying = pose.actName === "fly";
+    const height = flying ? 235 * Math.sin(Math.PI * p) : Math.max(0, -pose.dy);
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 1.85 : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 1.72 : 1.08)));
+    const margin = 150 * scale;
+    const x = Math.max(margin, Math.min(W - margin, ch.cx));
+    const facing = ch.facing < 0 ? -1 : 1;
+    const air = Math.max(0.35, 1 - height / 350);
+    ctx.save();
+    ctx.fillStyle = "rgba(5,8,5,0.65)";
+    ctx.beginPath(); ctx.ellipse(x, GROUND_Y + 5, 62 * scale * air, 12 * scale * air, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, GROUND_Y - height - 76 * scale);
+    ctx.scale(facing * scale, scale);
+    const flap = flying ? Math.sin(localT * 15) * Math.sin(Math.PI * p) : 0;
+    ctx.rotate(flying ? -0.18 * Math.cos(Math.PI * p) * Math.sin(Math.PI * p) : 0);
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5; ctx.lineJoin = "round";
+    const walking = ["walk", "run"].includes(pose.actName);
+    const stride = walking ? Math.sin(localT * 10) * 13 : 0;
+    const tuck = flying ? Math.sin(Math.PI * p) : 0;
+    for (const [lx, s] of [[-13, stride], [14, -stride]]) {
+      ctx.strokeStyle = "#AEB9AE"; ctx.lineWidth = 7; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(lx, 37);
+      ctx.lineTo(lx - 12 * tuck, 51);
+      ctx.lineTo(lx + s - 20 * tuck, 72 - 20 * tuck);
+      ctx.lineTo(lx + s + 13 - 20 * tuck, 72 - 20 * tuck); ctx.stroke();
+    }
+    ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5;
+    ctx.fillStyle = "#AEB9AE";
+    ctx.beginPath(); ctx.moveTo(-37, 4); ctx.lineTo(-100, -14); ctx.lineTo(-70, 24); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#EAF3E6";
+    ctx.beginPath(); ctx.ellipse(-7, 0, 61, 43, -0.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(-9, -10); ctx.rotate(-0.4 - flap * 1.1);
+    ctx.fillStyle = "#C9D6C9";
+    ctx.beginPath(); ctx.moveTo(17, 0); ctx.quadraticCurveTo(-20,-38,-77,-9);
+    ctx.quadraticCurveTo(-47,32,17,0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#7FE35A"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(2,2); ctx.quadraticCurveTo(-29,9,-55,-6); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#EAF3E6"; ctx.strokeStyle = "#07140A"; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(43,-29,32,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#7FE35A"; ctx.beginPath(); ctx.moveTo(70,-36); ctx.lineTo(98,-23); ctx.lineTo(70,-16); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#07140A"; ctx.beginPath();
+    ctx.ellipse(53,-35,5,Math.floor(localT*10)%34===0?1.5:6,0,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+    if (ch.label) {
+      ctx.save(); ctx.font = "800 30px Cairo, sans-serif"; ctx.direction = "rtl";
+      ctx.textAlign = "center"; ctx.fillStyle = "#EAF3E6";
+      ctx.fillText(String(ch.label), x, Math.max(560, GROUND_Y-height-160*scale), 250); ctx.restore();
+    }
+  }
+
   function drawCharacter(ctx, ch, pose, localT, isSpeaking) {
     let kind = String(ch.kind || "skeleton").toLowerCase();
+    if (kind === "stickman") { drawStickman(ctx, ch, pose, localT, isSpeaking); return; }
+    if (kind === "cat" || kind === "dog") { drawQuadruped(ctx, ch, pose, localT, kind); return; }
+    if (kind === "bird") { drawBird(ctx, ch, pose, localT); return; }
     // The headphones mascot is retired: draw a human character instead.
     if (kind === "mascot") kind = "man";
     const facing = ch.facing < 0 ? -1 : 1;
-    const scale = Number(ch.scale || 1.12);
-    const baseX = ch.cx + pose.dx * facing;
-    const baseY = GROUND_Y + pose.dy;
+    const human = kind === "man" || kind === "woman";
+    const solo = ch.actorCount === 1;
+    const scale = Math.max(0.65, Math.min(solo ? 1.85 : 1.35,
+      (Number(ch.scale) || 1.12) * (solo ? 1.5 : 1.08)));
+    const margin = Math.min(320, 145 * scale);
+    const baseX = Math.max(margin, Math.min(W - margin, ch.cx + pose.dx * facing));
+    const upright = (human || kind === "skeleton" || kind === "robot") && ["idle", "walk", "run", "talk", "point", "think", "shrug"].includes(pose.actName);
+    const leftFoot = limbEndpoints(-14,-148,68,68,pose.legLA,pose.legLB);
+    const rightFoot = limbEndpoints(14,-148,68,68,pose.legRA,pose.legRB);
+    const lowerFoot = supportHeight([[leftFoot[2],leftFoot[3]],[rightFoot[2],rightFoot[3]]],
+      pose.bodyRot,pose.squashX,pose.squashY,kind==="skeleton"?11:16);
+    const baseY = upright ? GROUND_Y - lowerFoot * scale : GROUND_Y + pose.dy;
 
     // Ground contact shadow (shrinks when jumping)
     const airFactor = Math.max(0.35, 1 + Math.min(0, pose.dy) / 280);
@@ -646,42 +905,11 @@
     const skin = kind === "skeleton" ? "#FFFFFF" : (kind === "robot" ? "#C9D6C9" : "#EAF3E6");
     const ACCENT = "#7FE35A";
 
-    if (kind === "bird") {
-      // Plump expressive cartoon bird rig
-      const hipY = -88;
-      // Legs
-      drawBoneLimb(ctx, -14, hipY + 34, 28, 28, pose.legLA * 0.7, pose.legLB * 0.5, 11, "#AEB9AE", true);
-      drawBoneLimb(ctx, 14, hipY + 34, 28, 28, pose.legRA * 0.7, pose.legRB * 0.5, 11, "#AEB9AE", true);
-      // Body + head
-      ctx.save();
-      ctx.translate(0, hipY);
-      ctx.rotate(pose.torsoRot);
-      ctx.fillStyle = primary; ctx.strokeStyle = INK; ctx.lineWidth = 6.5;
-      ctx.beginPath(); ctx.ellipse(0, -10, 62, 54, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Belly patch
-      ctx.fillStyle = "rgba(127,227,90,0.35)";
-      ctx.beginPath(); ctx.ellipse(14, 4, 34, 30, 0, 0, Math.PI * 2); ctx.fill();
-      // Crest feather
-      ctx.fillStyle = primary;
-      ctx.beginPath(); ctx.ellipse(-8, -68, 12, 22, -0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Beak (brand green)
-      ctx.fillStyle = ACCENT;
-      ctx.beginPath(); ctx.moveTo(54, -18); ctx.lineTo(86, -6); ctx.lineTo(54, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Wing (flaps with armRA!)
-      ctx.save();
-      ctx.translate(-12, -8);
-      ctx.rotate(pose.armRA * 0.75);
-      ctx.fillStyle = primary;
-      ctx.beginPath(); ctx.ellipse(-18, 16, 36, 20, -0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      // Face
-      ctx.save(); ctx.translate(18, -16); drawFace(ctx, kind, pose.expr, localT, isSpeaking); ctx.restore();
-      ctx.restore();
-    } else {
-      // Humanoid / Skeleton / Upright Cat / Robot hierarchical rig
+    {
+      // Humanoid / Skeleton / Robot hierarchical rig
       const hipY = -148;
       const torsoH = 104;
-      const limbW = kind === "skeleton" ? 17 : 22;
+      const limbW = kind === "skeleton" ? 17 : (human ? 26 : 22);
 
       // Back arm & back leg first
       drawBoneLimb(ctx, -14, hipY, 68, 68, pose.legLA, pose.legLB, limbW, pants, true);
@@ -744,6 +972,10 @@
         // Man / Cat rounded torso
         ctx.fillStyle = primary;
         roundRectPath(ctx, -30, -torsoH, 60, torsoH + 8, 22); ctx.fill(); ctx.stroke();
+        if (human) {
+          ctx.fillStyle = "rgba(7,20,10,0.16)";
+          roundRectPath(ctx, 12, -torsoH + 13, 14, torsoH - 18, 7); ctx.fill();
+        }
       }
 
       // Brand accent: green scarf / collar band at the neck (all humanoids)
@@ -1075,16 +1307,35 @@
           break;
         } else if (localT > en && a.to_x != null) {
           cx = Number(a.to_x) * W;
+          if (a.from_x != null && Math.abs(Number(a.to_x)-Number(a.from_x)) > 0.01) {
+            facing = Number(a.to_x) >= Number(a.from_x) ? 1 : -1;
+          }
         }
       }
 
       const actName = activeAct ? activeAct.action : "idle";
-      const pose = evalActionPose(actName, actP, localT, isSpeaking && (actName === "talk" || chars.length === 1));
+      const speaking = isSpeaking && (actName === "talk" || chars.length === 1);
+      let pose = evalActionPose(actName, actP, localT, speaking);
+      // Ease in/out of human and stickman gestures without blending jumps,
+      // impacts or falls, whose authored timing must remain exact.
+      const smoothActions = ["idle", "walk", "run", "talk", "point", "think", "shrug"];
+      const smoothKind = ["man", "woman", "stickman", "skeleton", "robot"].includes(ch.kind);
+      if (smoothKind && activeAct && smoothActions.includes(actName)) {
+        const start = Number(activeAct.start ?? 0) * dur;
+        const end = Number(activeAct.end ?? 1) * dur;
+        const width = Math.min(0.18, (end - start) * 0.25);
+        if (width > 0) {
+          const idle = evalActionPose("idle", 0, localT, speaking);
+          const weight = easeInOutCubic(clamp01(Math.min((localT - start) / width, (end - localT) / width)));
+          pose = blendPose(idle, pose, weight);
+        }
+      }
       pose.actName = actName;
+      pose.actionProgress = actP;
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
-      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing }), pose, localT, charSpeaking);
+      drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length }), pose, localT, charSpeaking);
     }
 
     // 3. Props

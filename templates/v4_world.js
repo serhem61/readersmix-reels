@@ -184,8 +184,11 @@
         <circle cx="${lerp(240, 840, u).toFixed(1)}" cy="${yMid.toFixed(1)}" r="${(12 * env).toFixed(1)}" fill="#EAF3E6" opacity="${(0.85 * env).toFixed(2)}"/>
       `;
     }
+    if (trans === "dissolve_glow") {
+      return `<ellipse cx="540" cy="905" rx="320" ry="210" fill="#7FE35A" opacity="${(0.055*env).toFixed(3)}"/>`;
+    }
     if (trans === "zoom_into") {
-      const r = lerp(40, 520, easeOutExpo(u));
+      const r = lerp(40, 360, easeOutExpo(u));
       return `<circle cx="540" cy="905" r="${r.toFixed(1)}" fill="none" stroke="#7FE35A" stroke-width="${(6 * env).toFixed(1)}" opacity="${(0.45 * env).toFixed(2)}"/>`;
     }
     return "";
@@ -396,9 +399,13 @@
 
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
-      const transDur = bi === 0 ? 0.40 : Math.min(0.52, dur * 0.32);
-      const tu = clamp((t - beat.start) / Math.max(0.12, transDur), 0, 1);
       const trans = beat.transition || "morph";
+      // A short match cut and a longer reveal have distinct timing.
+      const transitionLimit = {match_cut:0.24,slam_in:0.30,morph:0.44,
+        draw_on:0.48,zoom_into:0.46,pull_back:0.46,dissolve_glow:0.52};
+      const transDur = bi === 0 ? Math.min(0.40,dur*0.5)
+        : Math.min(transitionLimit[trans] || 0.44,dur*0.32);
+      const tu = clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
@@ -435,16 +442,16 @@
         (incomingScenery ? `<g opacity="${sceneryMix.toFixed(3)}">${incomingScenery}</g>` : "") +
         (prevBeat ? renderContinuityRibbon(trans, tu, t) : "");
 
-      if (prevBeat && tu < 0.99) {
-        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, t, prevBeat.params)}</svg>`;
+      const crossfade = easeInOutCubic(tu);
+      if (prevBeat && tu < 1) {
+        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, prevBeat.end, prevBeat.params)}</svg>`;
         slotPrev.innerHTML = outSvg;
         slotPrev.style.display = "block";
-        let outScale = 1, outOp = 1 - easeInOutCubic(tu), outY = 0;
+        let outScale = 1, outOp = 1 - crossfade, outY = 0;
         if (trans === "zoom_into") {
-          outScale = lerp(1.0, 2.35, easeInOutCubic(tu));
-          outOp = 1 - smoothStep(0.15, 0.85, tu);
+          outScale = lerp(1.0, 1.35, crossfade);
         } else if (trans === "pull_back") {
-          outScale = lerp(1.0, 0.62, easeInOutCubic(tu));
+          outScale = lerp(1.0, 0.82, crossfade);
         } else if (trans === "morph" || trans === "draw_on") {
           outScale = lerp(1.0, 0.88, easeInOutCubic(tu));
         }
@@ -465,10 +472,10 @@
         inScale = lerp(0.84, 1.0, slam);
         inOp = clamp(tu * 3.5, 0.72, 1); // Frame 0 always has crisp visible hook!
       } else if (trans === "zoom_into") {
-        inScale = lerp(0.42, 1.0, easeOutExpo(tu));
+        inScale = lerp(0.72, 1.0, easeOutExpo(tu));
         inOp = smoothStep(0.10, 0.80, tu);
       } else if (trans === "pull_back") {
-        inScale = lerp(1.42, 1.0, easeOutExpo(tu));
+        inScale = lerp(1.18, 1.0, easeOutExpo(tu));
         inOp = easeInOutCubic(tu);
       } else if (trans === "draw_on" || trans === "morph") {
         inScale = lerp(0.90, 1.0, springOut(tu));
@@ -477,6 +484,9 @@
         inScale = lerp(0.92, 1.0, springOut(tu));
         inOp = easeInOutCubic(tu);
       }
+      // Complementary fades prevent an unintended dark interval or full-opacity
+      // double exposure, irrespective of the semantic transition family.
+      if (prevBeat) inOp = crossfade;
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 

@@ -350,6 +350,65 @@ class TestV4AudioAndBrowser(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_stickman_canvas_moves_and_falls_back_deterministically(self):
+        from playwright.sync_api import sync_playwright
+        import hashlib
+        anim = styles.normalize_scene_animation({
+            "type": "image", "animation": {
+                "bg": "room",
+                "characters": [{"id": "c1", "kind": "stickman", "x": 0.5}],
+                "actions": [{"char": "c1", "action": "walk", "start": 0, "end": 1,
+                             "from_x": 0.3, "to_x": 0.7}],
+            }
+        })
+        self.assertEqual(anim["characters"][0]["kind"], "stickman")
+        cfg = {"template": "pro", "resolved_style": "animated_characters", "dur": 8,
+               "scenes": [{"type": "image", "narr": "خطوة نحو المعرفة", "start": 0,
+                           "end": 4, "animation": anim},
+                          {"type": "image", "narr": "واصل التعلم", "start": 4, "end": 8}]}
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+                hashes = []
+                for t in (0.5, 2.5, 5.0, 0.5):
+                    pg.evaluate("(t) => setT(t)", t)
+                    if t == 5.0:
+                        self.assertFalse(pg.locator("#anim-canvas").is_visible())
+                        self.assertTrue(pg.locator("#v4-camera").is_visible())
+                        continue
+                    self.assertTrue(pg.locator("#anim-canvas").is_visible())
+                    self.assertFalse(pg.locator("#v4-camera").is_visible())
+                    data = pg.locator("#anim-canvas").evaluate("(el) => el.toDataURL()")
+                    self.assertGreater(len(data), 10000)
+                    hashes.append(hashlib.sha256(data.encode()).hexdigest())
+                self.assertNotEqual(hashes[0], hashes[1])
+                self.assertEqual(hashes[0], hashes[2])
+                # A mid-frame exception must not poison the next seek.
+                pg.evaluate("""() => {
+                    window.originalRenderStage = AnimEngine.renderStage;
+                    AnimEngine.renderStage = (ctx) => {
+                        ctx.save(); ctx.translate(500, 400);
+                        ctx.globalAlpha = 0.1;
+                        throw new Error("synthetic failure");
+                    };
+                    setT(1.5);
+                }""")
+                self.assertFalse(pg.locator("#anim-canvas").is_visible())
+                self.assertTrue(pg.locator("#v4-camera").is_visible())
+                pg.evaluate("""() => {
+                    AnimEngine.renderStage = window.originalRenderStage;
+                    setT(0.5);
+                }""")
+                self.assertTrue(pg.locator("#anim-canvas").is_visible())
+                data = pg.locator("#anim-canvas").evaluate("(el) => el.toDataURL()")
+                self.assertEqual(hashes[0], hashlib.sha256(data.encode()).hexdigest())
+            finally:
+                browser.close()
+
     def test_editorial_composition_varies_and_caption_hides_during_pause(self):
         from playwright.sync_api import sync_playwright
         cfg = {
