@@ -2,7 +2,11 @@
 """Real-behavior tests for v3 Reference-Grade Motion Graphics Engine."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import random
+import re
 import os
 import unittest
 from pathlib import Path
@@ -185,6 +189,17 @@ class TestV3MotionEngine(unittest.TestCase):
         self.assertEqual(archs[-1], "cta_profile")
         self.assertNotEqual(archs[4], "collision")
         self.assertGreaterEqual(len(set(archs)), 5)
+
+        # Self-contained copy of the psychology-silence topic, so CI tests both reels.
+        psychology_cfg = json.loads('{   "name": "psychology-silence",   "title": "لماذا الصمت الذكي يجعلك الأقوى في أي نقاش؟",   "scenes": [     {       "type": "hook",       "badge": "علم النفس",       "title": "لماذا الصمت يجعلك الأقوى في أي نقاش؟",       "highlight": "الصمت",       "subtitle": "سر نفسي يغير توازن القوة فورًا",       "narr": "لماذا الصمت الذكي يجعلك الأقوى في أي نقاش؟ السر أبسط مما تتخيل."     },     {       "type": "stat",       "badge": "حقيقة نفسية",       "value": 3,       "suffix": " ثوانٍ",       "ring_pct": 0.75,       "title": "من الصمت تربك الطرف الآخر",       "highlight": "تربك",       "subtitle": "الدماغ يكره الفراغ ويحاول ملأه بالحقيقة",       "narr": "ثلاث ثوانٍ فقط من الصمت قبل الرد كافية لإرباك الطرف الآخر."     },     {       "type": "compare",       "badge": "الفرق النفسي",       "bad_label": "رد الفعل السريع",       "bad": "التبرير والدفاع المتوتر فورًا",       "good_label": "الحضور الهادئ",       "good": "توقف قصير ونظرة واثقة قبل الكلام",       "narr": "بدل الدفاع المتوتر فورًا، توقف لحظة وانظر بثقة قبل أن تتكلم."     },     {       "type": "checklist",       "badge": "3 قواعد ذهبية",       "title": "كيف تستخدم الصمت بذكاء",       "highlight": "بذكاء",       "items": [         "توقف ثلاث ثوانٍ بعد السؤال",         "حافظ على تواصل بصري هادئ",         "تكلّم بجمل قصيرة وواضحة"       ],       "narr": "توقف ثلاث ثوانٍ، حافظ على تواصل بصري هادئ، وتكلم بجمل قصيرة."     },     {       "type": "quote",       "badge": "الخلاصة",       "title": "الواثق لا يرفع صوته، بل يترك للصمت هيبته",       "highlight": "هيبته",       "author": "Readers Mix",       "narr": "تذكر دائمًا: الواثق لا يرفع صوته، بل يترك للصمت هيبته."     },     {       "type": "cta",       "title": "جرّبها في نقاشك القادم",       "highlight": "نقاشك القادم",       "cta_text": "تابع Readers Mix للمزيد",       "narr": "جرّب هذه القاعدة اليوم، وتابع ريدرز ميكس للمزيد."     }   ] }')
+        psychology_summary = scene_engine.plan_scenes(psychology_cfg)
+        psych_archs = [sc["_scene_plan"]["archetype"] for sc in psychology_cfg["scenes"]]
+        self.assertEqual(psychology_cfg["name"], "psychology-silence")
+        self.assertEqual(len(psych_archs), len(set(psych_archs)), f"Duplicate archetypes in Topic 2: {psych_archs}")
+        self.assertGreaterEqual(len(set(psych_archs)), 5)
+        self.assertEqual(psych_archs, ["collision", "counter", "compare_stamp", "podium", "flow", "cta_profile"])
+        self.assertEqual(biz_cfg["_scene_engine"]["archetype_reuse"], [])
+        self.assertEqual(psychology_summary["archetype_reuse"], [])
 
     def test_qc_fails_when_any_text_leaves_safe_area(self):
         def check(box):
@@ -376,6 +391,223 @@ class TestV3MotionEngine(unittest.TestCase):
 
         result = qc.evaluate_layout_qc({"console_errors": [], "samples": samples})
         self.assertEqual(next(r for r in result if r[0] == "all text inside safe area")[1], "PASS")
+
+    def test_stat_without_digits_never_uses_numeric_archetype(self):
+        variants = [
+            {},
+            {"value": None},
+            {"value": ""},
+            {"value": " "},
+            {"value": "غير محدد"},
+            {"value": False},
+            {"value": True},
+            {"value": float("nan")},
+            {"value": float("inf")},
+            {"suffix": "%"},
+            {"title": "نسبة التقدم"},
+            {"archetype": "counter"},
+            {"archetype": "meter_ring"},
+        ]
+        for extra in variants:
+            with self.subTest(extra=extra):
+                stat = {"type": "stat", "title": "الهدوء يمنحك القوة", "subtitle": "استمع قبل أن تجيب",
+                        "narr": "الاستماع يصنع فرقا في كل حديث", **extra}
+                cfg = {"name": "no-number", "scenes": [
+                    {"type": "hook", "title": "فن الاستماع"},
+                    stat,
+                    {"type": "cta", "title": "تابعنا"},
+                ]}
+                summary = scene_engine.plan_scenes(cfg)
+                self.assertFalse(scene_engine.scene_has_number(stat))
+                self.assertNotIn(stat["_scene_plan"]["archetype"], ("counter", "meter_ring"))
+                self.assertEqual(summary["archetype_reuse"], [])
+
+    def test_real_numbers_still_allow_numeric_archetypes(self):
+        for extra in (
+            {"value": 0},
+            {"value": 3},
+            {"value": "2.5"},
+            {"value": "40%"},
+            {"title": "قاعدة 20 بالمئة"},
+            {"subtitle": "انتظر ٣ ثوانٍ"},
+            {"narr": "هناك 7 أسباب لذلك"},
+        ):
+            with self.subTest(extra=extra):
+                stat = {"type": "stat", **extra}
+                self.assertTrue(scene_engine.scene_has_number(stat))
+                cfg = {"name": "number", "scenes": [
+                    {"type": "hook", "title": "افتتاح"}, stat, {"type": "cta", "title": "تابعنا"}
+                ]}
+                scene_engine.plan_scenes(cfg)
+                self.assertIn(stat["_scene_plan"]["archetype"], ("counter", "meter_ring"))
+
+    def test_playwright_stat_without_digits_renders_no_invented_number(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception as exc:
+            if os.environ.get("CI") == "true":
+                self.fail(f"playwright not installed: {exc}")
+            self.skipTest(f"playwright not installed: {exc}")
+
+        base = {"type": "stat", "title": "الهدوء يمنحك القوة", "subtitle": "استمع قبل أن تجيب",
+                "narr": "الاستماع يصنع فرقا في كل حديث", "dur": 3.0}
+        cfg = {
+            "name": "v3-no-invented-number", "title": "فن الاستماع", "template": "pro",
+            "style": "cinematic_dark", "pack": "mind", "fps": 30,
+            "scenes": [
+                dict(base),
+                dict(base),
+                dict(base),
+                dict(base, value=None, archetype="meter_ring"),
+                {"type": "stat", "title": "قيمة حقيقية", "value": 0, "dur": 3.0},
+                {"type": "cta", "title": "تابعنا", "dur": 2.0},
+            ],
+            "captions": [],
+        }
+        scene_engine.plan_scenes(cfg)
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        # Simulate stale or external plans that request a numeric layout anyway.
+        cfg["scenes"][1]["_scene_plan"]["archetype"] = "counter"
+        cfg["scenes"][2]["_scene_plan"]["archetype"] = "meter_ring"
+        cfg["scenes"][3]["_scene_plan"]["archetype"] = "counter"
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                errs = []
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+
+                for i in range(4):
+                    self.assertIsNone(pg.evaluate("(sc) => RMV3.extractExactNumber(sc)", cfg["scenes"][i]))
+                    for local in (0.0, 0.2, 0.6, 2.0):
+                        with self.subTest(scene=i, time=local):
+                            pg.evaluate("(t) => setT(t)", i * 3.0 + local)
+                            data = pg.evaluate("""() => {
+                              const s=document.querySelector('#hero .v3-scene');
+                              return {arch:s.getAttribute('data-arch'), text:s.innerText,
+                                      numeric:s.querySelectorAll('.v3-arch-counter,.v3-arch-meter,[data-qc=stat]').length};
+                            }""")
+                            self.assertEqual(data["arch"], "flow")
+                            self.assertEqual(data["numeric"], 0)
+                            self.assertIn(base["subtitle"], data["text"])
+                            self.assertIsNone(re.search(r"\d", data["text"]), data["text"])
+
+                pg.evaluate("setT(14.0)")
+                self.assertEqual(pg.evaluate("document.querySelector('#hero [data-qc=stat]').textContent"), "0")
+                checks = pg.evaluate("""() => [
+                  {value:'40%'}, {title:'قاعدة 20 بالمئة'}, {subtitle:'انتظر ٣ ثوانٍ'},
+                  {narr:'هناك 7 أسباب'}, {value:' '}, {value:false}
+                ].map(sc => { const n=RMV3.extractExactNumber(sc); return n ? n.raw : null; })""")
+                self.assertEqual(checks, ["40", "20", "3", "7", None, None])
+                self.assertEqual(errs, [])
+            finally:
+                browser.close()
+
+    def test_repeated_comparisons_use_unique_alternatives(self):
+        scenes = [
+            {"type": "hook", "title": "افتتاح هادئ", "archetype": "step_tile"},
+            *[
+                {"type": "compare", "bad": "الرد المتسرع", "good": "الاستماع الهادئ", "title": "اختر الهدوء"}
+                for _ in range(3)
+            ],
+            {"type": "cta", "title": "تابعنا"},
+        ]
+        cfg = {"name": "comparisons", "scenes": scenes}
+        summary = scene_engine.plan_scenes(cfg)
+        archs = [sc["_scene_plan"]["archetype"] for sc in scenes]
+        self.assertEqual(archs[1:3], ["compare_stamp", "collision"])
+        self.assertEqual(len(archs), len(set(archs)), archs)
+        self.assertEqual(summary["archetype_reuse"], [])
+
+    def test_repeated_checklists_use_unique_alternatives(self):
+        scenes = [
+            {"type": "hook", "title": "افتتاح هادئ", "archetype": "step_tile"},
+            *[
+                {"type": "checklist", "title": "نصائح", "items": ["استمع", "تأمل", "أجب"]}
+                for _ in range(3)
+            ],
+            {"type": "cta", "title": "تابعنا"},
+        ]
+        cfg = {"name": "checklists", "scenes": scenes}
+        summary = scene_engine.plan_scenes(cfg)
+        archs = [sc["_scene_plan"]["archetype"] for sc in scenes]
+        self.assertEqual(archs[1:3], ["checklist", "podium"])
+        self.assertEqual(len(archs), len(set(archs)), archs)
+        self.assertEqual(summary["archetype_reuse"], [])
+
+    def test_explicit_archetype_hint_cannot_repeat(self):
+        scenes = [
+            {"type": "hook", "title": "افتتاح", "archetype": "phone"},
+            {"type": "quote", "title": "الهدوء قوة", "archetype": "phone"},
+            {"type": "image", "title": "فكرة أخرى", "archetype": "flow"},
+            {"type": "cta", "title": "تابعنا"},
+        ]
+        cfg = {"name": "hints", "scenes": scenes}
+        scene_engine.plan_scenes(cfg)
+        archs = [sc["_scene_plan"]["archetype"] for sc in scenes]
+        self.assertEqual(archs[0], "phone")
+        self.assertNotEqual(archs[1], "phone")
+        self.assertEqual(archs[2], "flow")
+        self.assertEqual(len(archs), len(set(archs)), archs)
+
+        for hint in scene_engine.CONCEPT_ARCHETYPES:
+            with self.subTest(hint=hint):
+                chosen = scene_engine.select_concept_archetype(
+                    {"type": "image", "title": "فكرة", "value": 5, "archetype": hint},
+                    "story", "", 1, 4, hint, random.Random(1), {hint},
+                )
+                self.assertNotEqual(chosen, hint)
+
+    def test_long_reel_records_reuse_only_after_exhaustion(self):
+        scenes = [
+            {"type": "image", "title": f"فكرة", "subtitle": "استمع إلى الآخرين",
+             "value": i, "narr": "كل محادثة فرصة للتعلم"}
+            for i in range(25)
+        ]
+        scenes[0]["type"] = "hook"
+        scenes.append({"type": "cta", "title": "تابعنا"})
+        cfg = {"name": "long-reel", "scenes": scenes}
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            summary = scene_engine.plan_scenes(cfg)
+        archs = [sc["_scene_plan"]["archetype"] for sc in scenes]
+
+        # Nine content archetypes are available because every content scene has a number.
+        first_nine = archs[:9]
+        self.assertEqual(len(set(first_nine)), 9, archs)
+        self.assertNotIn("cta_profile", archs[:-1])
+        self.assertEqual(archs[-1], "cta_profile")
+        self.assertEqual([r["index"] for r in summary["archetype_reuse"]], list(range(9, 25)))
+        self.assertIn("all suitable archetypes are exhausted", output.getvalue())
+
+        fallbacks = ("flow", "phone", "step_tile", "podium", "checklist", "collision", "compare_stamp")
+        for i, sc in enumerate(scenes):
+            plan = sc["_scene_plan"]
+            if 9 <= i < 25:
+                self.assertIn(archs[i], fallbacks)
+                self.assertNotEqual(archs[i], archs[i - 1])
+                eligible = [a for a in fallbacks if a != archs[i - 1]]
+                self.assertEqual(archs[:i].count(archs[i]), min(archs[:i].count(a) for a in eligible))
+                self.assertEqual(plan["archetype_reuse"]["reason"], "suitable_archetypes_exhausted")
+                self.assertEqual(summary["scenes"][i]["archetype_reuse"], plan["archetype_reuse"])
+            else:
+                self.assertNotIn("archetype_reuse", plan)
+
+        # Without numbers, exhaustion happens earlier and never introduces numeric archetypes.
+        plain = {"name": "long-plain", "scenes": [
+            {"type": "image" if i else "hook", "title": "الهدوء", "archetype": "counter"}
+            for i in range(12)
+        ] + [{"type": "cta", "title": "تابعنا"}]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            plain_summary = scene_engine.plan_scenes(plain)
+        plain_archs = [sc["_scene_plan"]["archetype"] for sc in plain["scenes"]]
+        self.assertFalse(set(plain_archs) & {"counter", "meter_ring"})
+        self.assertEqual(len(set(plain_archs[:7])), 7)
+        self.assertEqual([r["index"] for r in plain_summary["archetype_reuse"]], list(range(7, 12)))
 
 
 if __name__ == "__main__":

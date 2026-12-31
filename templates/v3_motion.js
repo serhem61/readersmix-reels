@@ -51,23 +51,62 @@
     return clean.length > 0 && /^[A-Za-z]+$/.test(clean);
   }
 
+  function normalizeDigits(value) {
+    return String(value).replace(/[٠-٩۰-۹]/g, (c) => {
+      const n = c.charCodeAt(0);
+      return String(n - (n >= 0x06F0 ? 0x06F0 : 0x0660));
+    }).replace(/٫/g, ".");
+  }
+
   function extractExactNumber(sc) {
-    if (sc.value != null && sc.value !== "" && !isNaN(Number(sc.value))) {
+    const value = sc.value;
+    const numeric = (v) => typeof v === "number" && Number.isFinite(v);
+    if (numeric(value) ||
+        (typeof value === "string" && /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalizeDigits(value).trim()))) {
+      const normalized = normalizeDigits(value).trim();
+      const raw = /^\d+(?:\.\d+)?$/.test(normalized) ? normalized : String(Number(normalized));
+      return { num: Number(normalized), raw: raw, suffix: String(sc.suffix || "") };
+    }
+
+    const find = (text) => {
+      if (!(typeof text === "string" || numeric(text))) return null;
+      const m = normalizeDigits(text).match(/(\d+(?:\.\d+)?)\s*(%|٪|بالمئة|ثوانٍ|ثواني|ثانية|دقائق|ساعات|مرات|أضعاف)?/);
+      if (!m) return null;
       return {
-        num: Number(sc.value),
-        raw: String(sc.value),
-        suffix: String(sc.suffix || ""),
+        num: Number(m[1]),
+        raw: m[1],
+        suffix: m[2] ? (" " + m[2]) : ""
       };
+    };
+
+    const fromValue = find(value);
+    if (fromValue) {
+      if (!fromValue.suffix) fromValue.suffix = String(sc.suffix || "");
+      return fromValue;
     }
-    const text = String(sc.title || "") + " " + String(sc.subtitle || "");
-    const m = text.match(/(\d+(?:\.\d+)?)\s*(%|بالمئة|ثوانٍ|ثواني|ثانية|دقائق|ساعات|مرات|أضعاف)?/);
-    if (m) {
-      return { num: Number(m[1]), raw: m[1], suffix: m[2] ? (" " + m[2]) : "" };
+    const fields = [
+      String(sc.title || "") + " " + String(sc.subtitle || ""),
+      sc.badge, sc.narr, sc.text, sc.bad, sc.good
+    ];
+    if (Array.isArray(sc.items)) fields.push(...sc.items);
+    fields.push(sc.cta_text);
+    for (const field of fields) {
+      const found = find(field);
+      if (found) return found;
     }
-    return { num: 100, raw: "100", suffix: "%" };
+    return null;
+  }
+
+  function resolveArchetype(sc, plan) {
+    const arch = plan.archetype ? plan.archetype : "step_tile";
+    if ((arch === "counter" || arch === "meter_ring") && !extractExactNumber(sc)) return "flow";
+    return arch;
   }
 
   function buildFlowNodes(sc, plan) {
+    if ((!Array.isArray(sc.items) || sc.items.length < 2) && sc.bad && sc.good) {
+      return [String(sc.bad), String(sc.good)];
+    }
     if (Array.isArray(sc.items) && sc.items.length >= 2) {
       return sc.items.slice(0, 4).map((it) => String(it));
     }
@@ -143,7 +182,15 @@
   function buildArchetypeDOM(item, C) {
     const sc = item.sc;
     const plan = sc._scene_plan || {};
-    const arch = plan.archetype || "step_tile";
+    const arch = resolveArchetype(sc, plan);
+    // A statistic scene without a number must not acquire decorative numbers either.
+    const noStatNumber = !extractExactNumber(sc) && (
+      String(sc.type || "").toLowerCase() === "stat" ||
+      Object.prototype.hasOwnProperty.call(sc, "value") ||
+      sc.archetype === "counter" || sc.archetype === "meter_ring" ||
+      plan.archetype === "counter" || plan.archetype === "meter_ring"
+    );
+    const ordinal = (k) => noStatNumber ? ICONS.check : "0" + (k + 1);
     const badge = sc.badge ? '<div class="v3-badge" data-qc="badge" data-v3="badge">' + esc(sc.badge) + "</div>" : "";
     const sub = sc.subtitle ? '<div class="v3-sub-card" data-qc="subtitle" data-v3="sub">' + esc(sc.subtitle) + "</div>" : "";
     let body = "";
@@ -175,7 +222,7 @@
         "</div>";
     } else if (arch === "counter") {
       const numInfo = extractExactNumber(sc);
-      const digits = numInfo.raw.replace(/[^0-9.]/g, "") || "0";
+      const digits = numInfo.raw;
       let tiles = "";
       for (let d = 0; d < digits.length; d++) {
         tiles += '<div class="v3-flap-tile" data-flap="' + d + '"><div class="v3-flap-top"></div><span class="v3-flap-num" data-flap-num="' + d + '"' + (d === 0 ? ' data-qc="stat"' : "") + '>' + esc(digits[d]) + '</span><div class="v3-flap-hinge"></div></div>';
@@ -195,7 +242,7 @@
       for (let k = 0; k < items.length; k++) {
         cols +=
           '<div class="v3-pod-col" data-pod="' + k + '">' +
-            '<div class="v3-pod-num">0' + (k + 1) + "</div>" +
+            '<div class="v3-pod-num">' + ordinal(k) + "</div>" +
             '<div class="v3-pod-card">' +
               '<div class="v3-pod-text">' + esc(items[k]) + "</div>" +
             "</div>" +
@@ -222,7 +269,7 @@
         '<div class="v3-arch v3-arch-phone" data-arch="phone">' +
           '<div class="v3-phone-shell" data-v3="phone_shell">' +
             '<div class="v3-phone-notch"></div>' +
-            '<div class="v3-phone-status" dir="ltr"><span>9:41</span><span>5G</span></div>' +
+            '<div class="v3-phone-status" dir="ltr">' + (noStatNumber ? '<span></span><span></span>' : '<span>9:41</span><span>5G</span>') + '</div>' +
             '<div class="v3-phone-appbar">' +
               '<div class="v3-phone-av"><img src="../lib/readersmix-logo.svg" alt=""></div>' +
               '<div class="v3-phone-meta"><b>@readersmix</b><span>' + esc(sc.badge || "Readers Mix") + "</span></div>" +
@@ -313,7 +360,7 @@
       for (let k = 0; k < items.length; k++) {
         rows +=
           '<div class="v3-chk-row" data-v3-chk="' + k + '">' +
-            '<div class="v3-chk-num">0' + (k + 1) + "</div>" +
+            '<div class="v3-chk-num">' + ordinal(k) + "</div>" +
             '<div class="v3-chk-txt" dir="auto">' + esc(items[k]) + "</div>" +
             '<div class="v3-chk-box">' + ICONS.check + "</div>" +
           "</div>";
@@ -362,11 +409,11 @@
         '<div class="v3-arch v3-arch-steptile" data-arch="step_tile">' +
           '<div class="v3-3d-tile" data-v3="hero_tile">' +
             '<div class="v3-tile-gloss"></div>' +
-            '<div class="v3-tile-top-tag">' + esc(sc.badge || ("خطوة " + stepNum)) + "</div>" +
+            '<div class="v3-tile-top-tag">' + esc(sc.badge || (noStatNumber ? "فكرة" : ("خطوة " + stepNum))) + "</div>" +
             (sc.image
               ? '<div class="v3-tile-photo"><img src="' + esc(sc.image) + '" alt=""></div>'
               : '<div class="v3-tile-big-ic">' + ICONS.sparkles + "</div>" +
-                '<div class="v3-tile-num">' + stepNum + "</div>") +
+                (noStatNumber ? "" : '<div class="v3-tile-num">' + stepNum + "</div>")) +
           "</div>" +
           sub +
         "</div>";
@@ -692,7 +739,7 @@
   function animateScene(root, item, t, localT, transition) {
     const sc = item.sc;
     const plan = sc._scene_plan || {};
-    const arch = plan.archetype || "step_tile";
+    const arch = resolveArchetype(sc, plan);
     const beats = Array.isArray(plan.beats) ? plan.beats : [{ t_local: 0, kind: "enter" }];
     const speakSpan = Math.max(0.5, item.speakEnd - item.speakStart);
     const speakLocal = Math.max(0, t - item.speakStart);
@@ -794,7 +841,7 @@
       }
     } else if (arch === "counter") {
       const wrap = root.querySelector(".v3-arch-counter");
-      const targetRaw = (wrap && wrap.getAttribute("data-target")) || "0";
+      const targetRaw = (wrap && wrap.getAttribute("data-target")) || "";
       const targetNum = Number(targetRaw);
       const cp = easeOutExpo(clamp01(localT / Math.min(1.05, item.dur * 0.45)));
       const curNum = isNaN(targetNum) ? 0 : (Number.isInteger(targetNum) ? Math.round(targetNum * cp) : (targetNum * cp));
@@ -903,8 +950,8 @@
       }
     } else if (arch === "meter_ring") {
       const wrap = root.querySelector(".v3-arch-meter");
-      const targetRaw = (wrap && wrap.getAttribute("data-target")) || "80";
-      const sfx = (wrap && wrap.getAttribute("data-suffix")) || "%";
+      const targetRaw = (wrap && wrap.getAttribute("data-target")) || "";
+      const sfx = (wrap && wrap.getAttribute("data-suffix")) || "";
       const pct = Number((wrap && wrap.getAttribute("data-pct")) || 0.78);
       const cp = easeOutExpo(clamp01(localT / Math.min(1.1, item.dur * 0.48)));
       const arc = root.querySelector("#v3-meter-arc");
@@ -914,7 +961,7 @@
       }
       const valEl = root.querySelector("#v3-meter-val");
       const targetNum = Number(targetRaw);
-      if (valEl && !isNaN(targetNum)) {
+      if (valEl && targetRaw !== "" && !isNaN(targetNum)) {
         const shown = cp >= 0.99 ? targetRaw : (Number.isInteger(targetNum) ? String(Math.round(targetNum * cp)) : (targetNum * cp).toFixed(1));
         valEl.textContent = shown + sfx;
       }
@@ -983,7 +1030,7 @@
       const item = timeline[i];
       const sc = item.sc;
       const plan = sc._scene_plan || {};
-      const arch = plan.archetype || "step_tile";
+      const arch = resolveArchetype(sc, plan);
       const tr = item.transition;
       const speakSpan = Math.max(0.5, item.speakEnd - item.speakStart);
 
@@ -1099,6 +1146,7 @@
 
   window.RMV3 = {
     buildArchetypeDOM,
+    extractExactNumber,
     animateScene,
     buildV3Events,
     renderBidiCaptionHTML,

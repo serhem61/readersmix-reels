@@ -17,6 +17,7 @@ existing writer call.
 from __future__ import annotations
 
 import hashlib
+import math
 import random
 import re
 from typing import Any
@@ -699,6 +700,163 @@ def has_whole_word(text: str, candidates: tuple[str, ...] | list[str] | set[str]
     return False
 
 
+_NUMERIC_ARCHETYPES = ("counter", "meter_ring")
+# Visually distinct, generally usable non-numeric archetypes, ordered by fallback preference.
+_NON_NUMERIC_FALLBACKS = ("flow", "phone", "step_tile", "podium", "checklist", "collision", "compare_stamp")
+_DIGIT_TRANSLATION = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def scene_has_number(sc: dict[str, Any]) -> bool:
+    """Return True only if the scene value or its text contains a real decimal number.
+
+    The content fields mirror extractExactNumber() in templates/v3_motion.js.
+    Numeric zero is valid; booleans and non-finite values are not.
+    """
+    value = sc.get("value")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return math.isfinite(value)
+    fields: list[Any] = [value]
+    fields.extend(sc.get(k) for k in ("title", "subtitle", "badge", "narr", "text", "bad", "good"))
+    items = sc.get("items")
+    if isinstance(items, list):
+        fields.extend(items)
+    fields.append(sc.get("cta_text"))
+    for field in fields:
+        if isinstance(field, (int, float)) and not isinstance(field, bool):
+            if math.isfinite(field):
+                return True
+        elif isinstance(field, str) and re.search(r"[0-9]", field.translate(_DIGIT_TRANSLATION)):
+            return True
+    return False
+
+
+class _ArchetypeUsage(set):
+    """Used archetypes plus their usage counts for explicitly recorded exhaustions."""
+
+    def __init__(self, values=()):
+        super().__init__(values)
+        self.counts: dict[str, int] = {v: 1 for v in self}
+
+    def add(self, value: str) -> None:
+        super().add(value)
+        self.counts[value] = self.counts.get(value, 0) + 1
+
+
+def _preferred_archetypes(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    used: set[str],
+):
+    """Yield meaning-based preferences. Only select_concept_archetype applies the uniqueness gate."""
+    explicit = str(sc.get("archetype") or "").strip().lower()
+    if explicit in CONCEPT_ARCHETYPES:
+        yield explicit
+
+    sc_type = str(sc.get("type") or "").strip().lower()
+    if sc_type == "cta" or category == "impact_ending" or (idx == total - 1 and sc_type in ("cta", "outro")):
+        yield "cta_profile"
+        yield from _NON_NUMERIC_FALLBACKS
+        return
+
+    text_blob = " ".join(
+        str(sc.get(k) or "")
+        for k in ("title", "subtitle", "badge", "narr", "bad", "good", "bad_label", "good_label")
+    )
+
+    if sc_type == "compare" or (sc.get("bad") and sc.get("good")) or layout in ("cmp_before_after", "cmp_right_wrong", "cmp_two_column"):
+        yield "compare_stamp"
+        yield "collision"
+
+    items = sc.get("items")
+    if sc_type == "checklist" or (isinstance(items, list) and len(items) >= 2):
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["podium"]):
+            yield "podium"
+        yield "checklist"
+        yield "podium"
+        yield "flow"
+
+    if sc_type == "stat" or sc.get("value") is not None:
+        if scene_has_number(sc):
+            sfx_str = str(sc.get("suffix") or "")
+            value_str = str(sc.get("value") if sc.get("value") is not None else "")
+            if "%" in sfx_str or "٪" in sfx_str or "%" in value_str or "٪" in value_str or has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["meter_ring"]):
+                yield "meter_ring"
+            yield "counter"
+            yield "meter_ring"
+        else:
+            yield "flow"
+            yield "phone"
+
+    # Hook scene (index 0)
+    if category == "hook" or idx == 0:
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["collision"]):
+            yield "collision"
+        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["phone"]):
+            yield "phone"
+        if "?" in str(sc.get("title") or "") or "؟" in str(sc.get("title") or ""):
+            yield "collision"
+        yield "step_tile"
+
+    # Check title/subtitle for explicit numbers (e.g. "قاعدة 20 بالمئة")
+    title_sub = f"{sc.get('title') or ''} {sc.get('subtitle') or ''}"
+    has_num = bool(re.search(r"(?<![\w؀-ۿ])\d+(?:\.\d+)?(?![\w؀-ۿ])", title_sub))
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["meter_ring"]):
+        yield "meter_ring"
+    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["counter"]):
+        yield "counter"
+
+    # Quote / story scenes
+    if sc_type == "quote":
+        if "،" in str(sc.get("title") or "") or "بل" in str(sc.get("title") or ""):
+            yield "flow"
+        for pref in ("phone", "step_tile", "flow", "podium"):
+            if pref != prev_archetype:
+                yield pref
+
+    # Semantic whole-word matching
+    for arch in ("phone", "flow", "step_tile", "podium", "collision"):
+        if arch != prev_archetype and has_whole_word(text_blob, _ARCHETYPE_KEYWORDS[arch]):
+            yield arch
+
+    # Remaining unused non-numeric archetypes. CTA profile is reserved for endings or explicit hints.
+    for arch in ("phone", "flow", "step_tile", "podium", "checklist", "collision", "compare_stamp"):
+        yield arch
+
+
+def _select_with_reuse_record(
+    sc: dict[str, Any],
+    category: str,
+    layout: str,
+    idx: int,
+    total: int,
+    prev_archetype: str,
+    rng: random.Random,
+    used_archetypes: set[str] | None = None,
+) -> tuple[str, dict[str, Any] | None]:
+    used = used_archetypes if used_archetypes is not None else set()
+    has_number = scene_has_number(sc)
+
+    # Single uniqueness gate for explicit hints and every automatic selection path.
+    for candidate in _preferred_archetypes(sc, category, layout, idx, total, prev_archetype, used):
+        if candidate in _NUMERIC_ARCHETYPES and not has_number:
+            continue
+        if candidate not in used:
+            return candidate, None
+
+    counts = getattr(used, "counts", {})
+    choices = [a for a in _NON_NUMERIC_FALLBACKS if a != prev_archetype]
+    selected = min(choices, key=lambda a: (counts.get(a, 1 if a in used else 0), choices.index(a)))
+    return selected, {
+        "reason": "suitable_archetypes_exhausted",
+        "archetype": selected,
+        "previous_uses": counts.get(selected, 1 if selected in used else 0),
+    }
+
+
 def select_concept_archetype(
     sc: dict[str, Any],
     category: str,
@@ -710,87 +868,18 @@ def select_concept_archetype(
     used_archetypes: set[str] | None = None,
 ) -> str:
     """Select one of 10 polished motion-graphics concept archetypes by scene meaning.
-    Strictly avoids repeating any archetype within the same reel (up to 10 scenes).
+
+    All paths, including explicit hints, pass through one uniqueness gate. An
+    archetype never repeats while any unused suitable archetype remains.
+    counter and meter_ring require a real number in the scene value or text.
+    cta_profile is used for endings or explicit hints. Once every suitable
+    archetype is exhausted, the least-used distinct non-numeric fallback
+    (different from the previous scene) is reused, and plan_scenes records
+    this reuse in the scene plan and the planning summary and prints a warning.
     """
-    used = used_archetypes if used_archetypes is not None else set()
-
-    explicit = str(sc.get("archetype") or "").strip().lower()
-    if explicit in CONCEPT_ARCHETYPES:
-        return explicit
-
-    sc_type = str(sc.get("type") or "").strip().lower()
-    if sc_type == "cta" or category == "impact_ending" or (idx == total - 1 and sc_type in ("cta", "outro")):
-        return "cta_profile"
-
-    text_blob = " ".join(
-        str(sc.get(k) or "")
-        for k in ("title", "subtitle", "badge", "narr", "bad", "good", "bad_label", "good_label")
-    )
-
-    if sc_type == "compare" or (sc.get("bad") and sc.get("good")) or layout in ("cmp_before_after", "cmp_right_wrong", "cmp_two_column"):
-        if "compare_stamp" not in used:
-            return "compare_stamp"
-        if "collision" not in used:
-            return "collision"
-        return "compare_stamp"
-
-    items = sc.get("items")
-    if sc_type == "checklist" or (isinstance(items, list) and len(items) >= 2):
-        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["podium"]) and "podium" not in used:
-            return "podium"
-        if "checklist" not in used:
-            return "checklist"
-        if "podium" not in used:
-            return "podium"
-        return "checklist"
-
-    if sc_type == "stat" or sc.get("value") is not None:
-        sfx_str = str(sc.get("suffix") or "")
-        if ("%" in sfx_str or has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["meter_ring"])) and "meter_ring" not in used:
-            return "meter_ring"
-        if "counter" not in used:
-            return "counter"
-        return "meter_ring"
-
-    # Hook scene (index 0)
-    if category == "hook" or idx == 0:
-        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["collision"]) and "collision" not in used:
-            return "collision"
-        if has_whole_word(text_blob, _ARCHETYPE_KEYWORDS["phone"]) and "phone" not in used:
-            return "phone"
-        if "collision" not in used and ("?" in str(sc.get("title") or "") or "؟" in str(sc.get("title") or "")):
-            return "collision"
-        if "step_tile" not in used:
-            return "step_tile"
-
-    # Check title/subtitle for explicit numbers (e.g. "قاعدة 20 بالمئة")
-    title_sub = f"{sc.get('title') or ''} {sc.get('subtitle') or ''}"
-    has_num = bool(re.search(r"(?<![\w؀-ۿ])\d+(?:\.\d+)?(?![\w؀-ۿ])", title_sub))
-    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["meter_ring"]) and "meter_ring" not in used:
-        return "meter_ring"
-    if has_num and has_whole_word(title_sub, _ARCHETYPE_KEYWORDS["counter"]) and "counter" not in used:
-        return "counter"
-
-    # Quote / story scenes: prefer glossy phone mockup, step_tile, or flow (never repeat collision!)
-    if sc_type == "quote":
-        if ("،" in str(sc.get("title") or "") or "بل" in str(sc.get("title") or "")) and "flow" not in used:
-            return "flow"
-        for pref in ("phone", "step_tile", "flow", "podium"):
-            if pref != prev_archetype and pref not in used:
-                return pref
-
-    # Semantic whole-word matching strictly respecting used_archetypes (no duplicates in a reel)
-    for arch in ("phone", "flow", "step_tile", "podium", "collision"):
-        if arch != prev_archetype and arch not in used and has_whole_word(text_blob, _ARCHETYPE_KEYWORDS[arch]):
-            return arch
-
-    # Non-repeating fallback rotation across rich visual archetypes
-    fallbacks = ("phone", "flow", "step_tile", "podium", "checklist", "collision")
-    fresh = [a for a in fallbacks if a != prev_archetype and a not in used]
-    if fresh:
-        return fresh[0]
-    choices = [a for a in fallbacks if a != prev_archetype]
-    return rng.choice(choices) if choices else "step_tile"
+    return _select_with_reuse_record(
+        sc, category, layout, idx, total, prev_archetype, rng, used_archetypes
+    )[0]
 
 
 def build_scene_beats(scene_dur: float, emphasis_beats: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
@@ -835,7 +924,7 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
     prev_entrance = ""
     prev_tr = ""
     prev_archetype = ""
-    used_archetypes: set[str] = set()
+    used_archetypes = _ArchetypeUsage()
     used_queries: set[str] = set()
     category_counts: dict[str, int] = {c: 0 for c in SCENE_CATEGORIES}
     plans: list[dict[str, Any]] = []
@@ -859,7 +948,13 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
                 transition = tr_order[tr_cursor % len(tr_order)]
             tr_cursor += 1
 
-        archetype = select_concept_archetype(sc, category, layout, idx, total, prev_archetype, rng, used_archetypes)
+        archetype, reuse = _select_with_reuse_record(sc, category, layout, idx, total, prev_archetype, rng, used_archetypes)
+        if reuse:
+            reuse = {"index": idx, **reuse}
+            print(
+                f"[WARN] Scene {idx + 1}: all suitable archetypes are exhausted; "
+                f"reusing least-used non-numeric archetype '{archetype}'."
+            )
         emphasis = extract_emphasis_words(sc)
         visual_mode = decide_visual_mode(sc, layout, used_queries)
 
@@ -893,6 +988,8 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
             **extra,
         }
 
+        if reuse:
+            plan["archetype_reuse"] = dict(reuse)
         sc["_scene_plan"] = plan
         sc["_layout"] = layout
         if idx > 0:
@@ -929,8 +1026,15 @@ def plan_scenes(cfg: dict[str, Any]) -> dict[str, Any]:
         plan_row["visual_mode"] = sc["_scene_plan"].get("visual_mode")
         plan_row["transition"] = sc["_scene_plan"].get("transition")
 
+    reuses = [dict(sc["_scene_plan"]["archetype_reuse"]) for sc in scenes
+              if isinstance(sc, dict) and sc["_scene_plan"].get("archetype_reuse")]
+    for plan_row, sc in zip(plans, [x for x in scenes if isinstance(x, dict)]):
+        if sc["_scene_plan"].get("archetype_reuse"):
+            plan_row["archetype_reuse"] = dict(sc["_scene_plan"]["archetype_reuse"])
+
     summary = {
         "version": 1,
+        "archetype_reuse": reuses,
         "seed": seed,
         "scene_count": len(plans),
         "category_counts": category_counts,
