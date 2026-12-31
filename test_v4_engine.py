@@ -966,6 +966,26 @@ class SemanticDirectorTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_abstract_metaphor_survives_lexical_bias(self):
+        from unittest.mock import patch
+        with patch.object(director, "score_metaphors_for_text", return_value=[("brain", 6), ("book_open", 1)]):
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "road_fork", set(), None, 0), "road_fork")
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "road_fork", {"road_fork"}, "road_fork", 1), "road_fork")
+            self.assertEqual(director.direct_metaphor("التفكير يصنع الفرق", "image", "map_pin", set(), None, 0), "brain")
+
+    def test_repeated_word_cannot_inflate_score_without_bound(self):
+        single = dict(director.score_metaphors_for_text("عقل"))
+        repeated = dict(director.score_metaphors_for_text(" ".join(["عقل"] * 20)))
+        self.assertGreater(single["brain"], 0)
+        self.assertAlmostEqual(repeated["brain"], single["brain"] * 1.4)
+
+    def test_phrase_matches_whole_words(self):
+        from unittest.mock import patch
+        with patch.object(director, "ARABIC_METAPHOR_LEXICON", {"كل يوم": [("calendar_streak", 2)]}):
+            self.assertEqual(director.score_metaphors_for_text("مشكل يومي"), [])
+            self.assertEqual(director.score_metaphors_for_text("كل يوم"), [("calendar_streak", 3.6)])
+
+
 
 if __name__ == "__main__":
     unittest.main()
