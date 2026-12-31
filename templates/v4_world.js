@@ -254,6 +254,15 @@
   }
 
   function compositionForBeat(beat, index, progress) {
+    const base = baseCompositionForBeat(beat, index, progress);
+    if (beat.visual_fit === "compact" && !beat.is_cta &&
+        ["memory_decay","active_recall","spaced_review","attention_conflict","recall_comparison"].includes(beat.composition_id || beat.metaphor)) {
+      return {...base, scale:base.scale*0.86};
+    }
+    return base;
+  }
+
+  function baseCompositionForBeat(beat, index, progress) {
     if (beat.is_cta || beat.metaphor === "cta_arcs")
       return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
     if (beat.metaphor === "stat_callout")
