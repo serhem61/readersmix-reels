@@ -130,33 +130,22 @@
 
   function buildV4Events(beats, totalDur) {
     const ev = [];
-    ev.push({ k: "hit", t: 0.04 });
-    ev.push({ k: "whoosh", t: 0.05 });
-
+    const add = (k, t, extra = {}) => {
+      if (Number.isFinite(t) && t >= 0 && t < totalDur - 0.05)
+        ev.push({ k, t: Number(t.toFixed(3)), ...extra });
+    };
+    add("hit", 0.04);
     beats.forEach((b, i) => {
       const t0 = Number(b.start || 0);
-      const d = Math.max(0.6, Number(b.dur || (b.end - b.start) || 2.5));
-      if (i > 0) {
-        if (b.transition === "zoom_into") {
-          ev.push({ k: "riser", t: Math.max(0.05, t0 - 0.34), d: 0.36 });
-          ev.push({ k: "whoosh", t: t0 });
-        } else if (b.transition === "draw_on" || b.transition === "morph") {
-          ev.push({ k: "morph", t: Math.max(0.05, t0 - 0.10) });
-        } else {
-          ev.push({ k: "whoosh", t: t0 });
-        }
-      }
-      const sfxList = Array.isArray(b.sfx) ? b.sfx : [];
-      sfxList.forEach((k, idx) => {
-        const dt = idx === 0 ? 0.14 : (0.14 + idx * Math.min(0.55, d * 0.28));
-        if (t0 + dt < totalDur - 0.05) {
-          ev.push({ k, t: Number((t0 + dt).toFixed(3)) });
-        }
-      });
+      const d = Math.max(0, Number(b.dur || (b.end - b.start) || 2.5));
+      const sfx = Array.isArray(b.sfx) ? b.sfx : [];
       if (b.is_cta || b.metaphor === "cta_arcs") {
-        ev.push({ k: "sonic_logo", t: Number((t0 + 0.12).toFixed(3)) });
-        ev.push({ k: "click", t: Number((t0 + d * 0.72).toFixed(3)) });
-        ev.push({ k: "cta", t: Number((t0 + 0.20).toFixed(3)) });
+        // One signature cue, not three competing cues over the closing voice.
+        add("sonic_logo", t0 + Math.min(0.12, d * 0.25));
+      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && sfx.length) {
+        // Honour the director's decision to suppress a cue. Never add a
+        // second automatic transition sound on top of the chosen effect.
+        add(sfx[0], t0 + Math.min(0.14, d * 0.25));
       }
     });
     return ev.sort((a, b) => a.t - b.t);
