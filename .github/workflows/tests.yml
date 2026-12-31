@@ -76,6 +76,19 @@ jobs:
           retention-days: 3
           compression-level: 0
 
+      - name: Render creative visual acceptance sample
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/creative-skills-foundation'
+        run: python tests/preview_creative.py
+
+      - name: Upload creative preview evidence
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/creative-skills-foundation'
+        uses: actions/upload-artifact@v4
+        with:
+          name: creative-preview
+          path: creative-preview/
+          retention-days: 7
+          compression-level: 0
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'
