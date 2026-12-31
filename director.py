@@ -1575,10 +1575,13 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # Phase 1: registry audit only. The proven renderer remains authoritative.
     # External providers cannot execute, and unresolved skills are never advertised.
-    from creative_skills import load_registry, resolve_svg
+    from creative_skills import load_registry, resolve_svg, select_composition
     registry = load_registry()
     for beat in beats:
         narr = _narration_of(scenes[beat["scene_index"]])
+        beat["composition_id"] = select_composition(
+            beat["text_span"], beat["editorial_role"], beat["dur"],
+        ) if beat["metaphor"] not in {"stat_callout", "cta_arcs"} else None
         beat["creative_skill_id"] = resolve_svg(
             registry, beat["metaphor"], role=beat["editorial_role"],
             valid_metaphors=VALID_METAPHORS,
