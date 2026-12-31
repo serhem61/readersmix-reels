@@ -13,3 +13,10 @@ rm-voice-clone-pack/
 *.ckpt
 *.pt
 *.bin
+
+# Android signing material and local config — NEVER commit (repo is public)
+*.jks
+*.keystore
+keystore.properties
+android/local.properties
+.env
