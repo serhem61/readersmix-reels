@@ -207,6 +207,59 @@
   // =========================================================================
   // 44 VOLUMETRIC 3D-STYLED ILLUSTRATED SVG METAPHORS (640x640 viewBox)
   // =========================================================================
+  // Small CPU-only mesh projector. Vertices remain in object coordinates;
+  // camera rotation, perspective, depth sort and face shading are deterministic.
+  function projectMesh(parts, yaw, pitch, cy = 315) {
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const cb = Math.cos(pitch), sb = Math.sin(pitch);
+    const rotate = ([x,y,z]) => {
+      const xx = x*ca + z*sa, zz = -x*sa + z*ca;
+      return [xx, y*cb - zz*sb, y*sb + zz*cb];
+    };
+    const faces = [];
+    for (const part of parts) {
+      const vertices = part.vertices.map(rotate);
+      for (const face of part.faces) {
+        const points = face.map(i => vertices[i]);
+        const [a,b,c] = points;
+        const u = b.map((v,i) => v-a[i]), v = c.map((v,i) => v-a[i]);
+        const n = [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+        const length = Math.hypot(...n);
+        if (length < 1e-6) continue;
+        const center = [0,1,2].map(i=>points.reduce((sum,q)=>sum+q[i],0)/points.length);
+        // Camera is on the positive z axis, 850 units from the origin.
+        if (n[0]*(-center[0])+n[1]*(-center[1])+n[2]*(850-center[2]) <= 0) continue;
+        const light = clamp((n[0]*(-0.4)+n[1]*(-0.6)+n[2]*0.69)/length,0,1);
+        const coords = points.map(([x,y,z]) => {
+          const s = 850 / Math.max(100,850-z);
+          return f(320+x*s)+","+f(cy+y*s);
+        }).join(" ");
+        faces.push({z:center[2],coords,fill:part.color,shade:0.44*(1-light)});
+      }
+    }
+    return faces.sort((a,b)=>a.z-b.z).map(q =>
+      `<polygon data-mesh-face="1" points="${q.coords}" fill="${q.fill}" stroke="${q.fill}" stroke-width="0.8"/><polygon points="${q.coords}" fill="#050805" opacity="${q.shade.toFixed(3)}"/>`
+    ).join("");
+  }
+
+  // Cylinder along the x axis: caps and side quads share exact vertices.
+  function cylinderMesh(x, half, radius, color, segments = 20) {
+    const vertices = [];
+    for (const end of [-half,half]) {
+      for (let i=0;i<segments;i++) {
+        const a=2*Math.PI*i/segments;
+        vertices.push([x+end,radius*Math.cos(a),radius*Math.sin(a)]);
+      }
+    }
+    const faces = [Array.from({length:segments},(_,i)=>segments-1-i),
+      Array.from({length:segments},(_,i)=>segments+i)];
+    for(let i=0;i<segments;i++){
+      const j=(i+1)%segments;
+      faces.push([i,j,segments+j,segments+i]);
+    }
+    return {vertices,faces,color};
+  }
+
   const R = {
     // 1. BRAIN: Unmistakable glossy 3D anatomical brain (sculpted left/right hemispheres + sulci) inside dark-glass head silhouette + 30m clock
     brain(p, t, params) {
@@ -1208,16 +1261,20 @@
 
     // 41. WEIGHTS_STRENGTH: Heavy 3D glossy barbell plates lifting steadily
     weights_strength(p, t) {
-      const lift = lerp(44, -34, easeInOutCubic(p));
+      const lift = lerp(44,-34,easeInOutCubic(p));
+      const yaw = 0.32 + 0.42 * Math.sin(p * Math.PI);
+      const parts = [
+        cylinderMesh(0,236,13,C.soft),
+        cylinderMesh(-185,22,80,C.surf),
+        cylinderMesh(-140,27,115,C.core),
+        cylinderMesh(140,27,115,C.core),
+        cylinderMesh(185,22,80,C.surf),
+      ];
       return `
-        ${studioPedestal(566, 265, 34)}
-        <circle cx="320" cy="${f(315 + lift)}" r="250" fill="url(#gHalo)"/>
-        <g transform="translate(0,${f(lift)})" filter="url(#fShadow)">
-          <rect x="68" y="302" width="504" height="28" rx="14" fill="#EAF3E6"/>
-          <rect x="92" y="216" width="52" height="200" rx="20" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="8"/>
-          <rect x="154" y="176" width="64" height="280" rx="24" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="6"/>
-          <rect x="422" y="176" width="64" height="280" rx="24" fill="url(#gClay)" stroke="#EAF3E6" stroke-width="6"/>
-          <rect x="496" y="216" width="52" height="200" rx="20" fill="url(#gBody)" stroke="url(#gClay)" stroke-width="8"/>
+        ${studioPedestal(566,265,34)}
+        <circle cx="320" cy="${f(315+lift)}" r="250" fill="url(#gHalo)"/>
+        <g data-projected-mesh="weights" filter="url(#fShadow)">
+          ${projectMesh(parts,yaw,-0.18,315+lift)}
         </g>
       `;
     },
