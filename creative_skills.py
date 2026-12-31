@@ -110,6 +110,8 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     from director import normalize_ar, tokenize_normalized
     normalized = normalize_ar(text)
     tokens = set(tokenize_normalized(text))
+    if tokens.intersection({"لا", "ليس", "ليست", "لن", "لم", "not", "never", "without", "دون"}):
+        return None
     phone = tokens.intersection({"هاتف", "جوال", "phone", "mobile"})
     reading = tokens.intersection({"قراءه", "قراءتك", "تقرأ", "تقرا", "كتاب", "مطالعه", "reading", "read"})
     distraction = tokens.intersection({"تشتيت", "تشتت", "مشتت", "يقاطع", "يشتت", "تشتتك", "distraction", "distracts"})
