@@ -626,7 +626,7 @@ def resolve_style_runtime(
 # Animated Characters (2D Puppet Rig) Action-Script Normalizer & Fallback
 # =============================================================================
 VALID_ANIM_BGS = {"forest", "room", "street", "night_sky", "office", "desert"}
-VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "bird", "robot"}
+VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird", "robot"}
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",
     "fall", "fall_flat", "point", "think", "celebrate", "facepalm",
