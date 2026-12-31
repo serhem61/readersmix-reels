@@ -591,7 +591,14 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
 
     print(f"=== [{cfg['name']}] ({cfg['template']}) ===")
     from visual_preflight import preflight
-    fit_report = preflight(cfg, _open_page, sync_playwright)
+    experience_path = ROOT / ".cache" / "creative_experience.sqlite3"
+    try:
+        from creative_experience import summarize_experience
+        experience = summarize_experience(experience_path)
+    except Exception:
+        experience = {}
+    # Audio-only cache compatibility must not depend on changing experience.
+    fit_report = preflight(cfg, _open_page, sync_playwright, experience={} if audio_only else experience)
     expected_hash = compute_cache_hash(cfg, cfg["template"])
     raw = out / "render60.mp4"
     meta_path = out / "render_meta.json"
@@ -671,7 +678,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     # Experience is advisory. Storage failure cannot prevent a valid export.
     try:
         from creative_experience import record_experience
-        record_experience(ROOT / ".cache" / "creative_experience.sqlite3",
+        record_experience(experience_path,
                           expected_hash + ":" + cfg["name"], fit_report)
     except Exception as exc:
         print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
