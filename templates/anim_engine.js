@@ -747,9 +747,10 @@
     const flying = pose.actName === "fly", landing = pose.actName === "land";
     const heightAt = (q) => flying ? 160 + 105 * easeInOutCubic(q) : landing ? 265 * (1-easeInOutCubic(q)) : 0;
     const height = flying || landing ? heightAt(p) : Math.max(0, -pose.dy);
-    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? 2.85 : 1.2,
-      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? 2.35 : 1.08)));
-    const margin = 112 * scale;
+    const focus = ch.actorCount === 1 && ch.visualFit === "focus" && !ch.label;
+    const scale = Math.max(0.65, Math.min(ch.actorCount === 1 ? (focus ? 3.65 : 2.85) : 1.2,
+      (Number(ch.scale) || 1.12) * (ch.actorCount === 1 ? (focus ? 3.18 : 2.35) : 1.08)));
+    const margin = 112 * scale + (focus ? 70 : 0);
     const safeX = v => Math.max(margin, Math.min(W-margin,v));
     const x = safeX(ch.cx);
     const facing = ch.facing < 0 ? -1 : 1;
@@ -1357,6 +1358,7 @@
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
       drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length,
+        visualFit:item.sc._canvas_fit,
         actionFromX:activeAct && Number(activeAct.from_x),actionToX:activeAct && Number(activeAct.to_x) }), pose, localT, charSpeaking);
     }
 
@@ -1411,7 +1413,7 @@
 
   // Only used at QC sample times. Measure the actual foreground envelope on
   // a 1:10 scratch render, subtracting the exact background of that frame.
-  function measureStageForeground(item,tc) {
+  function measureStageForeground(item,tc,details=false) {
     const canvas=document.createElement("canvas");canvas.width=108;canvas.height=192;
     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.scale(.1,.1);
     let bg,fg;
@@ -1419,15 +1421,20 @@
       const pixels=c.getImageData(0,0,108,192).data;
       if(phase==="background")bg=pixels;else fg=pixels;
     });
-    if(!bg||!fg)return 0;
-    let l=102,r=-1,t=156,b=-1;
-    for(let y=32;y<156;y++)for(let x=6;x<102;x++){
+    if(!bg||!fg)return details?null:0;
+    let l=108,r=-1,t=192,b=-1,sl=102,sr=-1,st=156,sb=-1;
+    for(let y=0;y<192;y++)for(let x=0;x<108;x++){
       const i=(y*108+x)*4;
       if(Math.max(Math.abs(bg[i]-fg[i]),Math.abs(bg[i+1]-fg[i+1]),Math.abs(bg[i+2]-fg[i+2]))>24){
         l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+        if(x>=6&&x<102&&y>=32&&y<156){
+          sl=Math.min(sl,x);sr=Math.max(sr,x);st=Math.min(st,y);sb=Math.max(sb,y);
+        }
       }
     }
-    return r>=l&&b>=t ? (r-l+1)*(b-t+1)/(96*124) : 0;
+    const coverage=sr>=sl&&sb>=st?(sr-sl+1)*(sb-st+1)/(96*124):0;
+    if(!details)return coverage;
+    return r>=l&&b>=t?{x:l*10,y:t*10,w:(r-l+1)*10,h:(b-t+1)*10,coverage}:null;
   }
 
   global.AnimEngine = {

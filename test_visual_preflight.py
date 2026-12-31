@@ -14,6 +14,15 @@ class VisualPreflightTests(unittest.TestCase):
         self.assertFalse(accept_fit([.2,None,.03],[.02,.02,.03]))
         self.assertFalse(accept_fit([.02],[.01]))
 
+    def test_canvas_candidate_requires_coverage_and_no_overlap(self):
+        from visual_preflight import accept_canvas_fit
+        def m(c,r=0): return {"coverage":c,"risk":r}
+        self.assertTrue(accept_canvas_fit([m(.24),m(.30)],[m(.36),m(.40)]))
+        self.assertFalse(accept_canvas_fit([m(.24),m(.30)],[m(.36,.08),m(.40)]))
+        self.assertFalse(accept_canvas_fit([m(.24),m(.50)],[m(.36),m(.40)]))
+        self.assertFalse(accept_canvas_fit([m(.24)],[m(.34)]))
+        self.assertFalse(accept_canvas_fit([None],[m(.40)]))
+
     def test_geometry_measures_text_overlap_and_rejects_clipped_text(self):
         sample={"x":200,"y":500,"w":500,"h":400,
                 "texts":[{"x":300,"y":850,"w":300,"h":100,"clipped":False}]}

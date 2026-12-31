@@ -102,6 +102,22 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Arabic narration acceptance (local test voice only)
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/creative-skills-foundation'
+        timeout-minutes: 3
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends espeak-ng
+          python tests/benchmark_arabic_audio.py
+      - name: Upload Arabic acceptance evidence
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'feat/creative-skills-foundation'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arabic-audio-acceptance
+          path: arabic-acceptance/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'

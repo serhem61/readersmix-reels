@@ -121,7 +121,8 @@ def sample(root,output,name,frames_only=False):
             "sampled_tree_rss_mib":max(memory,default=0),"frames":len(timings),
             "duration":cfg["dur"],"fps":FPS,"layout_qc":checks,"fit_report":preflight,
             "beats":[{**{k:b.get(k) for k in ("metaphor","composition_id","start","end","teaching_intent")},
-                      "canvas":bool(cfg["scenes"][b["scene_index"]].get("_use_animation"))} for b in sb["beats"]]}
+                      "canvas":bool(cfg["scenes"][b["scene_index"]].get("_use_animation")),
+                      "canvas_fit":cfg["scenes"][b["scene_index"]].get("_canvas_fit")} for b in sb["beats"]]}
     if not frames_only:
         report["mp4_bytes"]=(output/"preview.mp4").stat().st_size
         # Use exactly the same evaluator for both revisions.

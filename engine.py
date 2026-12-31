@@ -348,6 +348,7 @@ def render(cfg, out, workers=None):
         "cache_hash": compute_cache_hash(cfg, cfg["template"]),
         "compact_beats": [i for i, b in enumerate((cfg.get("_v4_storyboard") or {}).get("beats") or [])
                           if b.get("visual_fit") == "compact"],
+        "focus_scenes": [i for i,s in enumerate(cfg.get("scenes") or []) if s.get("_canvas_fit")=="focus"],
         "dur": cfg["dur"],
         "endT": cfg["endT"],
         "template": cfg["template"],
@@ -586,6 +587,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
 
     if preview_mode:
         print(f"=== [PREVIEW] {cfg['name']} ({cfg['template']}) ===")
+        from visual_preflight import preflight
+        preflight(cfg, _open_page, sync_playwright)
         saved, res = preview(cfg, out)
         print(f"Saved {len(saved)} preview PNGs in {out / 'preview'}")
         if strict_qc and qc.has_failures(res):
@@ -615,6 +618,11 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
                     b = beats[i]
                     if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS:
                         b["visual_fit"] = "compact"
+            from visual_preflight import eligible_canvas
+            scenes=cfg.get("scenes") or []
+            for i in stored.get("focus_scenes",[]):
+                if type(i) is int and 0<=i<len(scenes) and eligible_canvas(scenes[i]):
+                    scenes[i]["_canvas_fit"]="focus"
     else:
         fit_report = preflight(cfg, _open_page, sync_playwright, experience=experience)
     expected_hash = compute_cache_hash(cfg, cfg["template"])

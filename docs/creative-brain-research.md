@@ -19,3 +19,9 @@ Sources: https://github.com/showlab/Code2Video ; https://github.com/heygen-com/h
 - Local character fallback requires a narrow explicit subject/action phrase; unknown subjects remain SVG. Manual styles preserved; closing logo remains SVG.
 - Geometric and pixel checks are not semantic human evaluation or retention measurement. A local model is not yet benchmarked/admitted.
 - Existing Android output and voice pipeline unchanged. No new runtime dependency or paid API.
+
+## Measured local VLM rejection (run 53017516275)
+Qwen3-VL-4B Q4_K_M plus Q8 projector, llama.cpp b13871 CPU: 6/8 synthetic pairs correct, peak child RSS 5408.32 MiB, worst latency 12.442 s, total 56.9 s. Screen failed the predeclared accuracy and memory gates. Not admitted; do not add this model to production jobs. This is a small screen, not a comprehensive model ranking.
+
+## Next acceptance gate
+Canvas foreground focus is restricted to single unlabeled birds; it is accepted only after measured safe coverage improves at all sampled times, otherwise preserve the original. Arabic narration acceptance uses the distro eSpeak NG executable for temporary synthetic QA narration only (not a replacement for the owner's production TTS). Speech boundaries are estimated from the generated audio, not independently transcribed.

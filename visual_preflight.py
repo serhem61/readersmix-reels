@@ -46,6 +46,28 @@ def accept_fit(before, after):
             all(a<=b+.005 for b,a in zip(before,after)))
 
 
+def eligible_canvas(scene):
+    a=scene.get("animation") or {}
+    chars=a.get("characters") or []
+    return (scene.get("_use_animation") is True and scene.get("type")!="cta"
+            and len(chars)==1 and chars[0].get("kind")=="bird" and not chars[0].get("label"))
+
+
+def accept_canvas_fit(before, after):
+    """Do not trade text overlap, clipping or another sampled regression for area."""
+    if not before or len(before)!=len(after):
+        return False
+    if any(v is None for v in before+after):
+        return False
+    bc=[v["coverage"] for v in before]
+    ac=[v["coverage"] for v in after]
+    br=[v["risk"] for v in before]
+    ar=[v["risk"] for v in after]
+    return (min(bc)<.35 and min(ac)>=.35 and
+            all(a>=b-.005 for b,a in zip(bc,ac)) and
+            all(a<=max(.04,b+.005) for b,a in zip(br,ar)) and max(ar)<=.04)
+
+
 def prioritize_targets(targets, experience):
     """Spend the bounded repair budget first on historically repairable scenes.
     Evidence requires at least five distinct recorded attempts; retain exploration.
@@ -72,16 +94,22 @@ def preflight(cfg, open_page, playwright, experience=None):
     Never changes text, timeline, audio, semantic objects, or non-target scenes.
     """
     beats=(cfg.get("_v4_storyboard") or {}).get("beats") or []
-    if cfg.get("template")!="pro" or cfg.get("resolved_style")=="animated_characters":
+    if cfg.get("template")!="pro":
         return []
+    scenes=cfg.get("scenes") or []
+    canvas_targets=[(i,s) for i,s in enumerate(scenes) if eligible_canvas(s)]
     targets=[(i,b) for i,b in enumerate(beats)
              if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS
-             and float(b.get("dur",0))>=1.5]
-    targets=prioritize_targets(targets, experience or {})[:8]
-    if not targets:
+             and float(b.get("dur",0))>=1.5
+             and not (0<=b.get("scene_index",-1)<len(scenes) and scenes[b["scene_index"]].get("_use_animation"))]
+    # Shared budget of eight repairs; at most four character scenes, one candidate each.
+    canvas_targets=canvas_targets[:4]
+    targets=prioritize_targets(targets, experience or {})[:8-len(canvas_targets)]
+    if not targets and not canvas_targets:
         return []
     report=[]
     accepted=[]
+    accepted_canvas=[]
     browser=None
     try:
         with playwright() as p:
@@ -111,6 +139,30 @@ def preflight(cfg, open_page, playwright, experience=None):
                                "accepted":ok,"before":before,"after":after})
                 if ok:
                     accepted.append(i)
+            for i,scene in canvas_targets:
+                start=float(scene["start"])
+                dur=float(scene["end"])-start
+                if dur<1.5:
+                    continue
+                times=[start+dur*q for q in (0,.20,.55,.85,.98)]
+                def measure_canvas():
+                    values=[]
+                    for t in times:
+                        page.evaluate("(t)=>setT(t)",t)
+                        s=page.evaluate("window.getCanvasGeometry?window.getCanvasGeometry():null")
+                        risk=geometry_risk(s)
+                        values.append({"coverage":s["coverage"],"risk":risk} if risk is not None else None)
+                    return values
+                before=measure_canvas()
+                if any(v is None for v in before) or min(v["coverage"] for v in before)>=.35:
+                    continue
+                page.evaluate("(i)=>window.CFG.scenes[i]._canvas_fit='focus'",i)
+                after=measure_canvas()
+                ok=accept_canvas_fit(before,after)
+                page.evaluate("(i)=>delete window.CFG.scenes[i]._canvas_fit",i)
+                report.append({"scene":i,"visual":"canvas.bird","variant":"focus","accepted":ok,"before":before,"after":after})
+                if ok:
+                    accepted_canvas.append(i)
             if errors:
                 print('[WARN] Visual preflight browser errors; preserving baseline.')
                 return []
@@ -128,4 +180,6 @@ def preflight(cfg, open_page, playwright, experience=None):
                 pass
     for i in accepted:
         beats[i]["visual_fit"]="compact"
+    for i in accepted_canvas:
+        scenes[i]["_canvas_fit"]="focus"
     return report

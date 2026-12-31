@@ -79,6 +79,11 @@
         if(!activeCanvas)return base;
         return Number(Math.min(1,base+window.AnimEngine.measureStageForeground(activeCanvas.item,activeCanvas.tc)).toFixed(3));
       };
+      window.getCanvasGeometry = function () {
+        if(!activeCanvas)return null;
+        const g=window.AnimEngine.measureStageForeground(activeCanvas.item,activeCanvas.tc,true);
+        return g?{...g,coverage:window.getStageCoverage(),texts:window.getTextSafetyBoxes().boxes}:null;
+      };
       const scenes = Array.isArray(CFG.scenes) ? CFG.scenes : [];
       window.setT = function (t) {
         baseSetT(t);
