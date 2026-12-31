@@ -679,20 +679,36 @@ def pick_metaphor_deterministic(
         return "cta_arcs"
 
     ranked = score_metaphors_for_text(text, scene_type=scene_type)
-    # 1. Best unused semantic match
-    for meta, _ in ranked:
-        if meta != "cta_arcs" and meta not in used_metaphors:
-            return meta
-    # 2. Curated unused fallback pool (strict zero-repetition across the reel!)
-    for offset in range(len(_FALLBACK_POOL)):
-        cand = _FALLBACK_POOL[(beat_index + offset) % len(_FALLBACK_POOL)]
-        if cand not in used_metaphors and cand != prev_metaphor:
-            return cand
-    # 3. Last resort only after pool exhaustion: best non-adjacent semantic match
-    for meta, _ in ranked:
-        if meta != "cta_arcs" and meta != prev_metaphor:
-            return meta
-    return "lightbulb" if prev_metaphor != "lightbulb" else "compass"
+    # Meaning outranks novelty. A related repeat is preferable to an unrelated icon.
+    ranked = [(m, s) for m, s in ranked if m != "cta_arcs"]
+    if ranked:
+        best = ranked[0][1]
+        close = [(m, s) for m, s in ranked if s >= best * 0.65]
+        for meta, _ in close:
+            if meta not in used_metaphors:
+                return meta
+        for meta, _ in close:
+            if meta != prev_metaphor:
+                return meta
+        return ranked[0][0]
+    # An editorial text stage is a neutral fallback, not a fabricated visual claim.
+    return "quote_type"
+
+
+def direct_metaphor(text: str, scene_type: str, proposed: str,
+                    used: set[str], previous: str | None, index: int) -> str:
+    """Keep plausible model choices; override strong contradictory lexical evidence."""
+    if scene_type == "cta":
+        return "cta_arcs"
+    ranked = dict(score_metaphors_for_text(text, scene_type))
+    if proposed == "cta_arcs" or (proposed == "stat_callout" and not extract_script_numbers(text)):
+        return pick_metaphor_deterministic(text, scene_type, used, previous, index)
+    best = max(ranked.values(), default=0)
+    if best >= 3.0 and ranked.get(proposed, 0) < best * 0.35:
+        return pick_metaphor_deterministic(text, scene_type, used, previous, index)
+    if proposed == previous and ranked:
+        return pick_metaphor_deterministic(text, scene_type, used, previous, index)
+    return proposed
 
 
 def choose_continuity_transition(prev_meta: str | None, next_meta: str, beat_index: int) -> str:
@@ -1373,6 +1389,19 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         sc_words.sort(key=lambda w: float(w["start"]))
 
         llm_entries = llm_by_scene.get(si) or []
+        # Multiple authored beats must cover the sentence once, in order.
+        # A single entry may describe a focal phrase; its full-scene timing
+        # and existing narration-grounded parameter validation remain valid.
+        if len(llm_entries) > 1:
+            proposed_tokens = [token for entry in llm_entries
+                               for token in _phrase_key(entry["text_span"]).split()]
+            max_beats = 1 if is_cta else max(1, min(3, int(round(dur / 2.1))))
+            if (len(llm_entries) > max_beats
+                    or any(not _is_narration_span(e["text_span"], narr)
+                           or not quantities_supported(e["text_span"], narr)
+                           for e in llm_entries)
+                    or proposed_tokens != _phrase_key(narr).split()):
+                llm_entries = []
         if llm_entries:
             words = narr.split()
             clauses = []
@@ -1387,20 +1416,16 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             ranges = _align_clauses_to_time(clauses, t0, t1, sc_words)
             for bi, (entry, (bt0, bt1)) in enumerate(zip(llm_entries, ranges)):
                 beat_text = clauses[bi]
-                meta = "cta_arcs" if is_cta else entry["metaphor"]
-                # Prevent stat_callout without a real script number
-                if meta == "stat_callout" and not extract_script_numbers(beat_text):
-                    meta = pick_metaphor_deterministic(beat_text, sc_type, used_metaphors, prev_metaphor, global_beat_idx)
-                # Prevent accidental repetition when LLM repeats the same metaphor back-to-back
-                if meta != "cta_arcs" and meta == prev_metaphor:
-                    meta = pick_metaphor_deterministic(beat_text, sc_type, used_metaphors, prev_metaphor, global_beat_idx)
+                meta = direct_metaphor(beat_text, sc_type, entry["metaphor"],
+                                       used_metaphors, prev_metaphor, global_beat_idx)
+                corrected = meta != entry["metaphor"]
 
-                params = sanitize_metaphor_params(meta, entry["params"], beat_text, sc)
-                trans = entry["transition"] or choose_continuity_transition(prev_metaphor, meta, global_beat_idx)
-                cam = entry["camera"] or choose_camera_move(meta, global_beat_idx, is_cta=is_cta)
+                params = sanitize_metaphor_params(meta, None if corrected else entry["params"], beat_text, sc)
+                trans = (None if corrected else entry["transition"]) or choose_continuity_transition(prev_metaphor, meta, global_beat_idx)
+                cam = (None if corrected else entry["camera"]) or choose_camera_move(meta, global_beat_idx, is_cta=is_cta)
                 if "zoom" not in cam:
                     cam = {**choose_camera_move(meta, global_beat_idx, is_cta=is_cta), **cam}
-                sfx = entry["sfx"] or list(METAPHOR_DEFAULT_SFX.get(meta, ["whoosh"]))
+                sfx = (None if corrected else entry["sfx"]) or list(METAPHOR_DEFAULT_SFX.get(meta, ["whoosh"]))
                 headline = _verified_headline(
                     entry["headline"] or _build_kinetic_headline(beat_text, title, bi == 0, is_cta),
                     beat_text, narr,
@@ -1425,7 +1450,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                     "transition": trans,
                     "emphasis": emphasis,
                     "sfx": sfx,
-                    "source": "llm",
+                    "source": "corrected" if corrected else "llm",
                 })
                 used_metaphors.add(meta)
                 prev_metaphor = meta
@@ -1436,7 +1461,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             for bi, (clause, (bt0, bt1)) in enumerate(zip(clauses, ranges)):
                 beat_text = clause or narr
                 meta = pick_metaphor_deterministic(
-                    f"{beat_text} {title if bi == 0 else ''}",
+                    beat_text,
                     sc_type,
                     used_metaphors,
                     prev_metaphor,
@@ -1479,12 +1504,27 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_metaphor = meta
                 global_beat_idx += 1
 
-    for beat in beats:
+    for i, beat in enumerate(beats):
+        # Sound and camera energy serve the editorial arc, not every cut.
+        previous = beats[i - 1] if i else None
+        if beat["is_cta"]:
+            beat["camera"] = choose_camera_move("cta_arcs", i, is_cta=True)
+            beat["transition"] = "draw_on" if i else "slam_in"
+            beat["sfx"] = ["sonic_logo"]
+        elif i:
+            if previous["metaphor"] == beat["metaphor"]:
+                beat["transition"] = "match_cut"
+                beat["sfx"] = []
+            elif beat["dur"] < 1.5:
+                beat["transition"] = "match_cut"
+                beat["sfx"] = []
+            else:
+                beat["sfx"] = beat["sfx"][:1]
         narr = _narration_of(scenes[beat["scene_index"]])
         beat["emphasis"] = [w for w in beat["emphasis"] if quantities_supported(w, narr)]
 
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
-        "hybrid" if valid_llm_count > 0 else "fallback"
+        "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )
     sb = {
         "version": 4,

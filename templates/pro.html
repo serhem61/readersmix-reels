@@ -65,7 +65,7 @@
     const world = window.V4World.initWorld(CFG);
 
     // Preserve animated_characters canvas rendering cleanly without any mascot
-    if (styleId === "animated_characters" && window.AnimEngine) {
+    if (window.AnimEngine && (styleId === "animated_characters" || (CFG.scenes || []).some(s => s._use_animation === true))) {
       const animCanvas = document.getElementById("anim-canvas");
       const animCtx = animCanvas ? animCanvas.getContext("2d") : null;
       const baseSetT = window.setT;
@@ -80,7 +80,9 @@
         const tc = Math.max(0, Math.min(world.totalDur, Number(t) || 0));
         const sc = scenes.find((s, i) => tc >= Number(s.start || 0) &&
           (tc < Number(s.end || world.totalDur) || i === scenes.length - 1));
-        const hasAnimation = sc && sc.animation && Array.isArray(sc.animation.characters) &&
+        const hasAnimation = sc && sc._use_animation !== false &&
+          (sc._use_animation === true || styleId === "animated_characters") &&
+          sc.animation && Array.isArray(sc.animation.characters) &&
           sc.animation.characters.length > 0;
         // Keep the semantic renderer as a safe fallback for missing/invalid animation.
         const camera = document.getElementById("v4-camera");
