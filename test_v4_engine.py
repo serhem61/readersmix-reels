@@ -350,6 +350,39 @@ class TestV4AudioAndBrowser(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_editorial_composition_varies_and_caption_hides_during_pause(self):
+        from playwright.sync_api import sync_playwright
+        cfg = {
+            "template": "pro", "dur": 12,
+            "scenes": [
+                {"type": "hook", "narr": "اقرأ كل يوم", "start": 0, "end": 4},
+                {"type": "image", "narr": "المعرفة توسع مداركك", "start": 4, "end": 8},
+                {"type": "image", "narr": "التفكير يصنع الفرق", "start": 8, "end": 12},
+            ],
+            "captions": [{"text": "اقرأ كل يوم", "start": 0.2, "end": 1.0}],
+        }
+        director.plan_storyboard(cfg)
+        styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+                pg.goto((ROOT / "templates" / "pro.html").as_uri())
+                pg.wait_for_function("window.READY===true", timeout=15000)
+                pg.evaluate("setT(0.5)")
+                self.assertTrue(pg.locator("#v4-caption-pill").is_visible())
+                pg.evaluate("setT(2)")
+                self.assertFalse(pg.locator("#v4-caption-pill").is_visible())
+                transforms = []
+                for t in (2, 6, 10, 2):
+                    pg.evaluate("(t) => setT(t)", t)
+                    transforms.append(pg.locator("#v4-slot-curr").evaluate("(el) => el.style.transform"))
+                self.assertEqual(len(set(transforms[:3])), 3)
+                self.assertEqual(transforms[0], transforms[3])
+            finally:
+                browser.close()
+
     def test_official_logo_svg_silhouette_iou(self):
         """Verify lib/readersmix-logo.svg matches the exact official Readers Mix logo silhouette (IoU >= 0.92)."""
         svg_path = ROOT / "lib" / "readersmix-logo.svg"
