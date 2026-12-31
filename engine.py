@@ -51,7 +51,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
