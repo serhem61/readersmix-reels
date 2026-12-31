@@ -51,7 +51,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
@@ -92,7 +92,8 @@ def prepare_config(cfg_path, run_voice=True):
     if need_tts:
         tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
         if tts_res:
-            cfg["_tts"] = tts_res
+            from timeline_audit import timeline_words
+            cfg["_tts"] = {**tts_res, "words": timeline_words(tts_res)}
             cfg["captions"] = tts_res.get("captions") or []
             if tts_res.get("voice_path"):
                 cfg["voice"] = tts_res["voice_path"]
@@ -174,6 +175,25 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
     return cmd
 
 
+def _capture_frame(pg, cdp, ff, t, profile):
+    """Measure serial wall times without changing the rendering or codec."""
+    a = time.perf_counter()
+    pg.evaluate(f"setT({t:.6f})")
+    b = time.perf_counter()
+    shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
+    c = time.perf_counter()
+    ff.stdin.write(base64.b64decode(shot["data"]))
+    e = time.perf_counter()
+    profile["seek_s"] += b-a
+    profile["capture_s"] += c-b
+    profile["pipe_s"] += e-c
+    profile["frames"] += 1
+
+
+def _new_capture_profile():
+    return {"frames":0,"seek_s":0.0,"capture_s":0.0,"pipe_s":0.0}
+
+
 def _render_chunk_worker(task):
     """Top-level worker: render [start_f, end_f) in its own Chromium via fast CDP capture -> ffmpeg."""
     cfg = task["cfg"]
@@ -192,15 +212,14 @@ def _render_chunk_worker(task):
     samples = []
     console_errors = []
     events = None
+    profile = _new_capture_profile()
     try:
         with sync_playwright() as p:
             b, pg, console_errors = _open_page(p, cfg)
             cdp = pg.context.new_cdp_session(pg)
             for i in range(start_f, end_f):
                 t = i / cap_fps
-                pg.evaluate(f"setT({t:.6f})")
-                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
-                ff.stdin.write(base64.b64decode(shot["data"]))
+                _capture_frame(pg, cdp, ff, t, profile)
                 if i in sample_set:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
                     cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
@@ -222,6 +241,7 @@ def _render_chunk_worker(task):
         "samples": samples,
         "console_errors": console_errors,
         "events": events,
+        "capture_profile": profile,
     }
 
 
@@ -237,6 +257,9 @@ def render(cfg, out, workers=None):
     direct_final = _can_direct_final_encode(cfg)
     crf = int(round(cfg.get("crf", 21)))
     n_workers = max(1, int(workers if workers is not None else default_render_workers()))
+    profile = _new_capture_profile()
+    capture_started = time.perf_counter()
+    effective_workers = 1
 
     if n_workers == 1:
         # Single-process fast CDP path (no extra probe needed)
@@ -260,9 +283,7 @@ def render(cfg, out, workers=None):
 
             for i in range(total_frames):
                 t = i / cap_fps
-                pg.evaluate(f"setT({t:.6f})")
-                shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
-                ff.stdin.write(base64.b64decode(shot["data"]))
+                _capture_frame(pg, cdp, ff, t, profile)
                 if i in sample_frames:
                     boxes = pg.evaluate("(window.getLayoutBoxes && window.getLayoutBoxes()) || window.__LAYOUT_BOXES__ || []")
                     cov = pg.evaluate("(window.getStageCoverage && window.getStageCoverage()) ?? null")
@@ -279,6 +300,7 @@ def render(cfg, out, workers=None):
         cfg["dur"], cfg["endT"] = dur, end_t
         total_frames = max(1, int(round(dur * cap_fps)))
         eff_workers = min(n_workers, max(1, total_frames // 45))
+        effective_workers = eff_workers
 
         sample_frames = {0, min(total_frames - 1, int(round((end_t + 0.6) * cap_fps)))}
         step = max(1, int(round(0.5 * cap_fps)))
@@ -319,6 +341,8 @@ def render(cfg, out, workers=None):
             samples.extend(wr["samples"])
             console_errors.extend(wr["console_errors"])
             chunk_paths.append(Path(wr["chunk_path"]))
+            for key,value in wr.get("capture_profile",{}).items():
+                profile[key] += value
         samples.sort(key=lambda x: x["t"])
 
         if len(chunk_paths) == 1:
@@ -341,10 +365,15 @@ def render(cfg, out, workers=None):
             for p in chunk_paths:
                 p.unlink(missing_ok=True)
 
-    layout_qc = {"console_errors": console_errors, "samples": samples}
+    # Worker sums are CPU/process wall time, not additive pipeline wall time.
+    profile.update(wall_s=time.perf_counter()-capture_started,workers=effective_workers)
+    layout_qc = {"console_errors": console_errors, "samples": samples, "capture_profile": profile}
     (out / "layout_qc.json").write_text(json.dumps(layout_qc, ensure_ascii=False, indent=2), encoding="utf-8")
     meta = {
         "cache_hash": compute_cache_hash(cfg, cfg["template"]),
+        "compact_beats": [i for i, b in enumerate((cfg.get("_v4_storyboard") or {}).get("beats") or [])
+                          if b.get("visual_fit") == "compact"],
+        "focus_scenes": [i for i,s in enumerate(cfg.get("scenes") or []) if s.get("_canvas_fit")=="focus"],
         "dur": cfg["dur"],
         "endT": cfg["endT"],
         "template": cfg["template"],
@@ -583,6 +612,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
 
     if preview_mode:
         print(f"=== [PREVIEW] {cfg['name']} ({cfg['template']}) ===")
+        from visual_preflight import preflight
+        preflight(cfg, _open_page, sync_playwright)
         saved, res = preview(cfg, out)
         print(f"Saved {len(saved)} preview PNGs in {out / 'preview'}")
         if strict_qc and qc.has_failures(res):
@@ -590,6 +621,35 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         return out / "preview"
 
     print(f"=== [{cfg['name']}] ({cfg['template']}) ===")
+    from visual_preflight import preflight
+    experience_path = ROOT / ".cache" / "creative_experience.sqlite3"
+    try:
+        from creative_experience import summarize_experience
+        experience = summarize_experience(experience_path)
+    except Exception:
+        experience = {}
+    # Audio-only cache compatibility must not depend on changing experience.
+    fit_report = []
+    if audio_only:
+        # Restore the verified render's exact visual variant rather than making
+        # new decisions from a ledger that may have changed since rendering.
+        cached_meta = out / "render_meta.json"
+        if cached_meta.is_file():
+            stored = json.loads(cached_meta.read_text(encoding="utf-8"))
+            beats = (cfg.get("_v4_storyboard") or {}).get("beats") or []
+            from visual_preflight import TARGETS
+            for i in stored.get("compact_beats", []):
+                if type(i) is int and 0 <= i < len(beats):
+                    b = beats[i]
+                    if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS:
+                        b["visual_fit"] = "compact"
+            from visual_preflight import eligible_canvas
+            scenes=cfg.get("scenes") or []
+            for i in stored.get("focus_scenes",[]):
+                if type(i) is int and 0<=i<len(scenes) and eligible_canvas(scenes[i]):
+                    scenes[i]["_canvas_fit"]="focus"
+    else:
+        fit_report = preflight(cfg, _open_page, sync_playwright, experience=experience)
     expected_hash = compute_cache_hash(cfg, cfg["template"])
     raw = out / "render60.mp4"
     meta_path = out / "render_meta.json"
@@ -666,7 +726,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     print("Stage timings (seconds):", json.dumps(timings, sort_keys=True))
     tts_meta = cfg.get("_tts") or {}
     voice_engine = tts_meta.get("voice_engine") or tts_meta.get("mode") or ""
+    # Experience is advisory. Storage failure cannot prevent a valid export.
+    try:
+        from creative_experience import record_experience
+        record_experience(experience_path,
+                          expected_hash + ":" + cfg["name"], fit_report)
+    except Exception as exc:
+        print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
     result = {
+        "visual_fit_report": fit_report,
         "name": cfg["name"],
         "audio_mix": getattr(audio, "LAST_MIX_STATS", None),
         "stage_timings_s": timings,

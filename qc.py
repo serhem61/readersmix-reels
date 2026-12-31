@@ -47,7 +47,9 @@ def frames(p, fps=5):
         ["ffmpeg", "-v", "error", "-i", str(p), "-vf", f"fps={fps},scale=270:480,format=gray", "-f", "rawvideo", "-"],
         capture_output=True, check=True,
     )
-    return np.frombuffer(r.stdout, np.uint8).reshape(-1, 480, 270).astype(float)
+    # FFmpeg delivers exact byte-valued grayscale samples. Keep the compact
+    # representation; widen only when doing signed subtraction.
+    return np.frombuffer(r.stdout, np.uint8).reshape(-1, 480, 270)
 
 
 def evaluate_layout_qc(layout_data):
@@ -288,7 +290,10 @@ def check(p, cfg, layout_data=None):
 
     f0 = fr[0]
     ok("first frame has content", f0.std() > 8, f"frame0 std {f0.std():.1f}")
-    mot = float(np.abs(np.diff(fr[:6], axis=0)).mean())
+    # uint8 subtraction wraps (e.g. 0 - 255); signed int16 is exact for
+    # decoded bytes. Preserve floating input for callers/tests that supply it.
+    motion_frames = fr[:6].astype(np.int16) if fr.dtype == np.uint8 else fr[:6]
+    mot = float(np.abs(np.diff(motion_frames, axis=0)).mean())
     ok("motion in first second", mot > 0.35, f"{mot:.2f}")
 
     body = fr[: max(1, int(cfg["endT"] * 5))]
@@ -302,6 +307,13 @@ def check(p, cfg, layout_data=None):
     if layout_data is not None:
         res.extend(evaluate_layout_qc(layout_data))
 
+    # Pixel-based advice supplements geometric browser checks, never blocks export.
+    from visual_critic import inspect_visual_frames, advisory_checks
+    beats = (cfg.get("_v4_storyboard") or {}).get("beats") or []
+    res.extend(advisory_checks(inspect_visual_frames(fr, beats, fps=5)))
+
+    from timeline_audit import check_timeline
+    res.extend(check_timeline(cfg, info["dur"]))
     return info, lufs, tp, res
 
 

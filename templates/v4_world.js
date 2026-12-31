@@ -57,6 +57,12 @@
     return matches.length === 1 ? matches[0] : null;
   }
 
+  function wordTimeline(cfg) {
+    const tts=cfg._tts || {};
+    if (Array.isArray(tts.words) && tts.words.length) return tts.words;
+    return Array.isArray(tts.scenes) ? tts.scenes.flatMap(s=>Array.isArray(s.words)?s.words:[]) : [];
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -73,7 +79,7 @@
       }).filter((c) => c.text && c.end > c.start);
     }
     // Synthesize captions from TTS words or scene narration
-    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    const ttsWords = wordTimeline(cfg);
     if (ttsWords.length) {
       const chunks = [];
       for (let i = 0; i < ttsWords.length; i += 4) {
@@ -247,11 +253,43 @@
     { name: "editorial", metaphors: ["book_open","gears","vault_lock","shield","phone_distraction","quote_type"], x: -35, y: 48, scale: 0.94, dx: 28, dy: -12, grow: 0.02, headlineTop: 320 },
   ];
 
+  function renderBeat(beat, p, t) {
+    const composed = global.RMSceneComposer && !beat.is_cta && beat.metaphor !== "cta_arcs" && beat.metaphor !== "stat_callout"
+      ? global.RMSceneComposer.render(beat.composition_id, p) : "";
+    return composed || M.renderMetaphor(beat.metaphor, p, t, beat.params);
+  }
+
   function compositionForBeat(beat, index, progress) {
+    const base = baseCompositionForBeat(beat, index, progress);
+    if (beat.visual_fit === "compact" && !beat.is_cta &&
+        ["memory_decay","active_recall","spaced_review","attention_conflict","recall_comparison","device_security","saving_wallet","historical_records","pendulum_motion","cube_rotation","world_geography"].includes(beat.composition_id || beat.metaphor)) {
+      return {...base, scale:base.scale*0.86};
+    }
+    return base;
+  }
+
+  function baseCompositionForBeat(beat, index, progress) {
     if (beat.is_cta || beat.metaphor === "cta_arcs")
       return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
     if (beat.metaphor === "stat_callout")
       return { name: "stat", x: 0, y: -10, scale: 1.04, headlineTop: 316 };
+    // Narrative layouts are intentionally different from pedestal icons.
+    if (beat.composition_id === "attention_conflict")
+      return { name:"editorial", x:0, y:-194, scale:0.96, headlineTop:1126 };
+    if (beat.composition_id === "recall_comparison")
+      return { name:"contrast", x:0, y:15, scale:1.06, headlineTop:316 };
+    if (beat.composition_id === "device_security") return {name:"focus",x:0,y:-5,scale:1.03,headlineTop:316};
+    if (beat.composition_id === "saving_wallet") return {name:"growth",x:0,y:-30,scale:1.02,headlineTop:350};
+    if (beat.composition_id === "historical_records") return {name:"editorial",x:0,y:-20,scale:1.02,headlineTop:316};
+    if (beat.composition_id === "pendulum_motion") return {name:"rhythm",x:0,y:-15,scale:1.04,headlineTop:316};
+    if (beat.composition_id === "cube_rotation") return {name:"focus",x:0,y:-5,scale:1.04,headlineTop:330};
+    if (beat.composition_id === "world_geography") return {name:"editorial",x:0,y:12,scale:1.06,headlineTop:390};
+    const narrative = {
+      memory_decay: {name:"editorial", x:0, y:12, scale:1.05, headlineTop:316},
+      active_recall: {name:"contrast", x:0, y:32, scale:1.08, headlineTop:316},
+      spaced_review: {name:"journey", x:-28, y:22, scale:1.04, headlineTop:330},
+    }[beat.metaphor];
+    if (narrative) return narrative;
     const f = VISUAL_FAMILIES.find((family) => family.metaphors.includes(beat.metaphor)) ||
       VISUAL_FAMILIES[index % VISUAL_FAMILIES.length];
     const u = easeInOutCubic(clamp(progress, 0, 1));
@@ -335,7 +373,7 @@
     );
     const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
     const captions = buildCaptionsFromConfig(cfg, totalDur);
-    const ttsWords = (cfg._tts && Array.isArray(cfg._tts.words)) ? cfg._tts.words : [];
+    const ttsWords = wordTimeline(cfg);
     const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");
@@ -463,7 +501,7 @@
 
       const crossfade = easeInOutCubic(tu);
       if (prevBeat && tu < 1) {
-        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, prevBeat.end, prevBeat.params)}</svg>`;
+        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
         slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
@@ -483,7 +521,7 @@
       }
 
       // Incoming / active metaphor
-      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(beat.metaphor, p, t, beat.params)}</svg>`;
+      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
       slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {

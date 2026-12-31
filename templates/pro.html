@@ -50,6 +50,9 @@
   </div>
 </div>
 
+<script src="tabler_assets.js"></script>
+<script src="geo_assets.js"></script>
+<script src="scene_composer.js"></script>
 <script src="v4_metaphors.js"></script>
 <script src="v4_world.js"></script>
 <script src="anim_engine.js"></script>
@@ -69,9 +72,22 @@
       const animCanvas = document.getElementById("anim-canvas");
       const animCtx = animCanvas ? animCanvas.getContext("2d") : null;
       const baseSetT = window.setT;
+      const baseCoverage = window.getStageCoverage;
+      let activeCanvas = null;
+      window.getStageCoverage = function () {
+        const base=baseCoverage();
+        if(!activeCanvas)return base;
+        return Number(Math.min(1,base+window.AnimEngine.measureStageForeground(activeCanvas.item,activeCanvas.tc)).toFixed(3));
+      };
+      window.getCanvasGeometry = function () {
+        if(!activeCanvas)return null;
+        const g=window.AnimEngine.measureStageForeground(activeCanvas.item,activeCanvas.tc,true);
+        return g?{...g,coverage:window.getStageCoverage(),texts:window.getTextSafetyBoxes().boxes}:null;
+      };
       const scenes = Array.isArray(CFG.scenes) ? CFG.scenes : [];
       window.setT = function (t) {
         baseSetT(t);
+        activeCanvas=null;
         if (!animCtx) {
           if (animCanvas) animCanvas.style.display = "none";
           document.getElementById("v4-camera").style.display = "block";
@@ -94,9 +110,9 @@
         try {
           // Reset leaked drawing state if a previous frame threw mid-render.
           animCtx.reset();
-          window.AnimEngine.renderStage(animCtx, {
-            sc, start, dur, words: (CFG._tts && CFG._tts.words) || []
-          }, tc);
+          const item={sc,start,dur,words:(CFG._tts && CFG._tts.words)||[]};
+          window.AnimEngine.renderStage(animCtx,item,tc);
+          activeCanvas={item,tc};
         } catch (e) {
           console.error("Character rendering failed:", e);
           animCanvas.style.display = "none";

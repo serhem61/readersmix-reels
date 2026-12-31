@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -17,6 +21,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -75,6 +82,55 @@ jobs:
           path: preview-output/
           retention-days: 3
           compression-level: 0
+
+      - name: Compare fixed synthetic creative samples before and after
+        if: github.event_name == 'pull_request' && (github.head_ref == 'feat/creative-skills-foundation' || github.head_ref == 'release/creative-brain-1.9.1')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/creative-base" "$BASE_SHA"
+          python tests/benchmark_creative.py --root "$RUNNER_TEMP/creative-base" --output creative-comparison/before
+          python tests/benchmark_creative.py --root . --output creative-comparison/after
+          python tests/summarize_creative_benchmark.py creative-comparison
+
+      - name: Upload comparable visual evidence
+        if: github.event_name == 'pull_request' && (github.head_ref == 'feat/creative-skills-foundation' || github.head_ref == 'release/creative-brain-1.9.1')
+        uses: actions/upload-artifact@v4
+        with:
+          name: creative-comparison
+          path: creative-comparison/
+          retention-days: 7
+          compression-level: 0
+
+      - name: Arabic narration acceptance (local test voice only)
+        if: github.event_name == 'pull_request' && (github.head_ref == 'feat/creative-skills-foundation' || github.head_ref == 'release/creative-brain-1.9.1')
+        timeout-minutes: 3
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends espeak-ng
+          python tests/benchmark_arabic_audio.py
+      - name: Upload Arabic acceptance evidence
+        if: always() && github.event_name == 'pull_request' && (github.head_ref == 'feat/creative-skills-foundation' || github.head_ref == 'release/creative-brain-1.9.1')
+        uses: actions/upload-artifact@v4
+        with:
+          name: arabic-audio-acceptance
+          path: arabic-acceptance/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Measure real render and QC memory
+        if: github.event_name == 'pull_request' && github.head_ref == 'release/creative-brain-1.9.1'
+        timeout-minutes: 4
+        run: python tests/benchmark_render_qc.py
+
+      - name: Upload performance evidence
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'release/creative-brain-1.9.1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-performance
+          path: render-performance/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Load workflow YAML
         run: |

@@ -583,11 +583,18 @@ def resolve_style_runtime(
             raw_anim = sc.get("animation")
             authored = isinstance(raw_anim, dict) and isinstance(raw_anim.get("characters"), list) and any(isinstance(ch, dict) for ch in raw_anim["characters"])
             if auto_direction:
+                # Local fallback only for an explicitly narrated physical action.
+                if not authored:
+                    from creative_brain import offline_animation
+                    local = offline_animation(sc)
+                    if local is not None:
+                        sc["animation"] = local
+                        authored = True
                 # Auto is a per-scene choice, not a forced character fallback.
                 sc["_use_animation"] = bool(authored and sc.get("type") not in {"stat", "compare", "quote", "checklist", "cta"})
                 if sc["_use_animation"]:
                     sc["animation"] = normalize_scene_animation(sc, idx)
-            elif style_id == "animated_characters":
+            elif style_id == "animated_characters" and sc.get("type") != "cta":
                 sc["animation"] = normalize_scene_animation(sc, idx)
                 sc["_use_animation"] = True
             else:
@@ -636,12 +643,12 @@ def resolve_style_runtime(
 # =============================================================================
 # Animated Characters (2D Puppet Rig) Action-Script Normalizer & Fallback
 # =============================================================================
-VALID_ANIM_BGS = {"forest", "room", "street", "night_sky", "office", "desert"}
+VALID_ANIM_BGS = {"studio", "forest", "room", "street", "night_sky", "office", "desert"}
 VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird", "robot"}
 VALID_ANIM_ACTIONS = {
     "idle", "walk", "run", "jump", "hug", "punch", "push", "hit",
     "fall", "fall_flat", "point", "think", "celebrate", "facepalm",
-    "shrug", "sit", "talk", "fly",
+    "shrug", "sit", "talk", "fly", "land",
 }
 VALID_ANIM_EXPRS = {"normal", "happy", "sad", "shocked", "angry", "thinking"}
 VALID_ANIM_PROPS = {"speech", "thought", "icon", "arrow", "desk"}
@@ -754,8 +761,8 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
         kind = next(ch["kind"] for ch in chars if ch["id"] == cid)
         animal_actions = {"idle", "walk", "run", "jump", "sit"}
         if kind == "bird":
-            animal_actions = {"idle", "walk", "run", "jump", "fly"}
-        if (act not in VALID_ANIM_ACTIONS or (act == "fly" and kind != "bird")
+            animal_actions = {"idle", "walk", "run", "jump", "fly", "land"}
+        if (act not in VALID_ANIM_ACTIONS or (act in {"fly","land"} and kind != "bird")
                 or (kind in {"cat", "dog", "bird"} and act not in animal_actions)):
             act = "idle"
         st = _clamp_float(a.get("start"), 0.0, 0.95, 0.0)

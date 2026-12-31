@@ -1006,6 +1006,43 @@ class SemanticDirectorTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_narrative_learning_processes_override_generic_icons(self):
+        examples = [("تحفظ ثم تنسى كل شيء", "memory_decay"),
+                    ("الاسترجاع النشط يثبت المعلومات", "active_recall"),
+                    ("راجع على فترات متباعدة", "spaced_review")]
+        for text, expected in examples:
+            with self.subTest(text=text):
+                self.assertEqual(director.pick_metaphor_deterministic(text, "image", set()), expected)
+                self.assertEqual(director.direct_metaphor(text, "image", "brain", set(), None, 0), expected)
+
+    def test_narrative_scenes_render_and_change_over_time(self):
+        from playwright.sync_api import sync_playwright
+        cfg = {"template": "pro", "resolved_style": "cinematic_dark", "dur": 9,
+               "scenes": [{"type": "image", "narr": text, "start": i*3, "end": (i+1)*3}
+                          for i, text in enumerate(("تحفظ ثم تنسى كل شيء",
+                          "الاسترجاع النشط يثبت المعلومات", "راجع على فترات متباعدة"))]}
+        director.plan_storyboard(cfg)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
+            try:
+                page = browser.new_page(viewport={"width":1080,"height":1920})
+                page.add_init_script("window.CFG="+json.dumps(cfg,ensure_ascii=False))
+                page.goto((ROOT/"templates"/"pro.html").as_uri())
+                page.wait_for_function("window.READY===true")
+                for i, kind in enumerate(("memory_decay","active_recall","spaced_review")):
+                    selector = '#v4-slot-curr [data-narrative-scene="'+kind+'"]'
+                    page.evaluate("(t)=>setT(t)", i*3+.6)
+                    first = page.locator(selector).inner_html()
+                    page.evaluate("(t)=>setT(t)", i*3+2.4)
+                    self.assertNotEqual(first,page.locator(selector).inner_html())
+                    for box in page.evaluate("getTextSafetyBoxes().boxes"):
+                        self.assertFalse(box["clipped"],box)
+                    page.evaluate("(t)=>setT(t)", i*3+.6)
+                    self.assertEqual(first,page.locator(selector).inner_html())
+            finally:
+                browser.close()
+
+
 
 if __name__ == "__main__":
     unittest.main()

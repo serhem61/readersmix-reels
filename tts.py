@@ -475,6 +475,7 @@ def synthesize_scenes(cfg, cache_root):
             sc_words.append(wobj)
             all_words.append(wobj)
 
+        timing_source = "provider_boundaries" if sc_words else "proportional"
         if not sc_words and (sc.get("narr") or "").strip():
             rw = sc["narr"].strip().split()
             step = max(0.15, speech_dur / max(1, len(rw)))
@@ -492,6 +493,7 @@ def synthesize_scenes(cfg, cache_root):
             "end": round(t_cur + scene_dur, 3),
             "dur": round(scene_dur, 3),
             "words": sc_words,
+            "timing_source": timing_source,
         })
         t_cur += scene_dur
 

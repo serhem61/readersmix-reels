@@ -949,6 +949,7 @@ def _synthesize_uncached(cfg, scenes, narr_list, style_name, voice_name, api_key
             "end": round(t_cur + scene_dur, 3),
             "dur": round(scene_dur, 3),
             "words": sc_words,
+            "timing_source": "audio_estimated",
         })
         t_cur += scene_dur
 
