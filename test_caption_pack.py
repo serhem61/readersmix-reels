@@ -121,7 +121,7 @@ class NumberTests(unittest.TestCase):
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
             narr, topic = cp.narration_of(cfg), cp.topic_of(cfg)
             pack = cp.fallback_pack(topic, narr)
-            src = narr + "\n" + topic
+            src = narr
             self.assertTrue(cp._numbers_ok(pack["title"], src), cfg_path)
             self.assertTrue(cp._numbers_ok(pack["caption"], src), cfg_path)
             for t in pack["hashtags"]:
@@ -198,6 +198,131 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("#ReadersMix", cp.owner_prompt())
         self.assertTrue(cp.owner_prompt().startswith("أنت خبير في صناعة المحتوى القصير الفيروسي"))
         self.assertIn("أخرج النتيجة النهائية فقط", cp.owner_prompt())
+
+
+
+class ReviewFixTests(unittest.TestCase):
+    def assert_tags_ok(self, pack):
+        tags = pack["hashtags"]
+        self.assertTrue(7 <= len(tags) <= 10, tags)
+        self.assertEqual(tags.count("#ReadersMix"), 1)
+        self.assertEqual(len({cp._tag_key(t) for t in tags}), len(tags))
+        weak = {"#كامل", "#تصنعه", "#تنسى", "#أيام", "#تقرأه", "#عزيزي", "#فعلت"}
+        for tag in tags:
+            self.assertTrue(tag.startswith("#"), tag)
+            self.assertNotIn(tag, weak)
+            if tag != "#ReadersMix":
+                self.assertFalse(cp._tag_is_weak(tag), tag)
+
+    def test_number_only_in_topic_is_rejected(self):
+        narr = "اقرأ كل يوم لتكتسب معرفة جديدة من الكتب."
+        topic = "7 عادات للقراءة"
+        base = {
+            "title": "7 عادات للقراءة",
+            "caption": "",
+            "hashtags_text": "#قراءة #كتب #معرفة #ثقافة #عادات #تعلم #ReadersMix",
+            "prose": False,
+        }
+        title_case = dict(base, caption="ما الكتاب الذي تقرؤه الآن؟")
+        pack, errs = cp.validate_pack(title_case, narr, topic)
+        self.assertIsNone(pack)
+        self.assertIn("unsupported number in title", errs)
+
+        caption_case = dict(base, title="عادات القراءة", caption="هل تعرف 7 عادات للقراءة؟")
+        pack, errs = cp.validate_pack(caption_case, narr, topic)
+        self.assertIsNone(pack)
+        self.assertIn("unsupported number in caption", errs)
+
+        tag_case = dict(base, title="عادات القراءة", caption="ما الكتاب الذي تقرؤه الآن؟",
+                        hashtags_text="#7_عادات #قراءة #كتب #معرفة #ثقافة #عادات #ReadersMix")
+        pack, errs = cp.validate_pack(tag_case, narr, topic)
+        self.assertEqual(errs, [])
+        self.assertNotIn("#7_عادات", pack["hashtags"])
+
+        cfg = {"title": topic, "scenes": [{"narr": narr}]}
+        generated = cp.generate_pack(cfg, llm_call=lambda m: cp.format_pack({
+            "title": "7 عادات للقراءة",
+            "caption": "ما الكتاب الذي تقرؤه الآن؟",
+            "hashtags": ["#قراءة", "#كتب", "#معرفة", "#ثقافة", "#عادات", "#تعلم", "#ReadersMix"],
+        }))
+        self.assertEqual(generated["source"], "fallback")
+        self.assertNotIn("7", cp.format_pack(generated))
+
+    def test_fallback_removes_topic_numbers_absent_from_narration(self):
+        cases = [
+            ("3 عادات صغيرة تغيّر حياتك", "ابدأ بخطوة صغيرة كل صباح واجعلها عادة."),
+            ("٣ خرافات عن النجاح", "النجاح تصنعه المثابرة."),
+            ("ثلاث خرافات عن النجاح", "النجاح تصنعه المثابرة."),
+            ("5 خطوات لتوفير 50% من المال", "وفر جزءًا من راتبك."),
+            ("10", "القراءة توسّع المعرفة."),
+        ]
+        for topic, narr in cases:
+            with self.subTest(topic=topic):
+                pack = cp.fallback_pack(topic, narr)
+                for field in (pack["title"], pack["caption"], " ".join(x.replace("_", " ") for x in pack["hashtags"])):
+                    self.assertTrue(cp._numbers_ok(field, narr), (topic, field))
+                    self.assertFalse(any(ch.isnumeric() for ch in field), (topic, field))
+                self.assert_tags_ok(pack)
+
+    def test_fallback_keeps_number_supported_by_narration(self):
+        pack = cp.fallback_pack("اقرأ 10 دقائق", "اقرأ 10 دقائق يوميًا من الكتب.")
+        self.assertIn("10", pack["title"])
+
+    def test_very_short_narration_has_enough_hashtags(self):
+        for topic, narr in [("", "اقرأ."), ("القراءة", "اقرأ."), ("", ""), ("", "نعم")]:
+            with self.subTest(topic=topic, narr=narr):
+                pack = cp.fallback_pack(topic, narr)
+                self.assert_tags_ok(pack)
+        self.assertIn("#قراءة", cp.fallback_pack("", "اقرأ.")["hashtags"])
+
+    def test_latin_only_narration_has_enough_hashtags(self):
+        pack = cp.fallback_pack("Reading books", "Reading books opens new perspectives.")
+        self.assert_tags_ok(pack)
+        self.assertIn("#كتب", pack["hashtags"])
+        self.assert_tags_ok(cp.fallback_pack("", "Something completely different."))
+
+    def test_unknown_category_has_enough_generic_hashtags(self):
+        narr = "هذا أمر يحدث هكذا."
+        self.assertEqual(cp.categories_for("", narr), [])
+        pack = cp.fallback_pack("", narr)
+        self.assert_tags_ok(pack)
+        self.assertIn("#محتوى_عربي", pack["hashtags"])
+
+    def test_category_pools_follow_topic(self):
+        money = cp.fallback_pack("ادخار المال", "ضع جزءًا من راتبك جانبًا.")["hashtags"]
+        self.assertIn("#ادخار", money)
+        self.assertNotIn("#كتب", money)
+        psych = cp.fallback_pack("القلق", "القلق شعور يعرفه كثير من الناس.")["hashtags"]
+        self.assertIn("#علم_النفس", psych)
+
+    def test_fallback_drops_weak_verbs_and_pronoun_words(self):
+        narr = "هل تنسى ما تقرأه بعد أيام؟ النجاح تصنعه المثابرة بالكامل. فعلت فعلها يكتبون."
+        pack = cp.fallback_pack("لماذا تنسى ما تقرأه بعد أيام؟", narr)
+        self.assert_tags_ok(pack)
+        for tag in ["#فعلت", "#فعلها", "#يكتبون", "#بالكامل"]:
+            self.assertNotIn(tag, pack["hashtags"])
+        self.assertIn("#نجاح", pack["hashtags"])
+
+    def test_fallback_titles_are_neutral_for_plural_topics(self):
+        for topic, narr in [
+            ("عادات صغيرة", "العادات الصغيرة تغيّر حياتك."),
+            ("خرافات عن النجاح", "النجاح تصنعه المثابرة."),
+            ("لماذا تنسى؟", "القراءة الإيجابية تساعدك."),
+        ]:
+            recent = []
+            for _ in range(3):
+                pack = cp.fallback_pack(topic, narr, recent_titles=recent)
+                title = pack["title"]
+                self.assertNotIn("عنه", title)
+                self.assertNotIn("فعلًا", title)
+                recent.append(title)
+            self.assertEqual(len(set(recent)), 3, recent)
+
+    def test_validated_model_pack_fills_short_hashtags(self):
+        raw = "TITLE:\nعالم جميل\n\nCAPTION:\nهل فكرت في هذا؟\n\nHASHTAGS:\n#عالم"
+        pack, errs = cp.validate_pack(cp.parse_pack(raw), "xyz", "")
+        self.assertEqual(errs, [])
+        self.assert_tags_ok(pack)
 
 
 if __name__ == "__main__":

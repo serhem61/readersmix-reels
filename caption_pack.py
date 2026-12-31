@@ -159,25 +159,315 @@ def _split_tags(tag_text: str) -> list[str]:
     return found
 
 
+def _words(text: str) -> set[str]:
+    return {director.normalize_ar(w) for w in text.split()}
+
+
+_WEAK_TAG_WORDS = _words(
+    "كامل كاملة بالكامل كاملًا أيام يوم يومك يوميا يوميًا مساء صباحا صباحًا أولا ثانيا ثالثا "
+    "تصنعه تصنع تنسى تقرأه تقرأ تقرأه تقرأ يتقرأ تحتاج يحتاج تريد يريد تجعل يجعل "
+    "صغير صغيرة صغيرةً كبير كبيرة كثير كثيرة قليل قليلة أهم أكثر أغلب كل جديد جديدة "
+    "تغيّر تغير يغير تبدأ يبدأ بدء أمر أمور شيء أشياء الأشياء الطريقة طريقة طرق "
+    "أخير أخيرًا الآن دائما دائمًا أحيانا أحيانًا فقط جدا حقيقة فعلًا فعلا فعلاً "
+    "كانت كان يصبح تصبح يصبحون يجب يمكن يستطيع تستطيع حاول حاولوا ابدأ ابدئي "
+    "ابدأ اجعل اكتب اقرأ توقف توقف تابع تابعنا تابعونا اشترك شارك احفظ "
+    "الناس أحد أحدًا أحدهم نفسه نفسك نفسك نفسها نفسي "
+    "جيد جيدة سيء سيئة حقيقي حقيقية عملية عملي مستمر مستمرة "
+    "رائج ترند تريند viral trending reels "
+    "the and for with from your this that are was you how what why"
+)
+
+# Meaningful nouns (and their common inflections) used as hashtags.
+# Entries: canonical=variant variant ...
+_NOUN_GROUPS = """
+قراءة=قراءة قراءات قرأ يقرأ تقرأ اقرأ يقرؤون قراءته قراءتك قرأته تقرأه تقرأون قراءة
+كتب=كتاب كتب كتابك كتبي كتبهم كتبنا للكتب
+أفكار=فكرة أفكار أفكارك أفكاره
+ذاكرة=ذاكرة ذاكرتك ذاكرتي ذكريات
+تلخيص=تلخيص لخص لخصه تلخيصك
+عادات=عادة عادات عاداتك عاداتي عادتنا
+حياة=حياة حياتك حياتي حياتنا حياته
+أهداف=هدف أهداف أهدافك
+وقت=وقت وقتك وقته أوقات زمن الزمني
+انضباط=انضباط انضباطك
+إنتاجية=إنتاجية إنتاجيتك إنجاز إنجازات
+نجاح=نجاح نجاحك
+فشل=فشل فشلك
+مثابرة=مثابرة إصرار
+حافز=حافز تحفيز دافع الحافز
+تركيز=تركيز تركيزك
+نوم=نوم نومك سهر
+مال=مال مالك أموال مالية مالية
+ادخار=ادخار ادخر توفير وفر
+استثمار=استثمار استثمارات مستثمر مستثمرين
+راتب=راتب راتبك
+عمل=عمل عملك وظيفة عمل توظيف
+أعمال=أعمال مشروع مشاريع مشروعك
+ريادة_أعمال=ريادة ريادي رواد
+تجارة=تجارة
+ميزانية=ميزانية ميزانيتك
+ديون=دين ديون ديونك
+نفس=نفسية علم_النفس
+قلق=قلق قلقك
+خوف=خوف مخاوف
+مشاعر=مشاعر مشاعرك عاطفة عواطف
+سعادة=سعادة سعادتك
+ثقة_بالنفس=ثقة
+علاقات=علاقة علاقات علاقاتك
+صداقة=صديق صداقة أصدقاء أصدقائك
+أسرة=أسرة أسرتك عائلة عائلتك أم أب
+طفل=طفل طفلك أطفال أطفالك أبناء
+تربية=تربية
+تواصل=تواصل حوار جدال
+غضب=غضب استفزاز
+هدوء=هدوء هدوءك
+معرفة=معرفة معارف
+ثقافة=ثقافة
+تعلم=تعلم تعليم دراسة تعليمك
+علوم=علم علوم
+تفكير=تفكير تفكيرك تأمل تأملات
+ذكاء=ذكاء
+إبداع=إبداع
+كتابة=كتابة
+لغة=لغة لغات الإنجليزية عربية العربية
+تقنية=تقنية تكنولوجيا تكنولوجيا برمجة
+ذكاء_اصطناعي=ذكاءاصطناعي
+هاتف=هاتف هاتفك جوال جوالك
+إنترنت=إنترنت مواقع
+صحة=صحة صحتك
+رياضة=رياضة تمرين تمارين
+غذاء=غذاء غذائك طعام تغذية
+طبيعة=طبيعة بيئة
+ماء=ماء
+سفر=سفر رحلة رحلات
+سياحة=سياحة
+تاريخ=تاريخ حضارة
+قصص=قصة قصص حكاية حكايات
+فن=فن فنون
+موسيقى=موسيقى
+سينما=سينما أفلام فيلم
+إسلام=إسلام قرآن صلاة دعاء
+حب=حب
+صبر=صبر
+اختيار=اختيار اختيارات
+قرارات=قرار قرارات قراراتك
+تغيير=تغيير تطوير
+مستقبل=مستقبل مستقبلك
+تنظيم=تنظيم ترتيب
+تخطيط=تخطيط خطة خطط
+اقتصاد=اقتصاد
+مجتمع=مجتمع
+جمال=جمال
+طبخ=طبخ وصفات
+حيوانات=حيوان حيوانات
+زراعة=زراعة نباتات
+فضاء=فضاء فلك كواكب
+طاقة=طاقة طاقتك
+إرهاق=إرهاق تعب
+ضغوط=ضغط ضغوط
+وحدة=عزلة
+صدقة=صدقة
+احترام=احترام
+أمان=أمان
+حرية=حرية
+مسؤولية=مسؤولية
+مهارات=مهارة مهارات مهارتك
+اختبارات=اختبار اختبارات امتحان امتحانات
+دراسة=طلاب طالب مدرسة جامعة
+أخطاء=خطأ أخطاء
+أسرار=سر أسرار
+نصائح=نصيحة نصائح
+أسئلة=سؤال أسئلة
+معلومات=معلومة معلومات
+إشعارات=إشعار إشعارات
+مهام=مهمة مهام مهامك
+ملل=ملل
+صراخ=صراخ
+هدوء=هدوء
+فوضى=فوضى
+خرافات=خرافة خرافات
+"""
+
+_NO_DIRECT_VERB_TAGS = _words("قرأ يقرأ تقرأ اقرأ يقرؤون ادخر وفر لخص لخصه")
+
+_NOUN_MAP: dict[str, str] = {}
+for _line in _NOUN_GROUPS.strip().splitlines():
+    _canon, _, _variants = _line.partition("=")
+    for _v in (_canon + " " + _variants).split():
+        _NOUN_MAP.setdefault(director.normalize_ar(_v), _canon)
+
+# (category, keywords, curated related tags). Order breaks ties deterministically.
+_CATEGORIES: list[tuple[str, str, list[str]]] = [
+    ("reading", "قراءة قراءات كتاب كتب مكتبة رواية روايات مؤلف مؤلفين مطالعة قرأ يقرأ تقرأ اقرأ قرأته تقرأه قراءته قراءتك "
+                "reading read book books library",
+     ["#قراءة", "#كتب", "#تطوير_الذات", "#معرفة", "#ثقافة", "#عشاق_الكتب"]),
+    ("habits", "عادة عادات عاداتك انضباط إنتاجية إنتاجيتك روتين أهداف هدف هدوء توقيت "
+               "habit habits productivity discipline routine goals",
+     ["#عادات", "#تطوير_الذات", "#إنتاجية", "#نجاح", "#انضباط", "#تغيير_إيجابي"]),
+    ("morning", "صباح صباحية صباحك استيقظ صحو morning",
+     ["#روتين_صباحي", "#عادات", "#تنظيم_الوقت", "#إنتاجية", "#تطوير_الذات"]),
+    ("success", "نجاح فشل مثابرة حافز تحفيز إنجاز طموح أمل "
+                "success failure motivation ambition",
+     ["#نجاح", "#تحفيز", "#تطوير_الذات", "#مثابرة", "#طموح", "#إلهام"]),
+    ("money", "مال مالك أموال مالية ادخار ادخر توفير استثمار استثمارات راتب راتبك ميزانية ديون اقتصاد تجارة أعمال ريادة "
+              "money saving savings finance financial investment business budget",
+     ["#مال", "#ادخار", "#استثمار", "#ريادة_أعمال", "#إدارة_المال", "#ثقافة_مالية"]),
+    ("psychology", "نفس نفسية نفسك قلق خوف اكتئاب مشاعر عاطفة عواطف سعادة ثقة حزن توتر استفزك يستفزك استفزّك غضب أعصابك "
+                   "psychology anxiety emotions stress happiness mindset",
+     ["#علم_النفس", "#وعي", "#صحة_نفسية", "#ذكاء_عاطفي", "#تطوير_الذات", "#راحة_نفسية"]),
+    ("focus", "تركيز تركيزك تشتت إشعارات مهام سهر نسيان ذاكرة ذاكرتك تنسى "
+              "focus concentration memory distraction",
+     ["#تركيز", "#إدارة_الوقت", "#إنتاجية", "#تطوير_الذات", "#عادات", "#وعي"]),
+    ("time", "وقت وقتك زمن وقتك time punctuality",
+     ["#إدارة_الوقت", "#تنظيم_الوقت", "#إنتاجية", "#تطوير_الذات", "#عادات", "#حياة"]),
+    ("relationships", "علاقة علاقات صداقة صديق أصدقاء أسرة أسرتك عائلة تواصل حب زواج جدال "
+                      "relationship relationships friendship family communication love",
+     ["#علاقات", "#تواصل", "#ذكاء_عاطفي", "#حياة", "#وعي", "#الأسرة"]),
+    ("health", "صحة صحتك رياضة غذاء تغذية نوم نومك جسم تمرين "
+               "health fitness sleep nutrition exercise",
+     ["#صحة", "#حياة_صحية", "#رياضة", "#نمط_حياة", "#عناية_بالنفس", "#وعي"]),
+    ("learning", "تعلم تعليم دراسة علم علوم معرفة لغة طلاب دراسة "
+                 "learning learn education study science knowledge",
+     ["#تعلم", "#تعليم", "#معرفة", "#ثقافة", "#تطوير_الذات", "#مهارات"]),
+    ("technology", "تقنية تكنولوجيا برمجة ذكاءاصطناعي إنترنت هاتف هاتفك تطبيقات "
+                   "technology tech programming coding ai internet phone software",
+     ["#تقنية", "#تكنولوجيا", "#ذكاء_اصطناعي", "#عالم_رقمي", "#معرفة", "#تعلم"]),
+    ("history", "تاريخ قصة قصص حكاية حضارة أحداث "
+                "history story stories culture",
+     ["#تاريخ", "#قصص", "#ثقافة", "#معرفة", "#حكايات", "#عبر"]),
+    ("nature", "طبيعة بيئة سفر رحلة رحلات فضاء حيوانات زراعة "
+               "nature environment travel space animals",
+     ["#طبيعة", "#بيئة", "#استكشاف", "#معرفة", "#ثقافة", "#عالم"]),
+    ("food", "طبخ طبخات وصفة وصفات طعام أكل "
+             "food cooking recipe recipes",
+     ["#طبخ", "#وصفات", "#طعام", "#مطبخ", "#تغذية", "#حياة"]),
+]
+
+_GENERIC_TAGS = [
+    "#تحفيز", "#محتوى_عربي", "#ريلز", "#تطوير_الذات", "#معرفة",
+    "#أفكار", "#ثقافة", "#إلهام", "#ريدرز_ميكس",
+]
+
+
+def _strip_diacritics(word: str) -> str:
+    return re.sub(r"[\u064B-\u0652\u0640]", "", word)
+
+
+def _word_forms(word: str) -> list[str]:
+    """The normalized word followed by forms without attached Arabic prefixes."""
+    n = director.normalize_ar(word)
+    forms = [n]
+    for prefix in ("وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ل", "ك"):
+        p = director.normalize_ar(prefix)
+        if n.startswith(p) and len(n) - len(p) >= 3:
+            # Only strip bare و/ف/ب/ل/ك when what remains is a known noun; callers check.
+            rest = n[len(p):]
+            if rest not in forms:
+                forms.append(rest)
+            if rest.startswith("ال") and len(rest) > 4:
+                forms.append(rest[2:])
+    return forms
+
+
+def _noun_of(word: str, allow_verb_forms: bool = False) -> str | None:
+    n = director.normalize_ar(word)
+    if not n:
+        return None
+    for i, form in enumerate(_word_forms(word)):
+        if form in _NOUN_MAP:
+            canon = _NOUN_MAP[form]
+            if not allow_verb_forms and (form in _NO_DIRECT_VERB_TAGS):
+                # Map known reading verbs to their noun only through category tags.
+                return None
+            return canon
+    return None
+
+
+def _is_weak_tag_word(word: str) -> bool:
+    n = director.normalize_ar(word)
+    if not n or len(n) < 3:
+        return True
+    if n in _STOPWORDS or n in _WEAK_TAG_WORDS:
+        return True
+    for form in _word_forms(word)[1:]:
+        if n.startswith(("ال", "وال", "بال", "فال", "كال")) and (form in _WEAK_TAG_WORDS or form in _STOPWORDS):
+            return True
+    return False
+
+
+def _arabic_words(text: str) -> list[str]:
+    return re.findall(r"[\u0621-\u0652\u0671]+", text or "")
+
+
 def _content_words(text: str) -> list[str]:
-    words = []
-    for w in re.findall(r"[\u0621-\u0652\u0671]+", text or ""):
-        if len(w) > 4:
-            w = re.sub(r"^[وفبلك]?ال", "", w)
-        n = director.normalize_ar(w)
-        if len(n) < 3 or n in _STOPWORDS:
-            continue
-        words.append(w)
+    """Known meaningful nouns only; verbs, adjectives, weak words and pronoun forms are dropped
+    or mapped to the base noun."""
+    words: list[str] = []
+    for w in _arabic_words(text):
+        noun = _noun_of(w)
+        if noun and noun != "نفس" and not _is_weak_tag_word(noun):
+            words.append(noun)
     return words
 
 
+def _tag_is_weak(tag: str) -> bool:
+    """True if any part of a locally derived hashtag is a weak word or a known verb."""
+    parts = [p for p in tag.lstrip("#").split("_") if p]
+    if not parts:
+        return True
+    for p in parts:
+        n = director.normalize_ar(p)
+        if n in _WEAK_TAG_WORDS or n in _NO_DIRECT_VERB_TAGS:
+            return True
+        if n in _STOPWORDS and n not in _NOUN_MAP:
+            return True
+    return False
+
+
+def _keyword_set(text: str) -> set[str]:
+    result: set[str] = set()
+    for w in _arabic_words(text):
+        result.update(_word_forms(w))
+    for w in re.findall(r"[A-Za-z]+", text or ""):
+        result.add(w.lower())
+    return result
+
+
+def categories_for(topic: str, narration: str) -> list[str]:
+    """Categories whose keywords occur in the topic or narration, strongest first."""
+    topic_words = _keyword_set(topic)
+    narr_words = _keyword_set(narration)
+    scored: list[tuple[int, int, str]] = []
+    for idx, (name, keywords, _tags) in enumerate(_CATEGORIES):
+        keys = {director.normalize_ar(k) for k in keywords.split()}
+        score = 3 * len(keys & topic_words) + len(keys & narr_words)
+        if score:
+            scored.append((-score, idx, name))
+    scored.sort()
+    # Keep the strongest categories so unrelated secondary topics do not take over.
+    if not scored:
+        return []
+    top = -scored[0][0]
+    return [name for neg, _, name in scored[:2] if -neg * 3 >= top]
+
+
+def category_hashtags(topic: str, narration: str) -> list[str]:
+    names = categories_for(topic, narration)
+    pools = [next(tags for n, _kw, tags in _CATEGORIES if n == name) for name in names]
+    out: list[str] = []
+    if pools:
+        out.extend(pools[0])
+        for pool in pools[1:]:
+            # Insert a couple of tags from the secondary category after the first ones.
+            out[3:3] = pool[:2]
+            out.extend(pool[2:])
+    return out
+
+
 def derived_hashtags(topic: str, narration: str) -> list[str]:
-    """Hashtags built only from words that appear in the topic or narration."""
-    tags: list[str] = []
+    """Meaningful nouns from the topic and narration, then related curated tags."""
+    topic = _safe_topic(topic, narration)
     topic_words = _content_words(topic)
-    if len(topic_words) >= 2:
-        tags.append("#" + "_".join(topic_words[:3]))
-    tags.extend("#" + w for w in topic_words)
     freq: dict[str, int] = {}
     order: list[str] = []
     for w in _content_words(narration):
@@ -186,13 +476,116 @@ def derived_hashtags(topic: str, narration: str) -> list[str]:
             order.append(w)
         freq[n] = freq.get(n, 0) + 1
     ranked = sorted(order, key=lambda w: -freq[director.normalize_ar(w)])
-    tags.extend("#" + w for w in ranked)
-    # Adjacent content-word pairs from the narration, still taken verbatim from the text.
-    seq = _content_words(narration)
-    for a, b in zip(seq, seq[1:]):
-        if director.normalize_ar(a) != director.normalize_ar(b):
-            tags.append("#" + a + "_" + b)
-    return tags
+
+    specific: list[str] = []
+    for w in topic_words + ranked:
+        tag = "#" + w
+        if _tag_is_weak(tag) or not _numbers_ok(w.replace("_", " "), narration or ""):
+            continue
+        if w in ("نفس",):
+            continue
+        specific.append(tag)
+
+    candidates = specific[:3] + category_hashtags(topic, narration) + specific[3:] + _GENERIC_TAGS
+    out: list[str] = []
+    seen: set[str] = set()
+    for tag in candidates:
+        if _tag_is_weak(tag):
+            continue
+        k = _tag_key(tag)
+        if k not in seen and _numbers_ok(tag.lstrip("#").replace("_", " "), narration or ""):
+            seen.add(k)
+            out.append(tag)
+    return out
+
+
+def _clean_topic_spacing(text: str) -> str:
+    text = re.sub(r"\s+", " ", text or "").strip()
+    text = re.sub(r"\s+([،,.؟?!:؛])", r"\1", text)
+    return text.strip(" ،,;؛:-–—…!?؟.")
+
+
+def _safe_topic(topic: str, narration: str) -> str:
+    """Remove topic quantities that are not supported by the final narration."""
+    topic = re.sub(r"\s+", " ", (topic or "")).strip()
+    narration = narration or ""
+    if not topic or _numbers_ok(topic, narration):
+        return topic
+    words = topic.split()
+    kept: list[str] = []
+    for w in words:
+        bare = _strip_diacritics(w).strip("،,.؟?!:؛()[]«»\"'“”")
+        has_numeric = any(ch.isnumeric() or ch in "%٪‰$€£" for ch in director._canonical_text(bare))
+        written = False
+        if bare:
+            core = director._canonical_text(bare)
+            written = any(
+                director._lookup_quantity_word(part) is not None
+                for part in re.findall(r"[^\W\d_]+", core)
+            )
+        if (has_numeric or written) and not _numbers_ok(bare, narration):
+            continue
+        kept.append(w)
+    cleaned = _clean_topic_spacing(" ".join(kept))
+    if cleaned and topic.endswith(("؟", "?")):
+        cleaned += "؟"
+    while cleaned and not _numbers_ok(cleaned, narration):
+        # Context-dependent quantities (e.g. a retained number next to a different unit).
+        parts = cleaned.split()
+        idx = next(
+            (i for i, w in enumerate(parts)
+             if any(ch.isnumeric() for ch in w)
+             or any(director._lookup_quantity_word(p) is not None
+                    for p in re.findall(r"[^\W\d_]+", director._canonical_text(w)))
+             or any(ch in "%٪$€£" for ch in w)),
+            None,
+        )
+        if idx is None:
+            return ""
+        parts.pop(idx)
+        cleaned = _clean_topic_spacing(" ".join(parts))
+    if not cleaned or all(director.normalize_ar(w) in _STOPWORDS for w in cleaned.split()):
+        return ""
+    # A leading counted noun often becomes more natural with the definite article:
+    # "3 خرافات عن النجاح" -> "الخرافات عن النجاح".
+    first = cleaned.split()[0]
+    if words and first != words[0] and director.normalize_ar(first) in _PLURAL_WORDS:
+        parts = cleaned.split()
+        if len(parts) >= 2 and parts[1] in ("عن", "في", "نحو", "من", "إلى", "حول", "على", "مع"):
+            parts[0] = "ال" + first
+            # "الخرافات عن النجاح" -> natural construct "خرافات النجاح"
+            if director.normalize_ar(first) == director.normalize_ar("خرافات") and parts[1] == "عن" and len(parts) > 2:
+                parts = [first] + parts[2:]
+            cleaned = " ".join(parts)
+    return cleaned
+
+
+_PLURAL_WORDS = _words(
+    "عادات خطوات خرافات أعداء أسرار أسباب أخطاء أفكار كتب طرق أشياء ناس أشخاص "
+    "نصائح حقائق قواعد مبادئ قصص أطفال نساء رجال أموال مشاكل مشكلات "
+    "دروس مهارات أهداف قرارات علامات إشارات فوائد أضرار مخاطر أنواع أساليب "
+    "قصص حكايات أقوال حكم أعمال عقول قلوب أحلام تحديات مشاكل"
+)
+
+
+def _is_plural_topic(topic: str) -> bool:
+    words = _arabic_words(topic)
+    for w in words[:3]:
+        for form in _word_forms(w)[:2]:
+            if form in _PLURAL_WORDS:
+                return True
+        n = director.normalize_ar(w)
+        if n in _STOPWORDS or any(ch.isdigit() for ch in w):
+            continue
+        if n.endswith(("ات", "ون", "ين")) and len(n) > 3:
+            return True
+    return False
+
+
+def _is_sentence_topic(topic: str) -> bool:
+    return len(topic.split()) >= 7 or bool(re.search(r"[،,.؛]", topic)) or bool(
+        re.search(r"\s(?:لا|لكن|لكنه|هو|هي|من)\s", " " + topic + " ") and len(topic.split()) >= 4
+    )
 
 
 def normalize_hashtags(tags: list[str], fillers: list[str] | None = None) -> list[str]:
@@ -266,7 +659,7 @@ def validate_pack(parsed: dict[str, Any] | None, narration: str, topic: str = ""
         errors.append("no hashtags")
     if _TAG_RE.sub("", tag_text).strip():
         errors.append("non-hashtag text in HASHTAGS")
-    source = (narration or "") + "\n" + (topic or "")
+    source = narration or ""
     if not _numbers_ok(title, source):
         errors.append("unsupported number in title")
     if not _numbers_ok(caption, source):
@@ -295,28 +688,59 @@ def format_pack(pack: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 def fallback_pack(topic: str, narration: str, recent_titles: list[str] | None = None) -> dict[str, Any]:
-    topic = re.sub(r"\s+", " ", (topic or "")).strip().rstrip("؟?!.: ")
-    question_topic = bool(re.match(r"^(كيف|لماذا|هل|ماذا|متى|أين|اين|ما)\b", topic))
+    narration = narration or ""
+    source = narration
+    original_topic = re.sub(r"\s+", " ", (topic or "")).strip()
+    topic = _safe_topic(original_topic, narration)
+    topic = topic.strip().rstrip("؟?!.: ")
+    question_topic = bool(re.match(r"^(كيف|لماذا|هل|ماذا|متى|أين|اين|ما|من أين)\b", topic))
     if question_topic:
         topic += "؟"
-    sents = _sentences(narration)
+    sents = [s for s in _sentences(narration) if _numbers_ok(s.replace("_", " "), source)]
     body = [s for s in sents if not re.search(r"ريدرز\s*ميكس|readers\s*mix", s, flags=re.IGNORECASE)] or sents
     seed = int(hashlib.sha256((topic + "\n" + narration).encode("utf-8")).hexdigest(), 16)
     if topic:
         if question_topic:
             title_options = [
-                f"{topic} الجواب أبسط مما تتوقع",
-                f"{topic} إليك ما يستحق أن تعرفه",
                 f"{topic}",
+                f"{topic} لنتأمل الإجابة معًا",
+                f"سؤال يستحق التأمل: {topic}",
+            ]
+        elif len(topic) > 80:
+            title_options = [topic]
+        elif _is_sentence_topic(topic):
+            title_options = [
+                f"{topic}",
+                f"تأمل معي: {topic}",
+                f"فكرة تستحق التوقف: {topic}",
+            ]
+        elif re.search(r"(?:^|\s)(?:عن|في|حول)(?:\s|$)", topic):
+            title_options = [
+                f"{topic}",
+                f"{topic}… ما رأيك؟",
+                f"{topic}: أفكار للنقاش",
+            ]
+        elif _is_plural_topic(topic):
+            title_options = [
+                f"{topic}",
+                f"لنتحدث عن {topic}",
+                f"ما رأيك في {topic}؟",
             ]
         else:
             title_options = [
-                f"{topic}: ماذا تعرف عنه فعلًا؟",
-                f"{topic}… فكرة تستحق التوقف عندها",
-                f"هل فكّرت يومًا في موضوع: {topic}؟",
+                f"{topic}",
+                f"لنتحدث عن {topic}",
+                f"نظرة أقرب إلى {topic}",
             ]
     else:
-        title_options = [body[0] if body else "Readers Mix"]
+        title_options = [body[0] if body else "فكرة تستحق التأمل"]
+        if len(body) > 1:
+            title_options.append(body[1])
+
+    def safe(text: str) -> bool:
+        return bool(text) and _numbers_ok(text.replace("_", " "), source)
+
+    title_options = [t for t in title_options if safe(t)] or ["فكرة تستحق التأمل"]
     recent = {_title_key(t) for t in (recent_titles or [])}
     title = title_options[seed % len(title_options)]
     for i in range(len(title_options)):
@@ -324,17 +748,23 @@ def fallback_pack(topic: str, narration: str, recent_titles: list[str] | None = 
         if _title_key(cand) not in recent:
             title = cand
             break
+
     openers: list[str] = []
     if topic:
         if question_topic:
-            openers.append(f"{topic} سؤال يستحق أن نقف عنده.")
+            openers.append(f"{topic}")
+        elif _is_sentence_topic(topic) or len(topic) > 80:
+            openers.append(f"هل تتفق مع هذه الفكرة: «{topic}»؟")
+        elif re.search(r"(?:^|\s)(?:عن|في|حول)(?:\s|$)", topic):
+            openers.append(f"{topic}… هل سبق أن فكرت في ذلك؟")
+            openers.append(f"هل سمعت من قبل بشيء مثل «{topic}»؟")
         else:
-            openers.append(f"ما الذي تعرفه حقًا عن {topic}؟")
-            openers.append(f"هل توقفت يومًا عند موضوع: {topic}؟")
+            openers.append(f"ما أول ما يخطر ببالك عندما تسمع عن {topic}؟")
+            openers.append(f"هل سبق أن فكرت في {topic}؟")
     if body:
-        openers.append(body[0])
-    opener = openers[seed % len(openers)] if openers else ""
-    value = " ".join(s for s in body if s != opener and s != title).strip()
+        openers.insert(0, body[0])
+    openers = [o for o in openers if safe(o)]
+    opener = openers[seed % len(openers)] if openers else "هل سبق أن فكرت في هذا الموضوع؟"
     value_sents = [s for s in body if s != opener][:2]
     value = " ".join(value_sents).strip()
     closers = [
@@ -344,13 +774,19 @@ def fallback_pack(topic: str, narration: str, recent_titles: list[str] | None = 
     ]
     closer = closers[(seed // 7) % len(closers)]
     caption = "\n\n".join(p for p in (opener, value, closer) if p)
-    tags = normalize_hashtags([], derived_hashtags(topic, narration))
-    pack = {"title": title, "caption": caption, "hashtags": tags}
-    source = (narration or "") + "\n" + (topic or "")
-    if not _numbers_ok(title, source) or not _numbers_ok(caption, source):
-        pack["title"] = topic or (body[0] if body else "Readers Mix")
-        pack["caption"] = "\n\n".join(body[:3] + ["ما رأيك أنت؟"])
-    return pack
+    if not safe(caption):
+        caption = "\n\n".join(body[:2] + ["ما رأيك أنت؟"])
+    if not safe(caption):
+        caption = opener if safe(opener) else "ما رأيك أنت؟"
+    if not safe(title):
+        title = "فكرة تستحق التأمل"
+    tags = normalize_hashtags(derived_hashtags(topic, narration)[:MIN_TAGS - 1])
+    if len(tags) < MIN_TAGS:
+        tags = normalize_hashtags(tags, derived_hashtags(topic, narration) + _GENERIC_TAGS)
+    tags = [t for t in tags if safe(t.lstrip("#"))]
+    if len(tags) < MIN_TAGS:
+        tags = normalize_hashtags(tags, _GENERIC_TAGS)
+    return {"title": title, "caption": caption, "hashtags": tags}
 
 
 # ---------------------------------------------------------------------------
