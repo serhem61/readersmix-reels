@@ -73,19 +73,27 @@
       window.setT = function (t) {
         baseSetT(t);
         if (!animCtx) return;
-        let activeIdx = 0;
-        for (let i = 0; i < scenes.length; i++) {
-          const s0 = Number(scenes[i].start || 0);
-          const s1 = Number(scenes[i].end || world.totalDur);
-          if (t >= s0 && (t < s1 || i === scenes.length - 1)) { activeIdx = i; break; }
-        }
-        const sc = scenes[activeIdx] || {};
-        const s0 = Number(sc.start || 0);
-        const sd = Math.max(0.5, Number(sc.end || world.totalDur) - s0);
-        const lp = Math.max(0, Math.min(1, (t - s0) / sd));
+        const tc = Math.max(0, Math.min(world.totalDur, Number(t) || 0));
+        const sc = scenes.find((s, i) => tc >= Number(s.start || 0) &&
+          (tc < Number(s.end || world.totalDur) || i === scenes.length - 1));
+        const hasAnimation = sc && sc.animation && Array.isArray(sc.animation.characters) &&
+          sc.animation.characters.length > 0;
+        // Keep the semantic renderer as a safe fallback for missing/invalid animation.
+        const camera = document.getElementById("v4-camera");
+        animCanvas.style.display = hasAnimation ? "block" : "none";
+        camera.style.display = hasAnimation ? "none" : "block";
+        if (!hasAnimation) return;
+        const start = Number(sc.start || 0);
+        const dur = Math.max(0.2, Number(sc.end || world.totalDur) - start);
         try {
-          window.AnimEngine.drawScene(animCtx, sc.animation || {}, lp, t, CFG._voice_env || null);
-        } catch (e) {}
+          window.AnimEngine.renderStage(animCtx, {
+            sc, start, dur, words: (CFG._tts && CFG._tts.words) || []
+          }, tc);
+        } catch (e) {
+          console.error("Character rendering failed:", e);
+          animCanvas.style.display = "none";
+          camera.style.display = "block";
+        }
       };
       window.setT(0);
     }
