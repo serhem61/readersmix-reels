@@ -20,6 +20,33 @@ ROOT = Path(__file__).resolve().parent
 
 
 class TestV4DirectorAndSchema(unittest.TestCase):
+    def test_beat_timing_remains_inside_short_scene(self):
+        clauses = ["أول خطوة", "ثاني خطوة", "آخر خطوة"]
+        words = [{"start": 10.95, "end": 10.99}] * 6
+        ranges = director._align_clauses_to_time(clauses, 10.0, 11.0, words)
+        self.assertEqual(len(ranges), 3)
+        self.assertEqual(ranges[0][0], 10.0)
+        self.assertEqual(ranges[-1][1], 11.0)
+        for start, end in ranges:
+            self.assertTrue(10.0 <= start < end <= 11.0)
+        self.assertEqual([end for _, end in ranges[:-1]], [start for start, _ in ranges[1:]])
+
+    def test_beat_timing_uses_next_spoken_word_boundary(self):
+        words = [{"start": t} for t in (0.1, 0.4, 2.1, 2.4, 3.5, 3.8)]
+        ranges = director._align_clauses_to_time(
+            ["أول خطوة", "ثاني خطوة", "آخر خطوة"], 0.0, 5.0, words
+        )
+        self.assertEqual(ranges, [(0.0, 2.1), (2.1, 3.5), (3.5, 5.0)])
+
+    def test_beat_timing_fallback_with_invalid_timestamps(self):
+        for words in (None, [{"start": "invalid"}] * 3, [{"start": float("nan")}] * 3):
+            with self.subTest(words=words):
+                ranges = director._align_clauses_to_time(["أول", "ثاني", "ثالث"], 0.0, 0.3, words)
+                self.assertEqual(ranges[0][0], 0.0)
+                self.assertEqual(ranges[-1][1], 0.3)
+                self.assertTrue(all(a < b for a, b in ranges))
+                self.assertEqual([b for _, b in ranges[:-1]], [a for a, _ in ranges[1:]])
+
     def test_metaphor_catalog_and_lexicon_scale_and_js_parity(self):
         self.assertGreaterEqual(len(director.METAPHOR_CATALOG), 40)
         self.assertGreaterEqual(len(director.ARABIC_METAPHOR_LEXICON), 300)
