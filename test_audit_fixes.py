@@ -210,7 +210,12 @@ class TestWorkflowFixes(unittest.TestCase):
     def test_workflow_hardening(self):
         text = self.WF.read_text(encoding="utf-8")
         self.assertIn("fetch-depth: 2", text)
-        self.assertIn("python -m unittest discover", text)
+        # The regression gate lives in tests.yml; production retains per-reel QC.
+        gate = self.WF.with_name("tests.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m unittest discover", gate)
+        self.assertIn("pull_request:", gate)
+        self.assertIn("mp4_is_playable", text)
+        self.assertNotIn("python -m unittest discover", text)
         self.assertNotIn("gh release delete", text)
         self.assertIn("gh release upload", text)
         self.assertIn("p.chromium.launch", text)
