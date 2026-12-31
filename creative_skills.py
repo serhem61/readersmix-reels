@@ -124,8 +124,7 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     # Explicit concepts and relations, never infer a quantitative trend.
     protection = tokens.intersection({"حمايه", "حفظ", "تشفير", "يحمي", "protect", "encrypt", "encryption"})
     data = tokens.intersection({"بيانات", "معلومات", "data"})
-    device = phone or tokens.intersection({"جهاز", "حاسوب", "device", "computer"})
-    if protection and data and device:
+    if protection and data and phone:
         return "device_security"
     saving = tokens.intersection({"ادخار", "يدخر", "ادخر", "saving", "save"})
     money = tokens.intersection({"مال", "اموال", "نقود", "money", "coins"})
