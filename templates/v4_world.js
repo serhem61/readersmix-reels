@@ -232,6 +232,47 @@
     };
   }
 
+  // Secondary scenery is illustrative, never a quantitative chart or new claim.
+  // It lives behind the hero and is rebuilt exclusively from setT(t).
+  function renderSemanticScenery(family, p) {
+    const u = easeInOutCubic(clamp(p, 0, 1));
+    const green = "#7FE35A";
+    const line = (d, opacity = 0.18) => `<path d="${d}" fill="none" stroke="${green}" stroke-width="2.5" stroke-linecap="round" opacity="${opacity}"/>`;
+    const dot = (x, y, r = 5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${green}" opacity=".35"/>`;
+    let art = "";
+    switch (family) {
+      case "focus":
+        art = [290, 370, 450].map(r => `<circle cx="540" cy="920" r="${r - 18 * u}" fill="none" stroke="${green}" stroke-width="2" opacity=".12"/>`).join("");
+        art += line("M100 920 H250 M830 920 H980") + dot(100, 920) + dot(980, 920);
+        break;
+      case "journey":
+        art = line("M90 1290 Q350 1230 540 920 T990 580", .25) +
+          line("M80 1350 Q350 1290 580 970 T1000 640", .13);
+        art += dot(100 + 850 * u, 1290 - 700 * u, 8);
+        break;
+      case "growth":
+        art = line("M110 1270 Q290 1220 410 950 T940 620", .22) +
+          line("M90 1300 Q280 1250 400 980 T970 650", .12);
+        art += [0, 1, 2].map(i => `<circle cx="${180 + 350 * i}" cy="${1250 - 210 * i - 30 * u}" r="${12 + 6 * u}" fill="none" stroke="${green}" opacity=".25"/>`).join("");
+        break;
+      case "rhythm":
+        art = [0, 1, 2].map(i => `<ellipse cx="540" cy="920" rx="${280 + 75 * i + 25 * u}" ry="${190 + 55 * i + 20 * u}" fill="none" stroke="${green}" opacity=".13" stroke-width="2"/>`).join("");
+        break;
+      case "contrast":
+        art = line("M85 620 H230 V750 M995 620 H850 V750", .23) +
+          line("M85 1240 H230 V1110 M995 1240 H850 V1110", .23) +
+          line("M540 590 V1290", .10);
+        break;
+      case "editorial":
+        art = line("M105 645 H320 M105 645 V1200 M975 1240 H760 M975 1240 V685", .22) +
+          line("M130 1260 H370 M710 610 H950", .14);
+        break;
+      default:
+        return "";
+    }
+    return `<g data-family="${family}" aria-hidden="true">${art}</g>`;
+  }
+
   function initWorld(cfg) {
     const beats = buildBeatsFallback(cfg);
     const totalDur = Math.max(
@@ -329,7 +370,8 @@
       fgParticles.innerHTML = renderParticlesSvg(t, 2, 7, 36);
 
       // 2. Continuity ribbon + outgoing/incoming illustrated metaphors
-      ribbonSvg.innerHTML = prevBeat ? renderContinuityRibbon(trans, tu, t) : "";
+      ribbonSvg.innerHTML = renderSemanticScenery(composition.name, p) +
+        (prevBeat ? renderContinuityRibbon(trans, tu, t) : "");
 
       if (prevBeat && tu < 0.99) {
         const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${M.renderMetaphor(prevBeat.metaphor, 1.0, t, prevBeat.params)}</svg>`;
