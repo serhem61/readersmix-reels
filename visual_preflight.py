@@ -63,7 +63,7 @@ def prioritize_targets(targets, experience):
     if len(ordered)>8:
         head=ordered[:6]
         used={i for i,_ in head}
-        return head+[item for item in targets if item[0] not in used]+ordered[6:]
+        return head+[item for item in targets if item[0] not in used]
     return ordered
 
 
