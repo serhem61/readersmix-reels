@@ -28,6 +28,37 @@
         +card(58,105,252,365,icon("cards",55,45,142,"#7FE35A")+icon(u>.5?"check":"question-mark",76,212,100,u>.5?"#7FE35A":"#EAF3E6"))
         +icon("arrow-left",275,485,90,"#7FE35A")
         +'</g>';
+    },
+    // Data and protection: no claim about encryption strength or guarantee.
+    device_security(p) {
+      const u=ease(p/.75);
+      return '<g data-composed-scene="device_security">'
+        +'<rect x="72" y="85" width="496" height="452" rx="38" fill="#0B1A0E" stroke="#15311B" stroke-width="5"/>'
+        +icon("device-mobile",84,190,250,"#EAF3E6")
+        +icon("database",350,205,155,"#AEB9AE")
+        +'<path d="M280 315H'+f(280+90*u)+'" fill="none" stroke="#7FE35A" stroke-width="9" stroke-linecap="round"/>'
+        +'<g transform="translate(0,'+f(36*(1-u))+')" opacity="'+f(.45+.55*u)+'">'
+        +icon("shield-lock",220,68,200,"#7FE35A")+'</g></g>';
+    },
+    // Coin transfer represents saving, not investment return or a specified amount.
+    saving_wallet(p) {
+      const u=ease(p/.75);
+      return '<g data-composed-scene="saving_wallet">'
+        +icon("wallet",108,265,424,"#EAF3E6")
+        +'<path d="M320 174V'+f(174+110*u)+'" fill="none" stroke="#7FE35A" stroke-width="7" stroke-dasharray="8 12"/>'
+        +'<g transform="translate(0,'+f(120*u)+')" opacity="'+f(1-.28*u)+'">'
+        +icon("coins",244,42,152,"#7FE35A")+'</g></g>';
+    },
+    // Documents as historical evidence: no fabricated dates or events.
+    historical_records(p) {
+      const u=ease(p/.7);
+      return '<g data-composed-scene="historical_records">'
+        +'<g transform="translate(0,'+f(30*(1-u))+')">'
+        +'<rect x="102" y="94" width="342" height="396" rx="20" fill="#15311B" transform="rotate(-9 273 292)"/>'
+        +'<rect x="155" y="115" width="342" height="396" rx="20" fill="#EAF3E6"/>'
+        +icon("book-2",251,143,140,"#15311B")
+        +'<path d="M201 323H447 M201 363H416 M201 403H432 M201 443H374" stroke="#15311B" stroke-width="10" stroke-linecap="round"/>'
+        +'</g><g opacity="'+f(.45+.55*u)+'">'+icon("hourglass",422,392,160,"#7FE35A")+'</g></g>';
     }
   };
   function render(id,p) {
