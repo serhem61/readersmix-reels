@@ -121,4 +121,19 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     comparison = any(p in normalized for p in ("بدلا من", "مقارنه", "مقابل", "instead of", "versus"))
     if recall and reading and comparison:
         return "recall_comparison"
+    # Explicit concepts and relations, never infer a quantitative trend.
+    protection = tokens.intersection({"حمايه", "حفظ", "تشفير", "يحمي", "protect", "encrypt", "encryption"})
+    data = tokens.intersection({"بيانات", "معلومات", "data"})
+    device = phone or tokens.intersection({"جهاز", "حاسوب", "device", "computer"})
+    if protection and data and device:
+        return "device_security"
+    saving = tokens.intersection({"ادخار", "يدخر", "ادخر", "saving", "save"})
+    money = tokens.intersection({"مال", "اموال", "نقود", "money", "coins"})
+    if saving and money:
+        return "saving_wallet"
+    history = tokens.intersection({"تاريخ", "تاريخيه", "history", "historical"})
+    documents = tokens.intersection({"وثائق", "وثيقه", "مخطوطات", "documents", "records"})
+    evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "document", "record"})
+    if history and documents and evidence:
+        return "historical_records"
     return None
