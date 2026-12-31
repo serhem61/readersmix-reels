@@ -579,8 +579,19 @@ def resolve_style_runtime(
             sc["_layout"] = chosen
             if idx > 0 and not sc.get("transition"):
                 sc["transition"] = transitions[idx % len(transitions)]
-            if style_id == "animated_characters":
+            auto_direction = cfg.get("requested_style", requested) == "auto"
+            raw_anim = sc.get("animation")
+            authored = isinstance(raw_anim, dict) and isinstance(raw_anim.get("characters"), list) and any(isinstance(ch, dict) for ch in raw_anim["characters"])
+            if auto_direction:
+                # Auto is a per-scene choice, not a forced character fallback.
+                sc["_use_animation"] = bool(authored and sc.get("type") not in {"stat", "compare", "quote", "checklist", "cta"})
+                if sc["_use_animation"]:
+                    sc["animation"] = normalize_scene_animation(sc, idx)
+            elif style_id == "animated_characters":
                 sc["animation"] = normalize_scene_animation(sc, idx)
+                sc["_use_animation"] = True
+            else:
+                sc["_use_animation"] = False
     assign_scene_graphics(cfg)
     assign_scene_mascot(cfg)
     scene_engine.plan_scenes(cfg)
@@ -740,7 +751,12 @@ def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[st
         if cid not in valid_ids:
             cid = chars[0]["id"]
         act = str(a.get("action") or "idle").strip().lower()
-        if act not in VALID_ANIM_ACTIONS:
+        kind = next(ch["kind"] for ch in chars if ch["id"] == cid)
+        animal_actions = {"idle", "walk", "run", "jump", "sit"}
+        if kind == "bird":
+            animal_actions = {"idle", "walk", "run", "jump", "fly"}
+        if (act not in VALID_ANIM_ACTIONS or (act == "fly" and kind != "bird")
+                or (kind in {"cat", "dog", "bird"} and act not in animal_actions)):
             act = "idle"
         st = _clamp_float(a.get("start"), 0.0, 0.95, 0.0)
         en = _clamp_float(a.get("end"), st + 0.05, 1.0, 1.0)
