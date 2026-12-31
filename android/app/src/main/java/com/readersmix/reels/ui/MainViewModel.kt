@@ -36,6 +36,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var selectedTab by mutableIntStateOf(0)
     var settings by mutableStateOf(store.loadSettings())
+    var secureStorageError by mutableStateOf(store.secureStorageError)
+        private set
     var jobs by mutableStateOf(store.loadJobs())
 
     var newReelMode by mutableStateOf(NewReelMode.TOPIC)
@@ -152,8 +154,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveAndTestSettings(updated: GitHubSettings) {
+        try {
+            store.saveSettings(updated)
+        } catch (_: Exception) {
+            // Nothing was saved unencrypted. Keep the previously stored settings.
+            settings = store.loadSettings()
+            secureStorageError = com.readersmix.reels.data.SecureStorageException.MESSAGE
+            isTestingConnection = false
+            connectionResult = null
+            return
+        }
+        secureStorageError = null
         settings = updated
-        store.saveSettings(updated)
         isTestingConnection = true
         connectionResult = null
         viewModelScope.launch {

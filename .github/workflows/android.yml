@@ -37,6 +37,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
@@ -86,6 +88,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check signing secrets
         env:
@@ -147,20 +150,34 @@ jobs:
           echo "Certificate matches the published v1.6.0/v1.7.0 certificate."
 
       - name: Read version from build.gradle.kts
+        id: version
+        shell: bash
         run: |
           GRADLE=android/app/build.gradle.kts
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$GRADLE" | head -1)"
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$GRADLE" | head -1)"
-          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
-            echo "::error::Could not read versionName/versionCode from $GRADLE"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]*)"[[:space:]]*$/\1/p' "$GRADLE" | head -1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([^[:space:]]*)[[:space:]]*$/\1/p' "$GRADLE" | head -1)"
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid or missing versionName in $GRADLE; expected X.Y.Z (for example 1.7.0)."
             exit 1
           fi
-          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid or missing versionCode in $GRADLE; expected a numeric value."
+            exit 1
+          fi
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "App version: $VERSION_NAME (versionCode $VERSION_CODE)"
 
       - name: Commit APK and VERSION to main
+        id: publish
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Supply credentials only to these git commands; do not persist them or put the token in argv.
+          AUTH_GIT=(git -c credential.helper= -c 'credential.helper=!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; fi; }; f')
           APK=android/app/build/outputs/apk/release/app-release.apk
           SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
           mkdir -p app
@@ -176,29 +193,33 @@ jobs:
           if git diff --cached --quiet; then
             echo "app/ already up to date; nothing to commit."
           else
-            git commit -m "Android app v${{ env.VERSION_NAME }} (versionCode ${{ env.VERSION_CODE }}) built by CI [skip ci]"
+            git commit -m "Android app v${VERSION_NAME} (versionCode ${VERSION_CODE}) built by CI [skip ci]"
             for attempt in 1 2 3; do
-              if git push origin HEAD:main; then break; fi
+              if "${AUTH_GIT[@]}" push origin HEAD:main; then break; fi
               echo "Push failed (attempt $attempt); rebasing on latest main."
-              git fetch origin main
+              "${AUTH_GIT[@]}" fetch origin main
               git rebase origin/main
               if [ "$attempt" = 3 ]; then exit 1; fi
             done
           fi
-          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
       - name: Create or update GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          APK_SHA256: ${{ steps.publish.outputs.sha }}
         run: |
-          TAG="app-v${{ env.VERSION_NAME }}"
+          TAG="app-v${VERSION_NAME}"
           ASSET="app/ReadersMix-Reels.apk"
           NOTES="$(printf 'Readers Mix Reels Android app %s (versionCode %s)\n\nSHA-256: %s\nSigning certificate SHA-256: %s\n\nDirect download (always latest on main): https://github.com/%s/raw/main/app/ReadersMix-Reels.apk\n' "$VERSION_NAME" "$VERSION_CODE" "$APK_SHA256" "$EXPECTED_CERT_SHA256" "$GITHUB_REPOSITORY")"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" --clobber
-            gh release edit "$TAG" --title "Readers Mix Reels app ${{ env.VERSION_NAME }}" --notes "$NOTES"
+            gh release edit "$TAG" --title "Readers Mix Reels app ${VERSION_NAME}" --notes "$NOTES"
           else
-            gh release create "$TAG" "$ASSET" --target main --title "Readers Mix Reels app ${{ env.VERSION_NAME }}" --notes "$NOTES"
+            gh release create "$TAG" "$ASSET" --target main --title "Readers Mix Reels app ${VERSION_NAME}" --notes "$NOTES"
           fi
 
       - name: Remove decoded keystore

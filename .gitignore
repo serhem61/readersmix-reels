@@ -20,3 +20,8 @@ rm-voice-clone-pack/
 keystore.properties
 android/local.properties
 .env
+*.p12
+*.pem
+signing.properties
+keystore/
+local.properties

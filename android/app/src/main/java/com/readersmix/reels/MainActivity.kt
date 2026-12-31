@@ -200,6 +200,7 @@ fun ReadersMixAppRoot(vm: MainViewModel) {
                 )
                 else -> SettingsScreen(
                     settings = vm.settings,
+                    securityError = vm.secureStorageError,
                     isTesting = vm.isTestingConnection,
                     connectionResult = vm.connectionResult,
                     onSaveAndTest = vm::saveAndTestSettings

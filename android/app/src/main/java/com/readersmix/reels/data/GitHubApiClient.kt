@@ -348,7 +348,7 @@ class GitHubApiClient {
 
     private fun friendlyHttpError(code: Int, context: String): String = when (code) {
         401 -> "الرمز غير صالح أو منتهي الصلاحية (401). تأكد من الرمز في الإعدادات."
-        403 -> "صلاحيات الرمز غير كافية لـ $context (403). فعّل Actions وContents (Read and write)."
+        403 -> "صلاحيات الرمز غير كافية لـ $context (403). فعّل Actions (Read and write) وContents وMetadata (Read-only)."
         404 -> "لم يتم العثور على $context (404). تحقق من اسم المستخدم واسم المستودع."
         422 -> "بيانات غير مقبولة من GitHub (422). تحقق من اسم الفرع (main) وملف render.yml."
         else -> "خطأ من GitHub أثناء $context (HTTP $code)."

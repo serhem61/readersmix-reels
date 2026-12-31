@@ -56,6 +56,7 @@ fun SettingsScreen(
     settings: GitHubSettings,
     isTesting: Boolean,
     connectionResult: Pair<Boolean, String>?,
+    securityError: String? = null,
     onSaveAndTest: (GitHubSettings) -> Unit
 ) {
     val context = LocalContext.current
@@ -82,6 +83,21 @@ fun SettingsScreen(
                 "يُحفظ الرمز مشفّرًا داخل جهازك فقط (EncryptedSharedPreferences) ولا يُرسل إلا إلى GitHub.",
                 style = MaterialTheme.typography.bodySmall
             )
+            if (securityError != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2B1212))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Error, contentDescription = null, tint = StatusError, modifier = Modifier.size(20.dp))
+                    Text(securityError, style = MaterialTheme.typography.bodySmall, color = StatusError)
+                }
+            }
             Spacer(Modifier.height(12.dp))
 
             BrandTextField(
@@ -197,7 +213,8 @@ fun SettingsScreen(
                 "3. في Repository access اختر: Only select repositories ثم اختر مستودعك فقط (مثل readersmix-reels).",
                 "4. افتح Repository permissions وفعّل صلاحيتين فقط:",
                 "   • Actions ← اختر Read and write",
-                "   • Contents ← اختر Read and write",
+                "   • Contents ← اختر Read-only",
+                "   • Metadata ← اختر Read-only (تُفعّل تلقائيًا)",
                 "5. اضغط Generate token وانسخ الرمز (يبدأ بـ github_pat_) والصقه هنا."
             )
             steps.forEach { s ->

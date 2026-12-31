@@ -2,8 +2,6 @@ package com.readersmix.reels.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.readersmix.reels.model.GitHubSettings
 import com.readersmix.reels.model.JobStatus
 import com.readersmix.reels.model.ReelJob
@@ -12,23 +10,11 @@ import org.json.JSONObject
 
 class SecurePrefsStore(context: Context) {
 
-    private val securePrefs: SharedPreferences by lazy {
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "readersmix_secure_prefs",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            // Fallback only if KeyStore fails on unusual emulator/device
-            context.getSharedPreferences("readersmix_fallback_prefs", Context.MODE_PRIVATE)
-        }
-    }
+    // Shared by the UI and the background worker so a recovery resets every user of the storage.
+    private val secureSettings: SecureSettingsController = sharedSecureSettings(context)
+
+    val secureStorageError: String?
+        get() = secureSettings.lastError
 
     private val jobsPrefs: SharedPreferences =
         context.getSharedPreferences("readersmix_jobs_prefs", Context.MODE_PRIVATE)
@@ -59,21 +45,10 @@ class SecurePrefsStore(context: Context) {
         uiPrefs.edit().apply { values.forEach { (k, v) -> putString(k, v) } }.apply()
     }
 
-    fun loadSettings(): GitHubSettings = GitHubSettings(
-        username = securePrefs.getString("gh_username", "") ?: "",
-        repo = securePrefs.getString("gh_repo", "readersmix-reels") ?: "readersmix-reels",
-        branch = securePrefs.getString("gh_branch", "main") ?: "main",
-        token = securePrefs.getString("gh_token", "") ?: ""
-    )
+    fun loadSettings(): GitHubSettings = secureSettings.load()
 
-    fun saveSettings(s: GitHubSettings) {
-        securePrefs.edit()
-            .putString("gh_username", s.username.trim())
-            .putString("gh_repo", s.repo.trim())
-            .putString("gh_branch", s.branch.trim().ifEmpty { "main" })
-            .putString("gh_token", s.token.trim())
-            .apply()
-    }
+    /** Throws SecureStorageException if the settings cannot be saved encrypted. */
+    fun saveSettings(s: GitHubSettings) = secureSettings.save(s)
 
     fun loadJobs(): List<ReelJob> = synchronized(JOBS_LOCK) { loadJobsLocked() }
 
@@ -185,6 +160,16 @@ class SecurePrefsStore(context: Context) {
     fun jobsPrefsForListener(): SharedPreferences = jobsPrefs
 
     companion object {
+        @Volatile
+        private var sharedController: SecureSettingsController? = null
+
+        private fun sharedSecureSettings(context: Context): SecureSettingsController =
+            sharedController ?: synchronized(this) {
+                sharedController ?: SecureSettingsController(AndroidSecureSettingsBackend(context)).also {
+                    sharedController = it
+                }
+            }
+
         const val JOBS_KEY = "jobs_json"
         private val JOBS_LOCK = Any()
         private val UI_LOCK = Any()

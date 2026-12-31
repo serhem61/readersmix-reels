@@ -38,7 +38,7 @@ Templates live in `templates/`: `pro.html` is the main template and loads the v4
 ### How the app and engine connect
 
 - The app calls `POST /repos/{owner}/{repo}/actions/workflows/render.yml/dispatches` with `job_id`, `mode`, `topic`, `voice`, `music`, `style`, etc.
-- It authenticates with a GitHub fine-grained token that **the user types into the app's Settings screen**. The token is stored only on the device in EncryptedSharedPreferences. No token or API key is embedded in the app.
+- It authenticates with a GitHub fine-grained token that **the user types into the app's Settings screen**. The token is stored only on the device in EncryptedSharedPreferences. There is no unencrypted fallback: if encryption fails, the app resets the encrypted storage and master key once and retries; if that also fails, saving shows an error in Settings and the token is not saved. Any old plaintext `readersmix_fallback_prefs` file is migrated to encrypted storage (if possible) and deleted. The token needs Actions: Read and write, Contents: Read-only and Metadata: Read-only. No token or API key is embedded in the app.
 - It polls the workflow run, then downloads the release `job-{job_id}` assets, and shows the publishing pack from `caption.txt` (TITLE / CAPTION / HASHTAGS) with copy buttons.
 - Therefore the render workflow inputs and the release asset names are an API contract with installed apps (see rule 8).
 
@@ -85,8 +85,8 @@ $ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose --print-certs app/bu
 
 CI behavior (`.github/workflows/android.yml`):
 
-- Pull request touching `android/**`: unit tests + unsigned release build, APK uploaded as a workflow artifact. Nothing is committed.
-- Push to `main` touching `android/**`, or manual run: checks the 4 secrets (fails clearly if missing), builds the signed release, verifies the signature and certificate fingerprint, commits `app/ReadersMix-Reels.apk` + `app/VERSION` with a `[skip ci]` message, and creates/updates the GitHub Release `app-v<versionName>`.
+- Pull request touching `android/**` or `.github/workflows/android.yml`: unit tests + unsigned release build, APK uploaded as a workflow artifact. Nothing is committed. Checkout does not persist credentials.
+- Push to `main` touching `android/**` or `.github/workflows/android.yml`, or manual run (`workflow_dispatch`): checks the 4 secrets (fails clearly if missing), runs unit tests, builds the signed release, verifies the signature and certificate fingerprint, and validates the version (`versionName` must be `X.Y.Z`, `versionCode` must be numeric). It then updates `app/ReadersMix-Reels.apk`, `app/VERSION` and `app/README.md`, commits them with a `[skip ci]` message using the workflow token explicitly, and creates/updates the GitHub Release `app-v<versionName>` with the APK attached.
 - Do not commit APKs yourself; CI publishes them.
 
 ## 4. HARD RULES
@@ -105,8 +105,8 @@ CI behavior (`.github/workflows/android.yml`):
 8. **Android release contract.** Keep `.github/workflows/render.yml` inputs and the release format compatible with installed apps: release tag `job-{job_id}` containing the `.mp4`, `caption.txt`, `script.txt`, `config.json`, `meta.json`, `result.json` and `publish.json`. Only add fields; never remove or rename existing ones.
 9. **Caption format.** `caption.txt` uses the owner's format from `caption_prompt.txt`: `TITLE:`, `CAPTION:`, `HASHTAGS:` (7-10 hashtags, always including `#ReadersMix`). Do not edit `caption_prompt.txt` without the owner's explicit request.
 10. **Free tier only.** No paid services, paid APIs or paid plans. Gemini is used on its free tier.
-11. **App versioning and signing.** Any change to the app must bump both `versionCode` (integer, +1) and `versionName` in `android/app/build.gradle.kts`. Keep `applicationId = "com.readersmix.reels"` and the same signing key/certificate, otherwise users cannot install the update over the old app. Keep the GitHub token user-entered; never embed credentials in the app.
-12. **Workflow.** Work on a branch and open a Pull Request. Never push directly to `main` and never merge your own PR. CI (`Tests`, and `Android app` when `android/**` changed) must be green. Describe what changed and how it was verified.
+11. **App versioning and signing.** Any change to the app must bump both `versionCode` (integer, +1) and `versionName` in `android/app/build.gradle.kts`. Keep `applicationId = "com.readersmix.reels"` and the same signing key/certificate, otherwise users cannot install the update over the old app. Keep the GitHub token user-entered and stored only in encrypted storage; never embed credentials in the app.
+12. **Workflow.** Work on a branch and open a Pull Request. Never push directly to `main` and never merge your own PR. CI (`Tests`, and `Android app` when `android/**` or `.github/workflows/android.yml` changed) must be green. Describe what changed and how it was verified.
 
 ## 5. Pull request checklist
 
