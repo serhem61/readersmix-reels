@@ -60,3 +60,13 @@ class VisualPreflightTests(unittest.TestCase):
             self.assertEqual(summarize_experience(path),{
                 "attention_conflict":{"attempts":1,"accepted":1},
                 "recall_comparison":{"attempts":1,"accepted":0}})
+
+    def test_experience_prioritizes_proven_repairs_and_keeps_exploration(self):
+        from visual_preflight import prioritize_targets
+        targets=[(i,{"metaphor":"memory_decay" if i<7 else "active_recall"}) for i in range(10)]
+        ordered=prioritize_targets(targets,{"active_recall":{"attempts":8,"accepted":8},
+                                            "memory_decay":{"attempts":8,"accepted":1}})
+        self.assertEqual(ordered[0][0],7)
+        self.assertEqual(len({i for i,_ in ordered}),10)
+        self.assertIn(0,[i for i,_ in ordered[:8]])
+        self.assertEqual(prioritize_targets(targets,{"active_recall":{"attempts":1,"accepted":1}}),targets)
