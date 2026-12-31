@@ -5,7 +5,7 @@ import copy
 import math
 
 TARGETS = frozenset({"memory_decay", "active_recall", "spaced_review",
-                     "attention_conflict", "recall_comparison"})
+                     "attention_conflict", "recall_comparison", "device_security", "saving_wallet", "historical_records"})
 GEOMETRY = """() => {
     const el = document.querySelector('#v4-slot-curr [data-composed-scene], #v4-slot-curr [data-narrative-scene]');
     if (!el || el.getClientRects().length === 0 || getComputedStyle(document.getElementById('v4-camera')).display === 'none') return null;
@@ -46,7 +46,28 @@ def accept_fit(before, after):
             all(a<=b+.005 for b,a in zip(before,after)))
 
 
-def preflight(cfg, open_page, playwright):
+def prioritize_targets(targets, experience):
+    """Spend the bounded repair budget first on historically repairable scenes.
+    Evidence requires at least five distinct recorded attempts; retain exploration.
+    Only ordering changes, never semantic routing or repair acceptance.
+    """
+    def priority(item):
+        index, beat = item
+        visual = beat.get("composition_id") or beat.get("metaphor")
+        row = experience.get(visual, {})
+        n, good = row.get("attempts", 0), row.get("accepted", 0)
+        score = (good+2)/(n+4) if n >= 5 and 0 <= good <= n else .5
+        return (-score, index)
+    ordered = sorted(targets, key=priority)
+    # Reserve two slots for chronological exploration if the cap is exceeded.
+    if len(ordered)>8:
+        head=ordered[:6]
+        used={i for i,_ in head}
+        return head+[item for item in targets if item[0] not in used]+ordered[6:]
+    return ordered
+
+
+def preflight(cfg, open_page, playwright, experience=None):
     """At most eight eligible beats, three times each, one compact candidate.
     Never changes text, timeline, audio, semantic objects, or non-target scenes.
     """
@@ -55,7 +76,8 @@ def preflight(cfg, open_page, playwright):
         return []
     targets=[(i,b) for i,b in enumerate(beats)
              if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS
-             and float(b.get("dur",0))>=1.5][:8]
+             and float(b.get("dur",0))>=1.5]
+    targets=prioritize_targets(targets, experience or {})[:8]
     if not targets:
         return []
     report=[]
