@@ -3,7 +3,26 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="brand.css">
-<style id="style-fonts"></style>
+<style id="style-fonts">
+  /* Concept-first pro motion graphics: brand-locked, Arabic-safe, no external assets. */
+  .concept-stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:42px;padding:150px 88px 360px;direction:rtl;text-align:center;overflow:hidden}
+  .concept-stage:before{content:"";position:absolute;width:760px;height:760px;border:2px solid rgba(127,227,90,.12);border-radius:50%;box-shadow:0 0 90px rgba(127,227,90,.12),inset 0 0 90px rgba(127,227,90,.06);animation:concept-orbit 12s linear infinite}
+  .concept-title{position:relative;z-index:2;font-size:clamp(54px,7vw,88px);font-weight:900;line-height:1.35;color:#EAF3E6;text-shadow:0 8px 38px rgba(0,0,0,.55);max-width:900px}
+  .concept-visual{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:22px;min-height:330px;width:100%;max-width:850px}
+  .concept-card{display:flex;align-items:center;justify-content:center;min-width:210px;min-height:180px;padding:28px;border:2px solid rgba(127,227,90,.62);border-radius:34px;background:linear-gradient(145deg,rgba(21,49,27,.92),rgba(5,8,5,.94));box-shadow:0 18px 70px rgba(0,0,0,.48),0 0 42px rgba(127,227,90,.16);font-size:42px;font-weight:900;color:#EAF3E6;animation:concept-float 3.8s ease-in-out infinite}
+  .concept-glyph{font-size:118px;line-height:1;color:#7FE35A;text-shadow:0 0 35px rgba(127,227,90,.7);font-weight:900}
+  .concept-arrow{font-size:76px;color:#7FE35A;text-shadow:0 0 28px rgba(127,227,90,.55);animation:concept-pulse 1.4s ease-in-out infinite}
+  .concept-pill{padding:16px 30px;border:2px solid rgba(127,227,90,.55);border-radius:999px;background:rgba(11,26,14,.92);color:#7FE35A;font-size:34px;font-weight:800}
+  .concept-bars{display:flex;align-items:end;gap:18px;height:230px}
+  .concept-bars i{display:block;width:74px;border-radius:18px 18px 8px 8px;background:linear-gradient(0deg,#4BB42A,#7FE35A);box-shadow:0 0 34px rgba(127,227,90,.3);animation:concept-rise 1s cubic-bezier(.2,.8,.2,1) both}
+  .concept-step{display:grid;place-items:center;width:170px;height:170px;border-radius:28px;border:2px solid rgba(127,227,90,.65);background:linear-gradient(145deg,#15311B,#07140A);font-size:72px;font-weight:900;color:#7FE35A;box-shadow:0 0 35px rgba(127,227,90,.18)}
+  .concept-stamp{padding:22px 44px;border:7px solid #7FE35A;border-radius:18px;color:#7FE35A;font-size:66px;font-weight:1000;transform:rotate(-8deg);text-shadow:0 0 22px rgba(127,227,90,.35);box-shadow:0 0 35px rgba(127,227,90,.22)}
+  @keyframes concept-orbit{to{transform:rotate(360deg)}}
+  @keyframes concept-float{50%{transform:translateY(-16px) rotate(-1deg)}}
+  @keyframes concept-pulse{50%{transform:scale(1.18);opacity:.7}}
+  @keyframes concept-rise{from{height:8px;opacity:.2}to{opacity:1}}
+
+</style>
 <style>
   :root {
     --st-bg: #070B08;
@@ -1617,6 +1636,46 @@
     kineticSplit(heroEl);
   }
 
+
+  function conceptVisualHTML(sc, plan) {
+    const title = sc.title || sc.subtitle || "";
+    const safe = (v) => esc(String(v || ""));
+    const label = safe(sc.badge || sc.subtitle || "");
+    const a = safe(plan.before_text || sc.bad || "قبل");
+    const b = safe(plan.after_text || sc.good || "بعد");
+    const items = Array.isArray(sc.items) ? sc.items.slice(0,3) : [];
+    let visual = "";
+    switch (plan.visual_archetype) {
+      case "collision":
+        visual = '<div class="concept-card">فكرة</div><div class="concept-glyph">✦</div><div class="concept-card">نتيجة</div>';
+        break;
+      case "phone":
+        visual = '<div class="concept-card" style="min-width:250px;min-height:390px;border-radius:42px;flex-direction:column"><span class="concept-glyph">▣</span><span class="concept-pill">' + (label || 'تطبيق') + '</span></div>';
+        break;
+      case "counter":
+        visual = '<div class="concept-glyph">↗</div><div class="concept-card" style="font-size:92px;min-width:300px">' + safe((String(title).match(/[0-9٠-٩٪%]+/) || ["01"])[0]) + '</div>';
+        break;
+      case "steps":
+        visual = items.length ? items.map((v,i)=>'<div class="concept-step">'+String(i+1).padStart(2,"0")+'</div>').join('<div class="concept-arrow">←</div>') : '<div class="concept-step">01</div><div class="concept-arrow">←</div><div class="concept-step">02</div>';
+        break;
+      case "versus":
+        visual = '<div class="concept-card">'+a+'</div><div class="concept-glyph">VS</div><div class="concept-card">'+b+'</div>';
+        break;
+      case "stamp":
+        visual = '<div class="concept-stamp">✕ خطأ</div><div class="concept-arrow">←</div><div class="concept-stamp">✓ صحيح</div>';
+        break;
+      case "flow":
+        visual = '<div class="concept-card">سبب</div><div class="concept-arrow">←</div><div class="concept-card">تأثير</div><div class="concept-arrow">←</div><div class="concept-card">نتيجة</div>';
+        break;
+      case "ring":
+        visual = '<div class="concept-glyph">◎</div><div class="concept-pill">'+(label || 'تابعنا للمزيد')+'</div>';
+        break;
+      default:
+        visual = '<div class="concept-card">'+safe(sc.badge || 'الفكرة')+'</div><div class="concept-arrow">←</div><div class="concept-card">'+safe(sc.subtitle || 'التطبيق')+'</div>';
+    }
+    return '<div class="concept-stage"><div class="concept-title" data-qc="title">'+safe(title)+'</div><div class="concept-visual">'+visual+'</div></div>';
+  }
+
   function buildSceneDOM(item) {
     const sc = item.sc;
     const layout = item.layout;
@@ -1656,6 +1715,10 @@
     // ---- INTELLIGENT CINEMATIC SCENE ENGINE (meaning-driven layouts) ----
     const plan = sc._scene_plan || null;
     const pLayNow = (plan && plan.layout) || "";
+    if (plan && plan.visual_archetype && S.id !== "animated_characters") {
+      heroEl.innerHTML = conceptVisualHTML(sc, plan);
+      return;
+    }
     if (plan && S.id !== "animated_characters") {
       const pLay = plan.layout;
       const emphList = Array.isArray(plan.emphasis) && plan.emphasis.length ? plan.emphasis : (sc.highlight ? [sc.highlight] : []);
