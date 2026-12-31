@@ -1,0 +1,112 @@
+name: Editorial production acceptance
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: editorial-live-smoke
+  cancel-in-progress: false
+
+jobs:
+  live:
+    if: github.actor == github.repository_owner && github.event.label.name == 'enhancement' && github.head_ref == 'feat/editorial-scene-direction' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET_REF: feat/editorial-scene-direction
+      EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Authenticated dispatch and poll real renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          job="qa-editorial-$GITHUB_RUN_ID"
+          echo "QA_JOB=$job" >> "$GITHUB_ENV"
+          # Same endpoints and inputs as Android. No device PAT or owner voice.
+          gh api "repos/$repo" --jq '.full_name'
+          gh api "repos/$repo/actions/workflows/render.yml" --jq '.state'
+          sha="$(gh api "repos/$repo/git/ref/heads/$TARGET_REF" --jq '.object.sha')"
+          test "$sha" = "$EXPECTED_SHA"
+          jq -n --arg ref "$TARGET_REF" --arg job "$job" '{ref:$ref,inputs:{job_id:$job,mode:"topic",topic:"لماذا لا تؤدي كثرة العمل دائما إلى نتائج أفضل؟ اشرح قاعدة 80/20 ومثال التركيز على الأولويات",goal:"educational",duration:"short",voice:"pro",music:"off",style:"auto"}}' |
+            gh api "repos/$repo/actions/workflows/render.yml/dispatches" --method POST --input -
+          echo "Dispatched synthetic QA job: $job"
+          run_id=""
+          for attempt in $(seq 1 24); do
+            run_id="$(gh api "repos/$repo/actions/workflows/render.yml/runs?event=workflow_dispatch&per_page=50" |
+              jq -r --arg title "Reel $job" --arg sha "$EXPECTED_SHA" '.workflow_runs[] | select(.display_title==$title and .head_sha==$sha) | .id' | head -n 1)"
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 5
+          done
+          test -n "$run_id"
+          echo "QA_RENDER_RUN=$run_id" >> "$GITHUB_ENV"
+          echo "Renderer run: https://github.com/$repo/actions/runs/$run_id"
+          for attempt in $(seq 1 80); do
+            state="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.status')"
+            if [[ "$state" == "completed" ]]; then
+              conclusion="$(gh api "repos/$repo/actions/runs/$run_id" --jq '.conclusion')"
+              echo "Renderer conclusion: $conclusion"
+              test "$conclusion" = success
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Timed out observing render; inspect the linked run."
+          exit 1
+
+      - name: Download and verify real release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="job-$QA_JOB"
+          mkdir -p qa-live
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > qa-live/release.json
+          for asset in "$QA_JOB.mp4" caption.txt script.txt config.json meta.json result.json publish.json qc_report.txt; do
+            id="$(jq -er --arg name "$asset" '.assets[] | select(.name==$name) | .id' qa-live/release.json)"
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "qa-live/$asset"
+            expected="$(jq -er --arg name "$asset" '.assets[] | select(.name==$name) | .size' qa-live/release.json)"
+            test "$(wc -c < "qa-live/$asset")" -eq "$expected"
+            test "$expected" -gt 0
+          done
+          command -v ffprobe || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; }
+          ffprobe -v error -show_streams -show_format -of json "qa-live/$QA_JOB.mp4" > qa-live/probe.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path("qa-live")
+          probe=json.loads((root/"probe.json").read_text())
+          v=next(s for s in probe["streams"] if s["codec_type"]=="video")
+          a=next(s for s in probe["streams"] if s["codec_type"]=="audio")
+          assert (v["width"],v["height"],v["codec_name"],a["codec_name"])==(1080,1920,"h264","aac")
+          for name in ("config.json","meta.json","result.json","publish.json"):
+              assert isinstance(json.loads((root/name).read_text()),dict), name
+          text=(root/"caption.txt").read_text()
+          assert all(k in text for k in ("TITLE:","CAPTION:","HASHTAGS:","#ReadersMix"))
+          av=abs(float(v["duration"])-float(a["duration"]))
+          assert av<=0.10, f"Audio/video duration drift: {av}"
+          qc_text=(root/"qc_report.txt").read_text()
+          print(qc_text)
+          print("Verified authenticated release download, contract, and playable stream headers. A/V duration difference:",av)
+          meta=json.loads((root/"meta.json").read_text())
+          print("Actual voice engine:",meta.get("voice_engine"))
+          print("QC warnings:",meta.get("qc_warnings"))
+          print("Render timings:",meta.get("stage_timings_s"))
+          (root/"acceptance.json").write_text(json.dumps({"job":os.environ["QA_JOB"],"run":os.environ["QA_RENDER_RUN"],"scope":"real GitHub dispatch, topic generation, production render and authenticated release download; not a physical Android device or its PAT","format":"1080x1920 H264/AAC","av_duration_difference_s":av,"voice_engine":meta.get("voice_engine"),"qc_warnings":meta.get("qc_warnings")},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editorial-live-smoke-report
+          path: |
+            qa-live/acceptance.json
+            qa-live/probe.json
+            qa-live/qc_report.txt
+            qa-live/meta.json
+            qa-live/*.mp4
+          if-no-files-found: warn
+          retention-days: 3
