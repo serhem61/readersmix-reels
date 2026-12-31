@@ -1,0 +1,102 @@
+"""Offline, fail-closed registry for approved creative capabilities."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+REGISTRY_PATH = Path(__file__).resolve().with_name("creative_skills.json")
+ROLES = frozenset({"hook", "develop", "hold", "close"})
+READY_RENDERERS = frozenset({"svg"})
+APPROVED_LICENSE_STATUS = frozenset({"first_party_existing"})
+ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
+
+
+def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Any]:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        raise ValueError("Unsupported creative skill registry")
+    skills = data.get("skills")
+    if not isinstance(skills, list):
+        raise ValueError("Invalid skills list")
+    ids = set()
+    for skill in skills:
+        if not isinstance(skill, dict):
+            raise ValueError("Invalid skill")
+        sid = skill.get("id", "")
+        if not isinstance(sid, str) or not ID_PATTERN.fullmatch(sid) or sid in ids:
+            raise ValueError("Invalid or duplicate skill ID")
+        ids.add(sid)
+        if skill.get("state") not in {"ready", "candidate", "disabled"}:
+            raise ValueError("Invalid skill state")
+        for key in ("renderer", "entrypoint", "category", "origin", "license_status"):
+            if not isinstance(skill.get(key), str) or not skill[key]:
+                raise ValueError(f"Missing {key} for {sid}")
+        tags = skill.get("tags")
+        roles = skill.get("allowed_roles")
+        if not isinstance(tags, list) or not tags or not all(isinstance(t, str) and t for t in tags):
+            raise ValueError("Invalid skill tags")
+        if not isinstance(roles, list) or not roles or not all(isinstance(r, str) and r in ROLES for r in roles):
+            raise ValueError("Invalid editorial roles")
+        if skill.get("numeric_policy") not in {"verified_only", "no_added_quantities"}:
+            raise ValueError("Missing numeric safety policy")
+        if not isinstance(skill.get("network"), bool):
+            raise ValueError("Missing network policy")
+        if skill["state"] == "ready" and not is_approved(skill):
+            raise ValueError(f"Unapproved executable skill: {sid}")
+    providers = data.get("providers")
+    if not isinstance(providers, list):
+        raise ValueError("Invalid providers list")
+    provider_ids = set()
+    for provider in providers:
+        if (not isinstance(provider, dict) or not isinstance(provider.get("id"), str)
+                or not provider["id"] or provider["id"] in provider_ids
+                or provider.get("state") != "candidate"
+                or provider.get("license_status") != "unverified"
+                or provider.get("network") is not False):
+            raise ValueError("External provider must remain quarantined")
+        provider_ids.add(provider["id"])
+    return data
+
+
+def is_approved(skill: dict[str, Any]) -> bool:
+    return (skill.get("state") == "ready"
+            and skill.get("renderer") in READY_RENDERERS
+            and skill.get("license_status") in APPROVED_LICENSE_STATUS
+            and skill.get("origin") == "repository"
+            and skill.get("network") is False)
+
+
+def search_skills(registry: dict[str, Any], tags=(), *, role="develop",
+                  has_verified_quantity=False, limit=8) -> list[dict[str, Any]]:
+    """Rank metadata only; never import or execute code from a manifest."""
+    if role not in ROLES or limit < 1 or limit > 50:
+        raise ValueError("Invalid creative skill search")
+    wanted = {str(tag).strip().casefold() for tag in tags if str(tag).strip()}
+    scored = []
+    for skill in registry["skills"]:
+        if not is_approved(skill) or role not in skill["allowed_roles"]:
+            continue
+        if skill["numeric_policy"] == "verified_only" and not has_verified_quantity:
+            continue
+        score = len(wanted.intersection(t.casefold() for t in skill["tags"]))
+        if wanted and not score:
+            continue
+        scored.append((score, skill["id"], skill))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [skill for _, _, skill in scored[:limit]]
+
+
+def resolve_svg(registry: dict[str, Any], metaphor: str, *, role: str,
+                valid_metaphors, has_verified_quantity=False) -> str | None:
+    """Resolve only a renderer entrypoint already present in the trusted engine."""
+    if role not in ROLES or metaphor not in valid_metaphors:
+        return None
+    for skill in registry["skills"]:
+        if (is_approved(skill) and skill["renderer"] == "svg"
+                and skill["entrypoint"] == metaphor
+                and role in skill["allowed_roles"]
+                and (skill["numeric_policy"] != "verified_only" or has_verified_quantity)):
+            return skill["id"]
+    return None
