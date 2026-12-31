@@ -140,8 +140,15 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
-          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')"
+          CERT_REPORT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$CERT_REPORT"
+          # Recent build-tools report scheme-specific signers; older versions
+          # report "Signer #1". Require exactly one distinct valid digest.
+          ACTUAL="$(printf '%s\n' "$CERT_REPORT" | sed -nE 's/^(Signer #[0-9]+|V[0-9]+(\.[0-9]+)? Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\4/p' | tr 'A-F' 'a-f' | sort -u)"
+          if [[ ! "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not identify exactly one signing certificate fingerprint. Refusing to publish."
+            exit 1
+          fi
           echo "Certificate SHA-256: $ACTUAL"
           if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::APK certificate $ACTUAL does not match the expected Readers Mix certificate $EXPECTED_CERT_SHA256. Refusing to publish."
