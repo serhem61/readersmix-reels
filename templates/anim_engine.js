@@ -743,6 +743,8 @@
 
   // Bird flight uses the same scene clock and horizontal path as other actors.
   function drawBird(ctx, ch, pose, localT) {
+    if (ch.visualAsset==="mesh2motion.bird" && window.RMVisualBird &&
+        window.RMVisualBird.draw(ctx,ch,pose,localT)) return;
     const p = clamp01(pose.actionProgress || 0);
     const flying = pose.actName === "fly", landing = pose.actName === "land";
     const heightAt = (q) => flying ? 160 + 105 * easeInOutCubic(q) : landing ? 265 * (1-easeInOutCubic(q)) : 0;
@@ -1358,7 +1360,7 @@
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
       drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length,
-        visualFit:item.sc._canvas_fit,
+        visualFit:item.sc._canvas_fit,visualAsset:item.sc._visual_asset_id,
         actionFromX:activeAct && Number(activeAct.from_x),actionToX:activeAct && Number(activeAct.to_x) }), pose, localT, charSpeaking);
     }
 

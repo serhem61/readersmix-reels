@@ -118,6 +118,21 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Compare imported bird and original character
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/visual-asset-library'
+        timeout-minutes: 5
+        run: python tests/benchmark_visual_assets.py
+
+      - name: Upload original-asset visual evidence
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'feat/visual-asset-library'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-asset-evidence
+          path: visual-asset-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
       - name: Load workflow YAML
         run: |
           python - <<'PY'

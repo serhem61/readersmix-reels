@@ -68,6 +68,10 @@ def prepare_config(cfg_path, run_voice=True):
         raise FileNotFoundError(f"ملف الإعداد غير موجود: {cfg_file} / Config file not found: {cfg_file}")
     cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
     validate.assert_valid_config(cfg, cfg_path=cfg_file, root_dir=ROOT)
+    # Trials are explicit acceptance fixtures, never a user-controlled production setting.
+    for scene in cfg.get("scenes") or []:
+        if isinstance(scene,dict):
+            scene.pop("_visual_asset_id",None)
     if cfg.get("template") == "pro":
         st = styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT)
         if isinstance(cfg.get("music"), str) and cfg["music"].strip().lower() == "auto":

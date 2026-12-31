@@ -50,6 +50,7 @@
   </div>
 </div>
 
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.min.js"}}</script>
 <script src="tabler_assets.js"></script>
 <script src="geo_assets.js"></script>
 <script src="scene_composer.js"></script>
@@ -125,10 +126,25 @@
     window.READY = true;
   }
 
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(boot, boot);
-  } else {
+  async function start() {
+    // Only the controlled benchmark populates this marker. Production strips it.
+    if ((CFG.scenes||[]).some(s=>s._visual_asset_id==="mesh2motion.bird")) {
+      try {
+        window.RMVisualBird=await Promise.race([
+          import("./visual_bird.mjs").then(m=>m.initializeBird()),
+          new Promise((_,reject)=>setTimeout(()=>reject(Error("Asset initialization deadline")),10000))
+        ]);
+        window.RMVisualAssetStatus="loaded";
+      } catch(e) {
+        window.RMVisualAssetStatus="fallback: "+String(e.message||e);
+      }
+    }
     boot();
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(start, start);
+  } else {
+    start();
   }
 })();
 </script>
