@@ -236,5 +236,70 @@
     "license": "CC0",
     "tags": "",
     "sha256": "7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf"
+  },
+  "cutouts/scientist.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Scientist/Default/3D/scientist_3d_default.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "باحث باحثه علماء scientist researcher",
+    "sha256": "f485cc9a3492e185b993a05a715fcb929fc4ec9bc64137ae73466a372f6e5604"
+  },
+  "cutouts/cat.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Cat/3D/cat_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "قط قطه قطط cat cats",
+    "sha256": "5d3fcbbfb0be45d9be0ade47fe4eb1b97d33130fe67d46a8db697e434f13289b"
+  },
+  "cutouts/elephant.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Elephant/3D/elephant_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "فيل افيال elephant",
+    "sha256": "d3046f53f45dc20b818484dec97f53634d5c71b277015fc96aebcdc0d49a8f91"
+  },
+  "cutouts/microscope.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Microscope/3D/microscope_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "مجهر ميكروسكوب microscope",
+    "sha256": "cc4a8810c02f7cadd4687434d651733dded62579d5a9fadfda6163793ffcb913"
+  },
+  "cutouts/test-tube.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Test%20tube/3D/test_tube_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "انبوبه مختبر مختبرات laboratory",
+    "sha256": "60dc2ba1c1dd275624dc27a1a63548af6264c4288733b838af46e1ee31233668"
+  },
+  "cutouts/keyboard.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Keyboard/3D/keyboard_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "كيبورد keyboard",
+    "sha256": "448ea066381ca784676b617c9c76a3ea175e93a025d3b1103a685996496521c0"
+  },
+  "cutouts/satellite-antenna.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Satellite%20antenna/3D/satellite_antenna_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "هوائي هوايي الهوائي antenna",
+    "sha256": "0d06d85fff90343e09ce91e75baaf3fe83f309d3f7866c4dc235fea6f706084a"
+  },
+  "cutouts/movie-camera.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Movie%20camera/3D/movie_camera_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "سينما سينمائي سينمائيه cinema filmmaking",
+    "sha256": "1a62dfdbca5a6a9e90aeacd9a0b3781ff588f4cb96025155fb55829f4020dd0c",
+    "motion": "dolly"
+  },
+  "cutouts/film-frames.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Film%20frames/3D/film_frames_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "فيلم افلام film movies",
+    "sha256": "3fa36c09de78704e74c7c02d226b96eca3c152221f513366ff930655970ba9b9",
+    "motion": "dolly"
   }
 }

@@ -172,6 +172,8 @@ def plan_collage(cfg, beats):
         if pieces:
             beat.pop("scene_design", None)
             beat["collage"] = pieces
+            if any(entries[p["id"]].get("motion") == "dolly" for p in pieces):
+                beat["collage_motion"] = "dolly"
             beat["teaching_intent"].update(renderer="collage", skills=[p["id"] for p in pieces])
 
     if used:

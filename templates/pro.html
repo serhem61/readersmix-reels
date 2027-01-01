@@ -132,7 +132,13 @@
     window.READY = true;
   }
 
-  Promise.all([document.fonts?.ready, window.RMCollage.preload(CFG._pieces)]).then(boot);
+  // Text nodes are created during boot. Load the actual faces before measuring
+  // the first headline, even if document.fonts.ready has already resolved.
+  const faces = document.fonts ? Promise.allSettled([
+    document.fonts.load('900 88px Cairo', 'عنوان'),
+    document.fonts.load('900 88px Montserrat', 'ABC')
+  ]) : Promise.resolve();
+  Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
 })();
 </script>
 </body>

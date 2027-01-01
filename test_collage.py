@@ -67,6 +67,30 @@ class CollageTests(unittest.TestCase):
                 self.assertEqual("collage" in beat, renderer == "collage")
                 self.assertEqual("scene_design" in beat, renderer == "editorial")
 
+    def test_extended_assets_and_cinematic_motion(self):
+        for text, asset in (("باحث في المختبر", "scientist"), ("قط صغير", "cat"),
+                            ("تحت المجهر", "microscope"), ("الهوائي", "satellite-antenna"),
+                            ("السينما فن", "movie-camera")):
+            with self.subTest(text=text):
+                beat = sample(text)["_v4_storyboard"]["beats"][0]
+                self.assertIn("cutouts/" + asset + ".png", beat["teaching_intent"]["skills"])
+                self.assertEqual(beat.get("collage_motion") == "dolly", asset == "movie-camera")
+
+    def test_first_headline_measured_with_arabic_font(self):
+        cfg = sample("باحث في المختبر يفحص العينة تحت المجهر")
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, cfg)
+            try:
+                page.evaluate("document.fonts.ready")
+                initial = page.evaluate("getTextSafetyBoxes().boxes[0]")
+                self.assertGreaterEqual(initial["y"], 312)
+                self.assertLessEqual(initial["h"], 228)
+                page.evaluate("setT(1); setT(0)")
+                self.assertEqual(initial, page.evaluate("getTextSafetyBoxes().boxes[0]"))
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_pro_camera_and_reverse_seek(self):
         with sync_playwright() as pw:
             browser, page, errors = engine._open_page(pw, sample())

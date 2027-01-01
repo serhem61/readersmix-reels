@@ -64,6 +64,8 @@
     const sign = beat.beat_index % 2 ? -1 : 1;
     const p = clamp(dt / beat.dur);
     const drift = Math.sin(2.1 * dt);
+    const dolly = beat.collage_motion === "dolly";
+    const travel = p*p*(3-2*p);
     state.sun.style.transform = `translate(${sign*(55-90*p)}px,${-34+18*p}px) rotate(${sign*8*p}deg) scale(${.88+.12*clamp(dt/.36)})`;
     state.pieces.forEach((node, i) => {
       const since = t - beat.collage[i].at;
@@ -72,11 +74,13 @@
       const x = sign * (i ? 182-32*p : (state.pieces.length > 1 ? -65 : 0)+22*p);
       const y = (i ? 130 : -18) + 68*(1-pop) + (i ? -13 : 8)*drift;
       const angle = sign * ((i ? 13 : -6)+3*p+drift);
-      const scale = .85 + .15*pop + .03*p;
+      // A slower push-in with opposite foreground drift for cinema cues.
+      const scale = .85 + .15*pop + (dolly ? .13*travel-.07 : .03*p);
+      const pan = dolly ? sign*(travel-.5)*(i ? -64 : 52) : 0;
       // The imported entrance is paused. Negative delay samples its exact frame.
       if (i) node.firstElementChild.style.animationDelay = (-340*u) + "ms";
       node.style.opacity = i ? clamp(since/.08) : .78+.22*u;
-      node.style.transform = `translate(${x}px,${y}px) rotate(${angle}deg) scale(${scale})`;
+      node.style.transform = `translate(${x+pan}px,${y}px) rotate(${angle}deg) scale(${scale})`;
     });
     state.strip.style.transform = `translateX(${sign*(35-70*p)}px) rotate(${sign*-3}deg)`;
     return true;
