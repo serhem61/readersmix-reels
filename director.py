@@ -1250,12 +1250,14 @@ def validate_storyboard_entry(entry: Any) -> dict[str, Any] | None:
     si = entry.get("scene_index")
     scene_index = int(si) if isinstance(si, int) and si >= 0 else None
 
+    from editorial_scene import validate_hint
     return {
         "scene_index": scene_index,
         "text_span": str(entry.get("text_span") or "").strip(),
         "headline": str(entry.get("headline") or "").strip()[:48],
         "metaphor": meta,
         "params": entry.get("params") if isinstance(entry.get("params"), dict) else {},
+        "scene_design_hint": validate_hint(entry.get("scene_design", entry.get("scene_design_hint"))),
         "camera": cam,
         "transition": trans,
         "emphasis": emphasis,
@@ -1491,6 +1493,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                     "emphasis": emphasis,
                     "sfx": sfx,
                     "source": "corrected" if corrected else "llm",
+                    "scene_design_hint": entry.get("scene_design_hint"),
                 })
                 used_metaphors.add(meta)
                 prev_metaphor = meta
@@ -1595,6 +1598,8 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         )
 
     from creative_brain import educational_intent, plan_collage
+    from editorial_scene import attach_editorial
+    attach_editorial(cfg, beats)
     for index, beat in enumerate(beats):
         beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 

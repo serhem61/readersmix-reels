@@ -64,6 +64,8 @@ def build(cfg):
         path = f"fonts/{name}.ttf"
         css = css.replace("../" + path, asset(path, "font/ttf"))
     page = page.replace('<link rel="stylesheet" href="v4_world.css">', f"<style>{css}</style>")
+    page = page.replace('href="editorial_scene.css"',
+                        'href="' + asset("templates/editorial_scene.css", "text/css") + '"')
     for name in ("zoomIn", "rotateInDownLeft"):
         path = f"assets/collage/motion/{name}.css"
         page = page.replace(f"../{path}", asset(path, "text/css"))
