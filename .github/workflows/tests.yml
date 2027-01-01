@@ -6,6 +6,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      review_audio:
+        description: Render two mixes with production Arabic narration
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,6 +65,22 @@ jobs:
 
       - name: Install Playwright Chromium
         run: python -m playwright install --with-deps chromium
+
+      - name: Render Arabic narration with and without music
+        if: github.event_name == 'workflow_dispatch' && inputs.review_audio
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python tests/production_audio_review.py
+
+      - name: Upload Arabic production review
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.review_audio
+        uses: actions/upload-artifact@v4
+        with:
+          name: arabic-production-review
+          path: audio-review/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Byte-compile Python
         run: python -m py_compile *.py

@@ -15,3 +15,4 @@ class TestDucking(unittest.TestCase):
         self.assertAlmostEqual(stats["duck_db"], -18)
         self.assertTrue(np.allclose(out[:,0], out[:,1]))
         self.assertIsNone(audio.Mixer("mind", 1).build_music(False, 80))
+        self.assertIsNone(audio.Mixer("mind", 1).build_music("none", 80))

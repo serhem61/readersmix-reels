@@ -864,7 +864,7 @@ class Mixer:
 
     def build_music(self, music_opt, bpm):
         n = self.out.shape[0]
-        if music_opt is False or (isinstance(music_opt, str) and music_opt.lower() == "off"):
+        if music_opt is False or (isinstance(music_opt, str) and music_opt.lower() in ("off", "none")):
             return None
         known_moods = ("cinematic", "upbeat", "tension", "ambient", "lofi", "pad")
         if isinstance(music_opt, str) and music_opt.lower() not in (*known_moods, "synth"):

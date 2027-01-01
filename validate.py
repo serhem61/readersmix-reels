@@ -8,7 +8,7 @@ VALID_FORMATS = {"countdown", "myth", "quote"}
 VALID_PACKS = {"money", "discipline", "mind"}
 VALID_SFX = {"soft", "minimal", "off"}
 VALID_EXPLAINER_LAYS = {"duo", "solo", "split", "word", "cta"}
-MUSIC_MODES = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "synth", "off", "auto"}
+MUSIC_MODES = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "synth", "off", "none", "auto"}
 VALID_STYLES = styles.VALID_STYLES
 
 
