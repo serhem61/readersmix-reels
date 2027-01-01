@@ -462,7 +462,8 @@ def post(raw, wav, final, cfg):
     crf = str(crf_int)
     out_fps = int(cfg.get("fps", 30))
 
-    af = _two_pass_loudnorm_filter(wav)
+    # Leave headroom for intersample peaks introduced by the final AAC encode.
+    af = _two_pass_loudnorm_filter(wav) + ",alimiter=limit=0.807:level=false:latency=true"
 
     # Fast path: skip video re-encode when render() already produced final BT.709 H.264 stream
     meta_path = Path(raw).parent / "render_meta.json"
@@ -552,7 +553,7 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
     Layout, content, duration and codec failures need different repair strategies.
     """
     report = {"attempted": False, "accepted": False, "reason": "not_applicable"}
-    targets = {"loudness -15.5..-12.5 LUFS", "true peak <= -1.0 dBTP"}
+    targets = {"loudness -15.5..-12.5 LUFS", "true peak <= -1.0 dBTP", "true peak <= -1.5 dBTP"}
     failed = {name for name, status, _ in baseline if status == "FAIL"}
     if not failed.intersection(targets) or not Path(wav).is_file():
         return baseline, report

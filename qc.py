@@ -286,7 +286,7 @@ def check(p, cfg, layout_data=None):
         f'{info["dur"]:.1f}s (limit {max_dur:.1f}s)',
     )
     ok("loudness -15.5..-12.5 LUFS", -15.5 <= lufs <= -12.5, f"{lufs} LUFS")
-    ok("true peak <= -1.0 dBTP", tp <= -1.0, f"{tp} dBTP")
+    ok("true peak <= -1.5 dBTP", tp <= -1.5, f"{tp} dBTP")
 
     f0 = fr[0]
     ok("first frame has content", f0.std() > 8, f"frame0 std {f0.std():.1f}")

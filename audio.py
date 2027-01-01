@@ -443,71 +443,39 @@ def _process_voice_stem(voice, sr=SR):
 
 
 def _sidechain_duck_music(mus, voice, sr=SR):
-    """Duck music bed cleanly 18-22 dB below speech using FFmpeg sidechaincompress (scipy fallback).
-    Returns (ducked_music, stats_dict)."""
+    """Lower the optional bed by 18 dB during speech, with lookahead and release."""
+    # Use the same gain on both channels. Estimate speech activity on 5 ms
+    # blocks, so a long narration needs no additional full-rate detector bus.
     n = len(mus)
-    v_mono = np.abs(voice.mean(axis=1))
-    # Smooth speech activity mask for exact RMS calibration & reporting
-    b_m, a_m = signal.butter(1, 5.0, "low", fs=sr)
-    v_env = signal.lfilter(b_m, a_m, v_mono)
-    speech_mask = v_env > 0.014
-    if not np.any(speech_mask):
-        speech_mask = np.ones(n, dtype=bool)
-
+    block = max(1, round(sr * .005))
+    pad = (-n) % block
+    levels = np.pad(np.max(np.abs(voice), axis=1), (0, pad)).reshape(-1, block).max(axis=1)
+    active = levels > .014
+    if not active.any():
+        return mus, {"sidechain_method": "scipy_envelope", "duck_db": 0.0}
+    speech_mask = np.repeat(active, block)[:n]
     voice_rms = float(np.sqrt(np.mean(voice[speech_mask] ** 2))) + 1e-9
-    voice_rms_db = round(20.0 * np.log10(max(voice_rms, 1e-6)), 2)
-
-    # Set unducked music bed ~16.5 dB below speech RMS (warm & subtle in pauses)
-    target_unducked_rms = voice_rms * (10.0 ** (-16.5 / 20.0))
-    cur_mus_rms = float(np.sqrt(np.mean(mus ** 2))) + 1e-9
-    mus_scaled = mus * (target_unducked_rms / cur_mus_rms)
+    voice_rms_db = round(20.0 * np.log10(voice_rms), 2)
+    bed_rms = float(np.sqrt(np.mean(mus[speech_mask] ** 2))) + 1e-9
+    # Cap the pause gain too, even when music is quiet in the spoken region.
+    reference = max(bed_rms, float(np.sqrt(np.mean(mus ** 2))), 1e-9)
+    mus_scaled = mus * (voice_rms * 10**(-8/20) / reference)
     unducked_db = _rms_db(mus_scaled)
-
-    ff = shutil.which("ffmpeg")
-    method = "scipy_envelope"
-    ducked = None
-
-    if ff:
-        try:
-            with tempfile.TemporaryDirectory() as td:
-                mp = Path(td) / "mus.wav"
-                vp = Path(td) / "vox.wav"
-                op = Path(td) / "duck.wav"
-                _write_wav_stereo_f32(mp, mus_scaled, sr=sr)
-                _write_wav_stereo_f32(vp, voice, sr=sr)
-                # Real FFmpeg sidechaincompress: fast 25ms attack, smooth 380ms release, ~4-5dB duck during speech
-                fc = "[0:a][1:a]sidechaincompress=threshold=0.05:ratio=2.4:attack=25:release=380:knee=4:makeup=1[out]"
-                r = subprocess.run(
-                    [
-                        ff, "-y", "-v", "error",
-                        "-i", str(mp), "-i", str(vp),
-                        "-filter_complex", fc, "-map", "[out]",
-                        "-ar", str(sr), "-ac", "2", str(op),
-                    ],
-                    capture_output=True, text=True,
-                )
-                if r.returncode == 0 and op.exists():
-                    ducked = _read_wav_stereo_f32(op, expected_n=n)
-                    method = "ffmpeg_sidechaincompress"
-        except Exception:
-            ducked = None
-
-    if ducked is None:
-        # Smooth attack/release envelope fallback
-        b_s, a_s = signal.butter(1, 3.5, "low", fs=sr)
-        venv = np.clip(signal.lfilter(b_s, a_s, v_mono) / 0.045, 0.0, 1.0)
-        duck_gain = 1.0 - 0.45 * venv
-        ducked = mus_scaled * duck_gain[:, None]
-
-    # Verify music-during-speech sits comfortably 18-22 dB below speech (cap if needed)
+    # Include both endpoints of each speech block in the gain envelope.
+    edges = np.flatnonzero(np.diff(np.r_[False, active, False]))
+    envelope = np.zeros(len(active)+1)
+    for start, end in edges.reshape(-1, 2):
+        left, right = max(0, start-5), min(len(active), end+76)
+        part = envelope[left:right+1]
+        ramp = np.minimum(1, np.minimum((np.arange(left,right+1)-start)/5+1,
+                                         (end-np.arange(left,right+1))/76+1))
+        np.maximum(part, ramp, out=part)
+    gain = 10**(-18*envelope/20)
+    curve = np.interp(np.arange(n), np.arange(len(gain))*block, gain)
+    ducked = mus_scaled * curve[:, None]
     mus_speech_rms = float(np.sqrt(np.mean(ducked[speech_mask] ** 2))) + 1e-9
-    gap_db = 20.0 * np.log10(max(voice_rms, 1e-6) / max(mus_speech_rms, 1e-6))
-    if gap_db < 18.5 or gap_db > 22.5:
-        # Calibrate cleanly into the 18.5-22.5 dB sweet spot under active speech (target ~20.5 dB)
-        trim = 10.0 ** ((gap_db - 20.5) / 20.0)
-        ducked = ducked * trim
-        mus_speech_rms = float(np.sqrt(np.mean(ducked[speech_mask] ** 2))) + 1e-9
-        gap_db = 20.0 * np.log10(max(voice_rms, 1e-6) / max(mus_speech_rms, 1e-6))
+    gap_db = 20.0 * np.log10(voice_rms / mus_speech_rms)
+    method = "scipy_envelope"
 
     stats = {
         "voice_active_rms_db": voice_rms_db,
@@ -516,6 +484,7 @@ def _sidechain_duck_music(mus, voice, sr=SR):
         "music_during_speech_rms_db": round(20.0 * np.log10(max(mus_speech_rms, 1e-6)), 2),
         "voice_to_music_gap_db": round(gap_db, 2),
         "sidechain_method": method,
+        "duck_db": -18.0,
     }
     return ducked, stats
 
@@ -799,6 +768,12 @@ class Mixer:
                 d = float(e.get("dir", 1))
                 w, pn = self.whoosh(0.28, 240, 2200, -0.55 * d, 0.55 * d)
                 self.add(w, t, pn, 0.30)
+            elif k == "paper":
+                # A single dry rustle, with its transient at the edge crossing.
+                rustle = self.bp(self.noise(.18), 550, 4000)
+                tt = self.tt(len(rustle))
+                envelope = (1 - np.exp(-tt/.003)) * np.exp(-tt/.044)
+                self.add(self.nrm(rustle * envelope), t, 0, .15)
             elif k in ("riser", "hook_riser"):
                 dur_r = float(e.get("d", 0.55))
                 n = int(dur_r * SR)
