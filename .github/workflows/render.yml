@@ -68,7 +68,7 @@ on:
       - "jobs/*.json"
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 jobs:
@@ -432,27 +432,6 @@ jobs:
           print("Packaged:", sorted(p.name for p in dist.iterdir()))
           PY
 
-      - name: Publish GitHub Release for phone download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="job-${JOB_ID}"
-          NOTES_FILE="dist_out/caption.txt"
-          if [ ! -f "$NOTES_FILE" ]; then
-            echo "Readers Mix Reel: ${JOB_ID}" > dist_out/notes.txt
-            NOTES_FILE="dist_out/notes.txt"
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # Same job_id re-run: replace assets in place. Never delete the previous release first,
-            # so a failed upload cannot lose the earlier reel.
-            gh release upload "$TAG" dist_out/* --clobber
-            gh release edit "$TAG" --title "Reel ${JOB_ID}" --notes-file "$NOTES_FILE" || true
-          else
-            gh release create "$TAG" dist_out/* \
-              --title "Reel ${JOB_ID}" \
-              --notes-file "$NOTES_FILE"
-          fi
-
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -460,3 +439,20 @@ jobs:
           path: dist_out/
           compression-level: 0
           retention-days: 3
+
+      - name: Verify Android download contract using real video bytes and simulated release responses
+        run: |
+          set -eu
+          export QA_MP4="$(realpath dist_out/*.mp4)"
+          test -s "$QA_MP4"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cd android
+          python - <<'PYTEST'
+          from pathlib import Path
+          p=Path("app/src/test/java/com/readersmix/reels/GitHubApiContractTest.kt")
+          s=p.read_text().replace("byteArrayOf(0,0,0,12,102,116,121,112)",'File(System.getenv("QA_MP4")).readBytes()')
+          s=s.replace("assertEquals(8L,dest.length())",'assertArrayEquals(File(System.getenv("QA_MP4")).readBytes(),dest.readBytes())')
+          assert s.count("QA_MP4")==2
+          p.write_text(s)
+          PYTEST
+          ./gradlew --no-daemon testDebugUnitTest --tests '*GitHubApiContractTest'
