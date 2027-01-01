@@ -111,6 +111,20 @@ class CollageTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_paper_highlighting_keeps_arabic_type_stable(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("يدور القمر حول الأرض"))
+            try:
+                sizes = set()
+                for t in (.2, 1, 1.6, 2.5):
+                    page.evaluate("(t)=>setT(t)", t)
+                    self.assertFalse(page.evaluate("getTextSafetyBoxes().boxes[0].clipped"))
+                    sizes.add(page.locator("#v4-kinetic-text").evaluate("el=>el.style.fontSize"))
+                self.assertEqual(len(sizes), 1)
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_film_uses_decoded_assets_and_resets_on_cta(self):
         with sync_playwright() as pw:
             browser, page, errors = engine._open_page(pw, sample("السينما فن"))

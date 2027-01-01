@@ -392,3 +392,7 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
     transparent 1490px,#05080588 1550px,#050805DD),
     linear-gradient(to left,#05080599, #05080544 100px, transparent 175px);
 }
+/* Corner dots extend beyond the last word and distort RTL fitting. */
+.paper-shot .v4-kword.tracked::before,
+.paper-shot .v4-kword.tracked::after { content:none; }
+.paper-sheet, .paper-reel, .paper-shot::after { will-change:transform; }
