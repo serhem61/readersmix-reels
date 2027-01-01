@@ -588,6 +588,8 @@
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
+      global.RMCollage.transition(stage, slotPrev, slotCurr, beat, prevBeat ? tu : 1);
+
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
       const emphSet = new Set((beat.emphasis || []).map((w) => String(w).trim()));

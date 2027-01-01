@@ -603,6 +603,25 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
             pass
 
 
+def export_timeline(cfg, out):
+    """Publish the final planning decisions without embedding source media paths."""
+    import production_model
+    public = dict(cfg)
+    public["voice"] = (cfg.get("_tts") or {}).get("voice_engine") or (
+        "local" if cfg.get("voice") else "")
+    if isinstance(cfg.get("music"), str) and cfg["music"].lower() not in validate.MUSIC_MODES:
+        public["music"] = "local"
+    project = production_model.from_reel_config(public)
+    errors = production_model.validate_project(project)
+    if errors:
+        raise ValueError("Invalid timeline: " + errors[0])
+    path = project.save(out / "timeline_v2.json")
+    # render.yml creates dist_out with exist_ok and uploads its entire contents.
+    if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("JOB_ID") and os.getenv("REEL_NAME") == cfg.get("name"):
+        project.save(ROOT / "dist_out" / path.name)
+    return path
+
+
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
     started = time.monotonic()
     cfg = prepare_config(cfg_path, run_voice=True)
@@ -683,6 +702,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         raw, events, cfg, layout_qc = render(cfg, out, workers=eff_w)
         ev_path.write_text(json.dumps(events), encoding="utf-8")
 
+    export_timeline(cfg, out)
     timings["render"] = round(time.monotonic() - phase, 3)
     phase = time.monotonic()
     print("2/5 sound...")

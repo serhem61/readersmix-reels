@@ -71,5 +71,46 @@ def payload(cfg):
     return result
 
 
+
+def audit_catalog():
+    """Verify every catalog entry locally: license, SHA-256, and image dimensions.
+
+    Zero network access. Non-destructive. Returns a structured audit summary.
+    """
+    entries = catalog()
+    verified_items = []
+    missing = []
+    invalid = []
+    for key, entry in sorted(entries.items()):
+        path = ROOT / key
+        if not path.exists():
+            missing.append(key)
+            continue
+        try:
+            data = verified(key, entry, path.read_bytes())
+            with Image.open(io.BytesIO(data)) as im:
+                width, height = im.size
+                fmt = im.format
+        except Exception as exc:
+            invalid.append({"key": key, "error": str(exc)})
+            continue
+        verified_items.append({
+            "key": key,
+            "license": entry["license"],
+            "creator": entry.get("creator", ""),
+            "width": width,
+            "height": height,
+            "format": fmt,
+            "bytes": len(data),
+            "sha256": entry["sha256"],
+        })
+    return {
+        "total": len(entries),
+        "verified": len(verified_items),
+        "missing": missing,
+        "invalid": invalid,
+        "items": verified_items,
+    }
+
 if __name__ == "__main__":
     sync()
