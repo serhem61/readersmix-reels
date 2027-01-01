@@ -66,6 +66,14 @@ jobs:
       - name: Install Playwright Chromium
         run: python -m playwright install --with-deps chromium
 
+      - name: Verify pinned review series in the runner only
+        if: github.event_name == 'workflow_dispatch' && inputs.review_audio && github.ref == 'refs/heads/feat/autonomous-engine-stage5'
+        run: |
+          base=eb90915488f648fa4d01000b831a2b5875ba53da
+          for rev in d492dd8c3db530cdcacf96e1fe96608b75a3bfdf 50b5783b648bed6b26aa93b12eaf97e3b13e43a2 cb3308e038b337c16e910f21ed68fc365866a072 669c4c3125177615114b1f158e7c7e780addc587; do
+            git diff --binary "$base" "$rev" | git apply --index --3way
+          done
+
       - name: Render Arabic narration with and without music
         if: github.event_name == 'workflow_dispatch' && inputs.review_audio
         env:

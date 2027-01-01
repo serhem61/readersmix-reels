@@ -19,10 +19,10 @@ def main():
     out = ROOT / "audio-review"
     out.mkdir(exist_ok=True)
     lines = [
-        "هل تنسى ما قرأته بعد إغلاق الكتاب؟",
-        "جرّب أن تتوقف بعد كل فقرة، واسترجع فكرتها بكلماتك.",
-        "ثم افتح الكتاب من جديد، وقارن ما تذكرته بما قرأت.",
-        "تابع ريدرز ميكس للمزيد.",
+        "افتح الكتاب وابدأ القراءة.",
+        "أغلق الكتاب بعد كل فقرة.",
+        "واكتب الفكرة من ذاكرتك.",
+        "تابعنا للمزيد.",
     ]
     config = dict(name="reading-review", template="pro", title="كيف تتذكر ما تقرأ؟",
                   style="auto", requested_style="auto", voice_tts="pro", sfx="soft",
@@ -57,6 +57,9 @@ def main():
             checks, repair = engine.repair_audio_qc(target, wav, cfg, layout, checks)
             if repair["accepted"]:
                 info, loudness, peak, checks = qc.check(target, cfg, layout_data=layout)
+            for name, status, detail in checks:
+                if status == "FAIL":
+                    print(f"::error::{mode} {name} {str(detail)[:240]}")
             report["mixes"][mode] = dict(format=info, lufs=loudness, true_peak_dbtp=peak,
                                          mix=stats, checks=checks, audio_repair=repair)
             print(f"::notice::{mode} {loudness} LUFS {peak} dBTP, duck={stats.get('duck_db','off')}")
