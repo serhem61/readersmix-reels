@@ -736,6 +736,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
                           expected_hash + ":" + cfg["name"], fit_report)
     except Exception as exc:
         print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
+    blockers = qc.release_blockers(res)
     result = {
         "visual_fit_report": fit_report,
         "name": cfg["name"],
@@ -744,10 +745,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         "voice_engine": voice_engine,
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),
-        "qc_advisory": True,
+        "qc_advisory": not blockers,
+        "visual_blockers": blockers,
         "qc_repair": repair_report,
     }
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if blockers:
+        # Retain the MP4 and evidence for inspection. Do not loop or upload it.
+        raise RuntimeError("Visual release checks failed: " + ", ".join(blockers))
 
     if not keep_temp and not audio_only:
         for tmp_f in (raw, wav):
