@@ -63,6 +63,18 @@
     return Array.isArray(tts.scenes) ? tts.scenes.flatMap(s=>Array.isArray(s.words)?s.words:[]) : [];
   }
 
+  // Prefer the actual speech interval over the previous item's display grace.
+  // Search by time on every seek, including reverse playback.
+  function spokenIndex(items, t, lead) {
+    let nearby = -1;
+    for (let i = 0; i < items.length; i++) {
+      const start = Number(items[i].start), end = Number(items[i].end);
+      if (t >= start && t < end) return i;
+      if (nearby < 0 && t >= start - lead && t <= end + 0.08) nearby = i;
+    }
+    return nearby;
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -86,7 +98,7 @@
         const slice = ttsWords.slice(i, i + 4);
         chunks.push({
           start: Number(slice[0].start || 0),
-          end: Number(slice[slice.length - 1].end || 0) + 0.08,
+          end: Number(slice[slice.length - 1].end || 0),
           text: slice.map((w) => w.word || w.text || "").join(" ").trim(),
           words: slice,
         });
@@ -255,7 +267,7 @@
 
   function renderBeat(beat, p, t) {
     const composed = global.RMSceneComposer && !beat.is_cta && beat.metaphor !== "cta_arcs" && beat.metaphor !== "stat_callout"
-      ? global.RMSceneComposer.render(beat.composition_id, p) : "";
+      ? global.RMSceneComposer.render(beat.composition_id, p, t, beat.composition_cue) : "";
     return composed || M.renderMetaphor(beat.metaphor, p, t, beat.params);
   }
 
@@ -391,7 +403,10 @@
     const captionEl = document.getElementById("v4-caption-text");
 
     let lastHeadlineKey = "";
-    let lastCaptionKey = "";
+    let outgoingBeat = null;
+    let lastIllustration = "";
+    let lastCaptionText = "";
+    let lastActiveWord = -1;
     let currentBeatIdx = 0;
 
     function findBeatIndex(t) {
@@ -501,8 +516,12 @@
 
       const crossfade = easeInOutCubic(tu);
       if (prevBeat && tu < 1) {
-        const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
-        slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+        // The outgoing illustration is frozen at its final pose throughout the blend.
+        if (outgoingBeat !== prevBeat) {
+          outgoingBeat = prevBeat;
+          const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
+          slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+        }
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
         if (trans === "zoom_into") {
@@ -517,12 +536,18 @@
         slotPrev.style.transform = `translate3d(${previousComposition.x}px, ${(outY + previousComposition.y).toFixed(1)}px, 0) scale(${(outScale * previousComposition.scale).toFixed(4)})`;
       } else {
         slotPrev.style.display = "none";
-        slotPrev.innerHTML = "";
+        if (outgoingBeat) slotPrev.replaceChildren();
+        outgoingBeat = null;
       }
 
       // Incoming / active metaphor
       const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
-      slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
+      // A settled composition can contain thousands of map coordinates.
+      // Keep its DOM intact while the camera and captions continue to move.
+      if (currSvg !== lastIllustration) {
+        slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
+        lastIllustration = currSvg;
+      }
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
         const slam = springOut(tu);
@@ -572,13 +597,7 @@
       kineticEl.style.transform = `translate3d(0, ${kY.toFixed(1)}px, 0)`;
 
       // 4. Clean Word-Synced Bottom Captions
-      let activeCap = null;
-      for (let i = 0; i < captions.length; i++) {
-        if (t >= captions[i].start - 0.04 && t <= captions[i].end + 0.08) {
-          activeCap = captions[i];
-          break;
-        }
-      }
+      const activeCap = captions[spokenIndex(captions, t, 0.04)];
       // Do not display a stale caption during genuine gaps in speech.
       if (activeCap && activeCap.text) {
         captionPill.style.visibility = "visible";
@@ -588,23 +607,25 @@
           activeCap.words.every(w => w && w.start != null && w.end != null &&
             Number.isFinite(Number(w.start)) && Number.isFinite(Number(w.end)) && Number(w.end) > Number(w.start));
         if (hasWordTiming) {
-          for (let wi = 0; wi < activeCap.words.length; wi++) {
-            const ws = Number(activeCap.words[wi].start || 0);
-            const we = Number(activeCap.words[wi].end || 0);
-            if (t >= ws - 0.03 && t <= we + 0.08) { activeW = wi; break; }
-          }
+          activeW = spokenIndex(activeCap.words, t, 0.03);
         }
         if (activeW < 0 && !hasWordTiming && cWords.length) {
           const cp = clamp((t - activeCap.start) / Math.max(0.2, activeCap.end - activeCap.start), 0, 0.999);
           activeW = Math.floor(cp * cWords.length);
         }
-        const cKey = activeCap.text + "|" + activeW;
-        if (cKey !== lastCaptionKey) {
-          lastCaptionKey = cKey;
-          captionEl.innerHTML = cWords.map((w, idx) =>
-            `<span class="v4-cword${idx === activeW ? " active" : ""}">${formatTokenHtml(w)}</span>`
+        // Highlighting changes paint only. Measure once per phrase.
+        if (lastCaptionText !== activeCap.text) {
+          lastCaptionText = activeCap.text;
+          lastActiveWord = -1;
+          captionEl.innerHTML = cWords.map(w =>
+            `<span class="v4-cword">${formatTokenHtml(w)}</span>`
           ).join(" ");
           fitCaption(captionEl);
+        }
+        if (activeW !== lastActiveWord) {
+          captionEl.children[lastActiveWord]?.classList.remove("active");
+          captionEl.children[activeW]?.classList.add("active");
+          lastActiveWord = activeW;
         }
       } else {
         captionPill.style.visibility = "hidden";

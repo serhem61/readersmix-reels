@@ -426,7 +426,8 @@ def preview(cfg, out):
 
 def _two_pass_loudnorm_filter(wav):
     """Run pass 1 of ffmpeg loudnorm targeting -14 LUFS / -1.5 dBTP, returning pass 2 filter string."""
-    pre = "highpass=f=30"
+    # Measure the same channel layout that the AAC encoder receives in pass two.
+    pre = "aformat=channel_layouts=stereo,highpass=f=30"
     p1 = subprocess.run(
         [
             "ffmpeg", "-v", "info", "-i", str(wav),

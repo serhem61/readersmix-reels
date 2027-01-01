@@ -136,6 +136,35 @@ def resolve_capability(registry, renderer, entrypoint, role):
     return None
 
 
+# Anchor each illustration to the part of the narration that introduces it.
+_PHONE = {"هاتف", "جوال", "موبايل", "phone", "mobile", "smartphone"}
+_PROTECTION = {"حمايه", "حفظ", "تشفير", "يحمي", "تحمي", "يشفر", "تشفر",
+               "protect", "encrypt", "encryption"}
+_SAVING = {"ادخار", "يدخر", "ادخر", "تدخر", "ندخر", "saving", "save"}
+_HISTORY = {"تاريخ", "تاريخيه", "تاريخي", "history", "historical"}
+_CUES = {
+    "attention_conflict": _PHONE, "device_security": _PROTECTION,
+    "saving_wallet": _SAVING, "historical_records": _HISTORY,
+    "recall_comparison": {"استرجاع", "اختبر", "recall", "retrieval"},
+    "world_geography": {"خريطه", "map"},
+}
+
+
+def composition_cue(beat, words):
+    """Return a unique spoken cue inside this beat or keep proportional motion."""
+    from director import tokenize_normalized
+    terms = _CUES.get(beat.get("composition_id"))
+    if not terms:
+        return None
+    matches = [word for word in words
+               if beat["start"] <= word["start"] < beat["end"]
+               and terms.intersection(tokenize_normalized(word["text"]))]
+    if len(matches) != 1:
+        return None
+    word = matches[0]
+    return {"start": word["start"], "end": min(word["end"], beat["end"])}
+
+
 def select_composition(text: str, role: str, duration: float) -> str | None:
     """Bounded semantic routing: require evidence for every depicted object."""
     if role not in {"hook", "develop", "hold"} or duration < 1.5:
@@ -144,11 +173,11 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     from director import normalize_ar, tokenize_normalized
     normalized = normalize_ar(text)
     tokens = set(tokenize_normalized(text))
-    if tokens.intersection({"لا", "ليس", "ليست", "لن", "لم", "not", "never", "without", "دون"}):
+    if tokens.intersection({"لا", "غير", "بدون", "ليس", "ليست", "لن", "لم", "not", "never", "without", "دون"}):
         return None
-    phone = tokens.intersection({"هاتف", "جوال", "phone", "mobile"})
-    reading = tokens.intersection({"قراءه", "قراءتك", "تقرأ", "تقرا", "كتاب", "مطالعه", "reading", "read"})
-    distraction = tokens.intersection({"تشتيت", "تشتت", "مشتت", "يقاطع", "يشتت", "تشتتك", "distraction", "distracts"})
+    phone = tokens & _PHONE
+    reading = tokens.intersection({"قراءه", "قراءتك", "يقرا", "نقرا", "تقرأ", "تقرا", "كتاب", "مطالعه", "reading", "read"})
+    distraction = tokens.intersection({"تشتيت", "تشتت", "مشتت", "يقاطع", "يشتت", "تشتتك", "يشتتك", "يلهي", "يلهيك", "distraction", "distracts"})
     if phone and reading and distraction:
         return "attention_conflict"
     recall = any(p in normalized for p in ("استرجاع نشط", "استرجاع النشط", "اختبر نفسك", "active recall", "retrieval practice"))
@@ -156,17 +185,17 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     if recall and reading and comparison:
         return "recall_comparison"
     # Explicit concepts and relations, never infer a quantitative trend.
-    protection = tokens.intersection({"حمايه", "حفظ", "تشفير", "يحمي", "protect", "encrypt", "encryption"})
-    data = tokens.intersection({"بيانات", "معلومات", "data"})
+    protection = tokens & _PROTECTION
+    data = tokens.intersection({"بيانات", "معلومات", "ملفات", "data", "files"})
     if protection and data and phone:
         return "device_security"
-    saving = tokens.intersection({"ادخار", "يدخر", "ادخر", "saving", "save"})
+    saving = tokens & _SAVING
     money = tokens.intersection({"مال", "اموال", "نقود", "money", "coins"})
     if saving and money:
         return "saving_wallet"
-    history = tokens.intersection({"تاريخ", "تاريخيه", "history", "historical"})
+    history = tokens & _HISTORY
     documents = tokens.intersection({"وثايق", "وثيقه", "مخطوطات", "documents", "records"})
-    evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "document", "record"})
+    evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "تسرد", "document", "record"})
     if history and documents and evidence:
         return "historical_records"
     if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","swing","swings","oscillates"}:
