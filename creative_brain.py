@@ -157,9 +157,11 @@ def plan_collage(cfg, beats):
         matches = []
         for key, entry in entries.items():
             hits = tokens.intersection(entry["tags"].split())
+            if key == "cutouts/editorial/cell.png" and tokens & {"شمسيه", "نحل", "سجن", "solar", "battery"}:
+                continue
             if hits and valid(key):
                 at = next((t for t, spoken in timed if hits & spoken), beat["start"])
-                matches.append((at, not key.startswith("photos/"), -len(hits), key, hits))
+                matches.append((at, not key.startswith(("photos/", "cutouts/editorial/")), -len(hits), key, hits))
         pieces, covered = [], set()
         for at, _, _, key, hits in sorted(matches):
             if hits & covered:

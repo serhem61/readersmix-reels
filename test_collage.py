@@ -68,7 +68,7 @@ class CollageTests(unittest.TestCase):
                 self.assertEqual("scene_design" in beat, renderer == "editorial")
 
     def test_extended_assets_and_cinematic_motion(self):
-        for text, asset in (("باحث في المختبر", "scientist"), ("قط صغير", "cat"),
+        for text, asset in (("باحث في المختبر", "scientist"), ("قط صغير", "editorial/chelsea"),
                             ("تحت المجهر", "microscope"), ("الهوائي", "satellite-antenna"),
                             ("السينما فن", "movie-camera")):
             with self.subTest(text=text):
