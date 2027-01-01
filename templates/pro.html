@@ -138,7 +138,7 @@
     document.fonts.load('900 88px Cairo', 'عنوان'),
     document.fonts.load('900 88px Montserrat', 'ABC')
   ]) : Promise.resolve();
-  Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
+  window.RMReady = Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
 })();
 </script>
 </body>

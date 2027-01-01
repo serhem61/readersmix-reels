@@ -112,7 +112,7 @@ def prepare_config(cfg_path, run_voice=True):
     if cfg.get("template") == "pro":
         scene_engine.sync_scene_timings(cfg)
         cfg.setdefault("fps", 30)
-        cfg.setdefault("crf", 21)
+        cfg.setdefault("crf", 23)
         if cfg.get("voice") and not cfg.get("_voice_env"):
             cfg["_voice_env"] = audio.compute_voice_envelope(cfg["voice"], fps=int(cfg.get("fps") or 30))
     else:
@@ -121,7 +121,7 @@ def prepare_config(cfg_path, run_voice=True):
     cfg.setdefault("pack", "mind")
     cfg.setdefault("sfx", "soft")
     cfg.setdefault("grain", 0)
-    cfg.setdefault("crf", 22)
+    cfg.setdefault("crf", 23)
     return cfg
 
 
@@ -152,7 +152,7 @@ def _probe_timing_and_events(cfg):
     return dur, end_t, events, console_errors
 
 
-def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
+def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=23):
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(cap_fps), "-i", "-",
@@ -164,8 +164,8 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", str(int(round(crf))), "-maxrate", "8M", "-bufsize", "16M",
-            "-preset", "faster",
+            "-crf", str(int(round(crf))), "-maxrate", "6M", "-bufsize", "12M",
+            "-preset", "medium",
             "-g", str(cap_fps * 2),
         ])
     else:
@@ -257,7 +257,7 @@ def render(cfg, out, workers=None):
     cap_fps = int(cfg.get("fps", 30)) if cfg.get("template") == "pro" else FPS
     raw = out / "render60.mp4"
     direct_final = _can_direct_final_encode(cfg)
-    crf = int(round(cfg.get("crf", 21)))
+    crf = int(round(cfg.get("crf", 23)))
     n_workers = max(1, int(workers if workers is not None else default_render_workers()))
     profile = _new_capture_profile()
     capture_started = time.perf_counter()
@@ -381,6 +381,7 @@ def render(cfg, out, workers=None):
         "template": cfg["template"],
         "final_encoded": bool(direct_final),
         "final_crf": crf,
+        "final_vbv": "6M/12M",
         "final_fps": cap_fps,
         "final_grain": 0.0 if direct_final else float(cfg.get("grain", 0) or 0),
     }
@@ -458,7 +459,7 @@ def _two_pass_loudnorm_filter(wav):
 def post(raw, wav, final, cfg):
     grain_cfg = cfg.get("grain", 0)
     grain = 2 if grain_cfg is True else (0 if grain_cfg is False else float(grain_cfg))
-    crf_int = int(round(cfg.get("crf", 22)))
+    crf_int = int(round(cfg.get("crf", 23)))
     crf = str(crf_int)
     out_fps = int(cfg.get("fps", 30))
 
@@ -472,6 +473,7 @@ def post(raw, wav, final, cfg):
             rmeta = json.loads(meta_path.read_text(encoding="utf-8"))
             can_copy_video = (
                 bool(rmeta.get("final_encoded"))
+                and rmeta.get("final_vbv") == "6M/12M"
                 and int(rmeta.get("final_crf", -1)) == crf_int
                 and int(rmeta.get("final_fps", -1)) == out_fps
             )
@@ -519,7 +521,7 @@ def post(raw, wav, final, cfg):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", crf, "-maxrate", "8M", "-bufsize", "16M", "-preset", "faster",
+            "-crf", crf, "-maxrate", "6M", "-bufsize", "12M", "-preset", "medium",
             "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
             str(final),

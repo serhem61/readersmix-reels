@@ -6,6 +6,24 @@
   const clamp = x => Math.max(0, Math.min(1, x));
   const edge = "polygon(0 6%,8% 3%,14% 5%,23% 2%,31% 4%,43% 1%,53% 4%,68% 0,76% 3%,85% 2%,94% 5%,100% 2%,100% 95%,87% 99%,76% 96%,63% 98%,51% 95%,42% 99%,24% 97%,15% 100%,0 96%)";
 
+  // Rasterize the print treatment once, before seeking. Reapplying four
+  // alpha masks to a moving 730px cutout dominated frame capture on CPU.
+  async function printed(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 544;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !("filter" in ctx)) return img;
+    ctx.filter = "grayscale(1) contrast(1.16) drop-shadow(4px 0 #EAF3E6) " +
+      "drop-shadow(-4px 0 #EAF3E6) drop-shadow(0 4px #EAF3E6) " +
+      "drop-shadow(0 -4px #EAF3E6) drop-shadow(4px 8px 2px #05080588)";
+    ctx.drawImage(img, 16, 16, 512, 512);
+    const print = new Image();
+    print.src = canvas.toDataURL();
+    await print.decode();
+    print.className = "printed";
+    return print;
+  }
+
   async function preload(pieces) {
     await Promise.all(Object.entries(pieces || {}).map(async ([key, uri]) => {
       if (!/^data:image\/(png|jpeg);base64,/.test(uri)) return;
@@ -13,7 +31,8 @@
       img.src = uri;
       try {
         await img.decode();
-        images.set(key, img);
+        const square = key.startsWith("cutouts/") && !key.startsWith("cutouts/editorial/") && img.naturalWidth === img.naturalHeight;
+        images.set(key, square ? await printed(img).catch(() => img) : img);
       } catch { /* Preserve the semantic fallback for unreadable assets. */ }
     }));
   }
@@ -40,7 +59,7 @@
       card.append(img);
       if (i) {
         card.classList.add("paper-detail");
-        img.className = photo ? "rotateInDownLeft" : "zoomIn";
+        img.classList.add(photo ? "rotateInDownLeft" : "zoomIn");
       }
       return card;
     });
