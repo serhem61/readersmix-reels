@@ -404,5 +404,65 @@
     "license": "MIT",
     "tags": "حواسيب desktop",
     "sha256": "f0ec12ccf1e9a2ff83f95cd8ba85e357e401d8dcdbc6bae596d23d77be7f74da"
+  },
+  "photos/retina.jpg": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/retina.jpg",
+    "creator": "Mikael Häggström",
+    "license": "CC0",
+    "tags": "شبكيه retina",
+    "sha256": "38a07f36f27f095e818aea7b96d34202c05176d30253c66733f2e00379e9e0e6",
+    "exclude": "تسويق شبكات"
+  },
+  "photos/cell.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/cell.png",
+    "creator": "Paul Müller, Mirjam Schürmann, Salvatore Girardo, Gheorghe Cojoc, Jochen Guck",
+    "license": "CC0",
+    "tags": "خليه خلايا cell cells",
+    "sha256": "8d23a7fb81f7cc877cd09f330357fc7f595651306e84e17252f6e0a1b3f61515",
+    "exclude": "نحل شمسيه سجن بطاريه هاتف prison solar battery"
+  },
+  "photos/chelsea.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/chelsea.png",
+    "creator": "Stefan van der Walt",
+    "license": "CC0",
+    "tags": "قطه قطط قطتي cat cats kitten",
+    "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+    "exclude": "لم"
+  },
+  "photos/clock_motion.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/clock_motion.png",
+    "creator": "Stefan van der Walt",
+    "license": "Public Domain",
+    "tags": "ساعه ساعات clock clocks",
+    "sha256": "f029226b28b642e80113d86622e9b215ee067a0966feaf5e60604a1e05733955",
+    "exclude": "نصف بعد خلال قبل كل منذ"
+  },
+  "photos/hubble_deep_field.jpg": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/hubble_deep_field.jpg",
+    "creator": "NASA, ESA, G. Illingworth, D. Magee, P. Oesch, R. Bouwens and the HUDF09 Team",
+    "license": "Public Domain",
+    "tags": "مجرات هابل galaxies hubble",
+    "sha256": "3a19c5dd8a927a9334bb1229a6d63711b1c0c767fb27e2286e7c84a3e2c2f5f4"
+  },
+  "photos/grass.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/grass.png",
+    "creator": "linolafett",
+    "license": "CC0",
+    "tags": "عشب اعشاب grass lawn",
+    "sha256": "b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89"
+  },
+  "photos/gravel.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/gravel.png",
+    "creator": "CC0Textures – Gravel04",
+    "license": "CC0",
+    "tags": "حصي حصيبات gravel pebbles",
+    "sha256": "c48615b451bf1e606fbd72c0aa9f8cc0f068ab7111ef7d93bb9b0f2586440c12"
+  },
+  "photos/microaneurysms.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/microaneurysms.png",
+    "creator": "Andreas Maier",
+    "license": "CC0",
+    "tags": "microaneurysms",
+    "sha256": "a1e1be59aa447f8ce082f7fa809997ab369a2b137cb6c4202abc647c7ccf6456"
   }
 }

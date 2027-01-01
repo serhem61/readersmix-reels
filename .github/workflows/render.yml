@@ -326,6 +326,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           RMR_RENDER_WORKERS: "4"
+          RMR_NGA: "1"
           VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
           VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
           PYTHONUNBUFFERED: "1"

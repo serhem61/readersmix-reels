@@ -119,6 +119,8 @@ def educational_intent(scene, beat, index, registry):
 def plan_collage(cfg, beats):
     """Match whole spoken words to local pieces; preserve authored demonstrations."""
     import collage
+    from collage_archive import Archive
+    archive = Archive()
     from editorial_scene import SPECIAL, physical_demonstration
     from director import tokenize_normalized
     from timeline_audit import timeline_words
@@ -165,12 +167,22 @@ def plan_collage(cfg, beats):
             if hits and valid(key):
                 at = next((t for t, spoken in timed if hits & spoken), beat["start"])
                 matches.append((at, not key.startswith("photos/"), -len(hits), key, hits))
+        if not matches:
+            candidate = archive.select(tokens, beat["text_span"])
+            if candidate:
+                key, entry, hits = candidate
+                used[key] = entry
+                at = next((t for t, spoken in timed if hits & spoken), beat["start"])
+                matches.append((at, False, -len(hits), key, hits))
         pieces, covered = [], set()
         for at, _, _, key, hits in sorted(matches):
             if hits & covered:
                 continue
             pieces.append({"id": key, "at": at})
-            used[key] = entries[key]
+            if key.startswith("photos/nga/"):
+                pieces[-1]["sha256"] = used[key]["sha256"]
+            else:
+                used[key] = entries[key]
             covered.update(hits)
             if len(pieces) == 2:
                 break
@@ -184,7 +196,7 @@ def plan_collage(cfg, beats):
                 pieces.sort(key=lambda item: item["id"] == "cutouts/full-moon.png")
                 pieces[0]["at"] = beat["start"]
                 beat["collage_motion"] = "orbit"
-            elif any(entries[p["id"]].get("motion") == "dolly" for p in pieces):
+            elif any(used[p["id"]].get("motion") == "dolly" for p in pieces):
                 beat["collage_motion"] = "dolly"
             beat["teaching_intent"].update(renderer="collage", skills=[p["id"] for p in pieces])
 
@@ -206,4 +218,4 @@ def plan_collage(cfg, beats):
         for key, entry in used.items():
             if entry["source"] not in existing:
                 credits.append({"source_url": entry["source"], "creator": entry["creator"],
-                                "license": entry["license"], "title": key})
+                                "license": entry["license"], "title": entry.get("title", key)})

@@ -70,6 +70,20 @@ jobs:
         # binary does not turn into FileNotFoundError failures. This workflow
         # still installs ffmpeg above so those tests run on the required gate.
 
+      - name: Check real open-access photo intake
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/discovery-collage-pack'
+        env:
+          RMR_NGA: "1"
+        run: |
+          python - <<'PYTHON'
+          import collage
+          from test_collage import sample
+          cfg = sample("جسر قديم")
+          pieces = collage.payload(cfg)
+          assert any(key.startswith("photos/nga/") for key in pieces), "NGA photo not loaded"
+          print(cfg["_attributions"][0]["title"])
+          PYTHON
+
       - name: Capture character prototype preview
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/stickman-stage-prototype'
         run: python tests/preview_stickman.py

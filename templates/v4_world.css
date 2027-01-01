@@ -297,7 +297,9 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
   background:#7FE35A; outline:3px solid #5EC93B; outline-offset:14px;
 }
 .paper-sun img { width:100%; opacity:.22; mix-blend-mode:multiply; }
-.paper-cutout { width:730px; filter:drop-shadow(7px 15px 4px #05080588); }
+.paper-cutout { width:730px; }
+.paper-cutout img.printed { filter:none; width:106.25%; margin:-3.125%; }
+.paper-cutout:has(img:not(.printed)) { filter:drop-shadow(7px 15px 4px #05080588); }
 .paper-cutout img, .paper-print img {
   width:100%; display:block; filter:grayscale(1) contrast(1.16);
 }
