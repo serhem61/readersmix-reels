@@ -24,3 +24,9 @@ class LocalPhotos(unittest.TestCase):
                 key = "cutouts/editorial/" + name
                 self.assertIn(key, collage.payload(cfg))
                 self.assertIn(entries[key]["source"], [a["source_url"] for a in cfg["_attributions"]])
+
+    def test_missing_photo_keeps_icon_fallback(self):
+        entries = collage.catalog()
+        del entries["cutouts/editorial/chelsea.png"]
+        with patch("collage.catalog", return_value=entries):
+            self.assertIn("cutouts/cat.png", collage.payload(sample("قط صغير")))
