@@ -76,6 +76,41 @@ class CollageTests(unittest.TestCase):
                 self.assertIn("cutouts/" + asset + ".png", beat["teaching_intent"]["skills"])
                 self.assertEqual(beat.get("collage_motion") == "dolly", asset == "movie-camera")
 
+    def test_discovery_context_and_motion(self):
+        for text, expected, excluded in (
+            ("قمر صناعي", "satellite", "full-moon"),
+            ("كوكب زحل", "ringed-planet", "globe-showing-europe-africa"),
+            ("رائد الفضاء", "astronaut", "satellite"),
+            ("يراقب رائد الفضاء كوكب زحل", "ringed-planet", "milky-way"),
+            ("رائد أعمال", None, "astronaut"),
+            ("قرص دواء", None, "computer-disk"),
+        ):
+            with self.subTest(text=text):
+                pieces = sample(text)["_v4_storyboard"]["beats"][0].get("collage", [])
+                ids = {p["id"] for p in pieces}
+                self.assertNotIn(f"cutouts/{excluded}.png", ids)
+                if expected:
+                    self.assertIn(f"cutouts/{expected}.png", ids)
+        for text, motion in (("يدور القمر حول الأرض", "orbit"), ("القمر والأرض", None)):
+            self.assertEqual(sample(text)["_v4_storyboard"]["beats"][0].get("collage_motion"), motion)
+
+    def test_orbit_depth_and_reverse_seek(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("يدور القمر حول الأرض"))
+            try:
+                moon = page.locator('[data-piece="cutouts/full-moon.png"]')
+                earth = page.locator('[data-piece="cutouts/globe-showing-europe-africa.png"]')
+                self.assertGreater(float(earth.evaluate("el=>el.style.opacity")), .5)
+                poses = []
+                for t in (.65, 2.2, .65):
+                    page.evaluate("(t)=>setT(t)", t)
+                    poses.append(moon.evaluate("el=>[el.style.zIndex,el.style.transform]"))
+                self.assertEqual([pose[0] for pose in poses], ["3", "1", "3"])
+                self.assertEqual(poses[0], poses[2])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_first_headline_measured_with_arabic_font(self):
         cfg = sample("باحث في المختبر يفحص العينة تحت المجهر")
         with sync_playwright() as pw:

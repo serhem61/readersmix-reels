@@ -38,8 +38,9 @@
       card.dataset.piece = id;
       const img = images.get(id).cloneNode();
       card.append(img);
+      const orbit = beat.collage_motion === "orbit";
+      if (orbit ? id === "cutouts/full-moon.png" : i) card.classList.add("paper-detail");
       if (i) {
-        card.classList.add("paper-detail");
         img.className = photo ? "rotateInDownLeft" : "zoomIn";
       }
       return card;
@@ -71,6 +72,11 @@
       const since = t - beat.collage[i].at;
       const u = clamp(since / .34);
       const pop = 1 + 2.6*(u-1)**3 + 1.6*(u-1)**2;
+      const orbit = beat.collage_motion === "orbit";
+      const moon = node.dataset.piece === "cutouts/full-moon.png";
+      // Project an illustrative circular path. No period or scale is implied.
+      const phase = travel * Math.PI * 2 + .4;
+      const depth = Math.sin(phase);
       const x = sign * (i ? 182-32*p : (state.pieces.length > 1 ? -65 : 0)+22*p);
       const y = (i ? 130 : -18) + 68*(1-pop) + (i ? -13 : 8)*drift;
       const angle = sign * ((i ? 13 : -6)+3*p+drift);
@@ -80,7 +86,12 @@
       // The imported entrance is paused. Negative delay samples its exact frame.
       if (i) node.firstElementChild.style.animationDelay = (-340*u) + "ms";
       node.style.opacity = i ? clamp(since/.08) : .78+.22*u;
-      node.style.transform = `translate(${x+pan}px,${y}px) rotate(${angle}deg) scale(${scale})`;
+      if (orbit) {
+        node.style.zIndex = moon ? (depth < 0 ? 1 : 3) : 2;
+        node.style.transform = moon
+          ? `translate(${275*Math.cos(phase)}px,${90*depth}px) scale(${.58+.12*depth})`
+          : `rotate(${-14+travel*22}deg) scale(${.74+.06*pop})`;
+      } else node.style.transform = `translate(${x+pan}px,${y}px) rotate(${angle}deg) scale(${scale})`;
     });
     state.strip.style.transform = `translateX(${sign*(35-70*p)}px) rotate(${sign*-3}deg)`;
     return true;

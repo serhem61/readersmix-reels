@@ -157,6 +157,11 @@ def plan_collage(cfg, beats):
         matches = []
         for key, entry in entries.items():
             hits = tokens.intersection(entry["tags"].split())
+            required = entry.get("requires_any", "").split()
+            if required and not tokens.intersection(required):
+                continue
+            if tokens.intersection(entry.get("exclude", "").split()):
+                continue
             if hits and valid(key):
                 at = next((t for t, spoken in timed if hits & spoken), beat["start"])
                 matches.append((at, not key.startswith("photos/"), -len(hits), key, hits))
@@ -172,7 +177,14 @@ def plan_collage(cfg, beats):
         if pieces:
             beat.pop("scene_design", None)
             beat["collage"] = pieces
-            if any(entries[p["id"]].get("motion") == "dolly" for p in pieces):
+            ids = {p["id"] for p in pieces}
+            if (ids == {"cutouts/full-moon.png", "cutouts/globe-showing-europe-africa.png"}
+                    and tokens.intersection({"يدور", "دوران", "مدار", "orbit", "orbits"})):
+                # Establish the reference body immediately even in subject-first Arabic.
+                pieces.sort(key=lambda item: item["id"] == "cutouts/full-moon.png")
+                pieces[0]["at"] = beat["start"]
+                beat["collage_motion"] = "orbit"
+            elif any(entries[p["id"]].get("motion") == "dolly" for p in pieces):
                 beat["collage_motion"] = "dolly"
             beat["teaching_intent"].update(renderer="collage", skills=[p["id"] for p in pieces])
 
