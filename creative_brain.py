@@ -116,6 +116,35 @@ def educational_intent(scene, beat, index, registry):
             "evidence":text,"start":beat["start"],"end":beat["end"]}
 
 
+def paper_direction(pieces, motion, tokens):
+    """Pick the staging from the subject and its partner, independent of beat order."""
+    ids = {p["id"] for p in pieces}
+    hero = pieces[0]["id"]
+    sky = ["cutouts/cloud.png", "cutouts/mountain.png"]
+    if motion == "orbit":
+        return "orbit", "ink", []
+    if "photos/camera.png" in ids:
+        return "photographer", "film", []
+    if motion == "dolly" or "cutouts/film-frames.png" in ids:
+        return "cinema", "film", []
+    if "cutouts/dove.png" in ids:
+        return "flight", "ivory", sky
+    if "cutouts/open-book.png" in ids and len(ids) == 2 and not any(k.startswith("photos/") for k in ids):
+        return "storybook", "ink", ["cutouts/cloud.png"]
+    if hero in {"cutouts/alarm-clock.png", "photos/clock_motion.png"} and len(ids) == 1:
+        return "echo", "ivory", []
+    if hero in {"photos/retina.jpg", "photos/cell.png", "cutouts/microscope.png",
+                "cutouts/magnifying-glass-tilted-left.png"}:
+        return "lens", "rays", []
+    if hero in {"photos/rocket.jpg", "photos/hubble_deep_field.jpg", "cutouts/rocket.png"}:
+        return "launch", "ink", []
+    if tokens.intersection({"تصوير", "سينما", "افلام", "فيلم", "film", "cinema"}):
+        return "cinema", "film", []
+    if hero.startswith("photos/"):
+        return "print", "ink" if len(ids) == 2 else "rays", []
+    return "poster", "ivory" if len(ids) == 2 else "rays", []
+
+
 def plan_collage(cfg, beats):
     """Match whole spoken words to local pieces; preserve authored demonstrations."""
     import collage
@@ -198,6 +227,10 @@ def plan_collage(cfg, beats):
                 beat["collage_motion"] = "orbit"
             elif any(used[p["id"]].get("motion") == "dolly" for p in pieces):
                 beat["collage_motion"] = "dolly"
+            layout, stock, scenery = paper_direction(pieces, beat.get("collage_motion"), tokens)
+            props = [k for k in scenery if k not in ids and valid(k)]
+            beat["paper_design"] = {"layout": layout, "stock": stock, "scenery": props}
+            used.update({k: entries[k] for k in props})
             beat["teaching_intent"].update(renderer="collage", skills=[p["id"] for p in pieces])
 
     if used:

@@ -591,6 +591,15 @@
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
+      // Both paper slots share coordinates so their torn edges meet exactly.
+      const tearing = prevBeat && tu < 1 && global.RMCollage.available(prevBeat)
+        && global.RMCollage.available(beat);
+      global.RMCollage.wipe(slotPrev, slotCurr, tearing ? crossfade : 1);
+      if (tearing) {
+        slotPrev.style.opacity = slotCurr.style.opacity = "1";
+        slotPrev.style.transform = slotCurr.style.transform = "none";
+      }
+
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
       const emphSet = new Set((beat.emphasis || []).map((w) => String(w).trim()));
@@ -609,6 +618,14 @@
           return `<span class="${cls.join(" ")}">${formatTokenHtml(w)}</span>`;
         }).join(" ");
         fitKineticText(kineticEl);
+      }
+      if (stage.dataset.paper && timing) {
+        // Keep the full line measured. Reveal each word from its Arabic leading edge.
+        Array.from(kineticEl.children).forEach((word, i) => {
+          const u = i === 0 ? 1 : clamp((t - timing[i].start + .04)/.14, 0, 1);
+          word.style.opacity = u;
+          word.style.clipPath = u === 1 ? "" : `inset(0 0 0 ${(1-u)*100}%)`;
+        });
       }
       const kOp = bi === 0 ? 1 : clamp(tu * 2.4, 0.25, 1);
       const kY = bi === 0 ? lerp(10, 0, easeOutExpo(tu)) : lerp(18, 0, easeOutExpo(tu));

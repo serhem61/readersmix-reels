@@ -310,10 +310,6 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 .paper-print { width:785px; padding:30px 14px 38px; background:#EAF3E6; }
 .paper-print img { max-height:610px; object-fit:cover; }
 .paper-detail { width:352px; }
-.paper-strip {
-  width:1320px; height:68px; top:94%; background:repeating-linear-gradient(
-    135deg,#15311B 0 13px,#5EC93B 13px 16px);
-}
 .paper-detail img {
   animation-duration:340ms;
   animation-play-state:paused;
@@ -372,9 +368,6 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 .paper-shot #v4-kinetic-text, .paper-shot #v4-caption-pill {
   position:relative; isolation:isolate; text-shadow:none;
 }
-.paper-shot #v4-kinetic-text {
-  background:#050805; box-shadow:0 0 0 14px #050805;
-}
 .paper-shot #v4-caption-pill::before {
   content:""; position:absolute; inset:-5px -10px; z-index:-1;
   transform:rotate(1deg); background:#7FE35A;
@@ -398,3 +391,29 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 .paper-shot .v4-kword.tracked::before,
 .paper-shot .v4-kword.tracked::after { content:none; }
 .paper-sheet, .paper-reel, .paper-shot::after { will-change:transform; }
+
+/* Set depth is local to the camera slot. */
+.paper-cloud, .paper-ridge, .paper-echo { z-index:1; width:345px; }
+.paper-ridge { width:690px; }
+.paper-cloud img, .paper-ridge img, .paper-echo img { width:100%; display:block; }
+.paper-world:is([data-layout="flight"],[data-layout="storybook"],[data-layout="photographer"]) .paper-detail {
+  width:730px;
+}
+.paper-world[data-layout="lens"] .paper-detail,
+.paper-world[data-layout="launch"] .paper-detail { z-index:3; }
+.paper-strip {
+  z-index:6; width:1320px; height:88px; top:94%;
+  background:
+    repeating-linear-gradient(45deg,transparent 0 24px,#EAF3E655 24px 27px,transparent 27px 48px),
+    repeating-linear-gradient(-45deg,transparent 0 24px,#EAF3E655 24px 27px,transparent 27px 48px),
+    radial-gradient(circle,#EAF3E6 0 4px,#4BB42A 5px 9px,transparent 10px) 0 0/68px 68px,
+    #15311B;
+  border-block:10px solid #07140A;
+}
+.paper-shot .v4-kword:not(.tracked) { background:#050805; border-radius:0; box-shadow:0 0 0 5px #050805; }
+/* Cover the straight bottom of the distant ridge with the woven band. */
+.paper-world[data-layout="flight"] .paper-ridge { clip-path:inset(0 0 42%); }
+.paper-shot #v4-slot-curr::after {
+  content:""; position:absolute; inset:-500px; z-index:8;
+  background:#EAF3E6; clip-path:var(--tear, inset(100%));
+}

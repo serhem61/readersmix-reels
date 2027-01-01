@@ -57,6 +57,9 @@ def payload(cfg):
             for piece in beat.get("collage", [])}
     if not keys:
         return {}
+    for beat in cfg["_v4_storyboard"]["beats"]:
+        for key in beat.get("paper_design", {}).get("scenery", []):
+            keys.setdefault(key, None)
     entries = catalog()
     result = {}
     for key in sorted(set(keys) | {TEXTURE}):

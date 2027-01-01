@@ -151,8 +151,9 @@
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Alarm%20clock/3D/alarm_clock_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
-    "tags": "منبه استيقظ تستيقظ استيقاظ alarm",
-    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74"
+    "tags": "منبه استيقظ تستيقظ استيقاظ alarm ساعه ساعات clock clocks",
+    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74",
+    "exclude": "نصف بعد خلال قبل كل منذ"
   },
   "cutouts/person-running.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Person%20running/Default/3D/person_running_3d_default.png",
@@ -435,7 +436,8 @@
     "license": "Public Domain",
     "tags": "ساعه ساعات clock clocks",
     "sha256": "f029226b28b642e80113d86622e9b215ee067a0966feaf5e60604a1e05733955",
-    "exclude": "نصف بعد خلال قبل كل منذ"
+    "exclude": "نصف بعد خلال قبل كل منذ",
+    "requires_any": "ضبابيه طمس مشوشه مشوش تشويش blur blurred"
   },
   "photos/hubble_deep_field.jpg": {
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/hubble_deep_field.jpg",

@@ -94,6 +94,58 @@ class CollageTests(unittest.TestCase):
         for text, motion in (("يدور القمر حول الأرض", "orbit"), ("القمر والأرض", None)):
             self.assertEqual(sample(text)["_v4_storyboard"]["beats"][0].get("collage_motion"), motion)
 
+    def test_meaning_drives_paper_layout_and_attribution(self):
+        for text, layout in (
+            ("التقط المصور صورة", "photographer"),
+            ("تحمل الحمامة رسالة", "flight"),
+            ("افتح الكتاب فتظهر مدينة", "storybook"),
+            ("يرن المنبه", "echo"),
+            ("نفحص الشبكية تحت المجهر", "lens"),
+            ("يرصد هابل المجرات", "launch"),
+        ):
+            with self.subTest(text=text):
+                cfg = sample(text)
+                design = cfg["_v4_storyboard"]["beats"][0]["paper_design"]
+                self.assertEqual(design["layout"], layout)
+                if layout == "flight":
+                    self.assertEqual(set(design["scenery"]), {"cutouts/cloud.png", "cutouts/mountain.png"})
+                    for key in design["scenery"]:
+                        self.assertIn(key, collage.payload(cfg))
+                        self.assertIn(key, [x["title"] for x in cfg["_attributions"]])
+
+    def test_paper_wipe_and_word_reveal_are_seekable(self):
+        cfg = sample()
+        cfg["dur"] = 7
+        cfg.pop("_v4_storyboard")
+        cfg["scenes"] = [
+            {"type": "image", "narr": "التقط المصور صورة", "start": 0, "end": 2},
+            {"type": "image", "narr": "تحمل الحمامة رسالة", "start": 2, "end": 5},
+            {"type": "cta", "narr": "تابعنا", "start": 5, "end": 7}]
+        cfg["_tts"]["words"] = [
+            {"text": word, "start": start, "end": start + .45}
+            for word, start in zip("التقط المصور صورة تحمل الحمامة رسالة".split(),
+                                   (0, .6, 1.3, 2, 2.7, 3.6))]
+        director.plan_storyboard(cfg)
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, cfg)
+            try:
+                poses = []
+                for t in (2.15, 4, 6, 2.15):
+                    page.evaluate("(t)=>setT(t)", t)
+                    clip = page.locator("#v4-slot-curr").evaluate("el=>el.style.clipPath")
+                    if t == 2.15:
+                        self.assertTrue(clip.startswith("polygon("))
+                        poses.append(clip)
+                    else:
+                        self.assertEqual(clip, "")
+                    if t != 6:
+                        opacity = page.locator(".v4-kword").last.evaluate("el=>el.style.opacity")
+                        self.assertEqual(opacity, "1" if t == 4 else "0")
+                self.assertEqual(poses[0], poses[1])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_orbit_depth_and_reverse_seek(self):
         with sync_playwright() as pw:
             browser, page, errors = engine._open_page(pw, sample("يدور القمر حول الأرض"))
