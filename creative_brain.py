@@ -108,3 +108,76 @@ def educational_intent(scene, beat, index, registry):
         skills = [beat["creative_skill_id"]] if beat.get("creative_skill_id") else []
     return {"goal":goal,"renderer":renderer,"skills":list(dict.fromkeys(s for s in skills if s)),
             "evidence":text,"start":beat["start"],"end":beat["end"]}
+
+
+def plan_collage(cfg, beats):
+    """Match whole spoken words to local pieces; preserve authored demonstrations."""
+    import collage
+    from director import tokenize_normalized
+    from timeline_audit import timeline_words
+
+    if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
+        return
+    entries = collage.catalog()
+    words = timeline_words(cfg.get("_tts"))
+    used = {}
+    available = {}
+
+    def valid(key):
+        if key not in available:
+            try:
+                collage.load(key, entries[key])
+                available[key] = True
+            except (ValueError, OSError):
+                available[key] = False
+        return available[key]
+
+    for beat in beats:
+        if (beat["is_cta"] or beat["composition_id"] or beat["dur"] < 1
+                or beat["metaphor"] in {"cta_arcs", "stat_callout"}
+                or beat["teaching_intent"]["renderer"] == "canvas"
+                or beat["scene_type"] in {"compare", "stat", "checklist"}):
+            continue
+        tokens = set(tokenize_normalized(beat["text_span"]))
+        if tokens & {"ليس", "لا", "دون", "بدون", "not", "without"}:
+            continue
+        timed = [(w["start"], set(tokenize_normalized(w["text"]))) for w in words
+                 if beat["start"] <= w["start"] < beat["end"]]
+        matches = []
+        for key, entry in entries.items():
+            hits = tokens.intersection(entry["tags"].split())
+            if hits and valid(key):
+                at = next((t for t, spoken in timed if hits & spoken), beat["start"])
+                matches.append((at, not key.startswith("photos/"), -len(hits), key, hits))
+        pieces, covered = [], set()
+        for at, _, _, key, hits in sorted(matches):
+            if hits & covered:
+                continue
+            pieces.append({"id": key, "at": at})
+            used[key] = entries[key]
+            covered.update(hits)
+            if len(pieces) == 2:
+                break
+        if pieces:
+            beat["collage"] = pieces
+            beat["teaching_intent"].update(renderer="collage", skills=[p["id"] for p in pieces])
+
+    if used:
+        if valid(collage.TEXTURE):
+            used[collage.TEXTURE] = entries[collage.TEXTURE]
+        credits = cfg.setdefault("_attributions", [])
+        existing = {a.get("source_url") for a in credits}
+        for beat in beats:
+            for detail in beat.get("collage", [])[1:]:
+                effect = ("rotating_entrances/rotateInDownLeft" if detail["id"].startswith("photos/")
+                          else "zooming_entrances/zoomIn")
+                source = ("https://github.com/animate-css/animate.css/blob/"
+                          "ab5fe9dae4fdb936eee698ce1850a263008f0a99/source/" + effect + ".css")
+                if source not in existing:
+                    credits.append({"source_url": source, "creator": "Daniel Eden",
+                                    "license": "MIT", "title": effect})
+                    existing.add(source)
+        for key, entry in used.items():
+            if entry["source"] not in existing:
+                credits.append({"source_url": entry["source"], "creator": entry["creator"],
+                                "license": entry["license"], "title": key})

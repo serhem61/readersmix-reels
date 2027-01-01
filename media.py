@@ -537,7 +537,7 @@ def write_attribution(attributions, out_path):
     if not attributions:
         return
     lines = [
-        "Readers Mix Engine — Image Attributions (CC0 / Public Domain / CC BY)",
+        "Readers Mix Engine — Image Attributions (CC0 / Public Domain / CC BY / MIT)",
         "=" * 56,
         "",
     ]
@@ -553,4 +553,8 @@ def write_attribution(attributions, out_path):
         lines.append(f"  License: {a.get('license', 'CC')}")
         lines.append(f"  Source:  {a.get('source_url', '')}")
         lines.append("")
+    if any(a.get("license") == "MIT" for a in attributions):
+        root = Path(__file__).parent / "assets/collage"
+        for notice in ("LICENSE-MIT.txt", "motion/LICENSE"):
+            lines.append((root / notice).read_text(encoding="utf-8"))
     Path(out_path).write_text("\n".join(lines), encoding="utf-8")

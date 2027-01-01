@@ -281,6 +281,7 @@
   }
 
   function baseCompositionForBeat(beat, index, progress) {
+    if (global.RMCollage.available(beat)) return {name:"editorial", x:0, y:0, scale:1, headlineTop:316};
     if (beat.is_cta || beat.metaphor === "cta_arcs")
       return { name: "cta", x: 0, y: 0, scale: 1, headlineTop: 316 };
     if (beat.metaphor === "stat_callout")
@@ -459,6 +460,7 @@
       const p = clamp((t - beat.start) / dur, 0, 1);
       const composition = compositionForBeat(beat, bi, p);
       stage.dataset.composition = composition.name;
+      stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
       kineticWrap.style.top = composition.headlineTop + "px";
       // Lower headlines share the vertical band with platform action buttons.
       kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
@@ -521,8 +523,10 @@
         // The outgoing illustration is frozen at its final pose throughout the blend.
         if (outgoingBeat !== prevBeat) {
           outgoingBeat = prevBeat;
-          const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
-          slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+          if (!global.RMCollage.paint(slotPrev, prevBeat, prevBeat.end)) {
+            const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
+            slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+          }
         }
         slotPrev.style.display = "block";
         let outScale = 1, outOp = 1 - crossfade, outY = 0;
@@ -543,12 +547,16 @@
       }
 
       // Incoming / active metaphor
-      const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
-      // A settled composition can contain thousands of map coordinates.
-      // Keep its DOM intact while the camera and captions continue to move.
-      if (currSvg !== lastIllustration) {
-        slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
-        lastIllustration = currSvg;
+      if (global.RMCollage.paint(slotCurr, beat, t)) {
+        lastIllustration = "";
+      } else {
+        const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;
+        // A settled composition can contain thousands of map coordinates.
+        // Keep its DOM intact while the camera and captions continue to move.
+        if (currSvg !== lastIllustration) {
+          slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
+          lastIllustration = currSvg;
+        }
       }
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
