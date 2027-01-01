@@ -1604,6 +1604,8 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 
     plan_collage(cfg, beats)
+    from smart_director import direct_beats
+    art_direction_audit = direct_beats(beats)
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )
@@ -1612,6 +1614,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         "source": source,
         "beat_count": len(beats),
         "metaphors": [b["metaphor"] for b in beats],
+        "art_direction_audit": art_direction_audit,
         "beats": beats,
     }
     _sanitize_other_visible_text(cfg, beats)
