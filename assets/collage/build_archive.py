@@ -12,6 +12,72 @@ train trains locomotive قطار قطارات
 railroad railway سكك
 waterfall waterfalls شلال شلالات
 river rivers نهر انهار
+canal canals
+island islands جزيره جزر
+cliff cliffs جرف منحدر
+coast coastline ساحل سواحل
+watermill watermills ناعوره
+landscape landscapes تضاريس
+volcano volcanos volcanoes بركان براكين
+waterlily lilies زنبق
+oak oaks بلوط
+pine pines صنوبر
+palm palms نخيل نخله
+vineyard vineyards كروم
+wheat قمح
+tulip tulips توليب
+lemon lemons ليمون
+pear pears كمثري
+cherry cherries كرز
+sunflower sunflowers
+swan swans بجعه بجع
+owl owls بومه
+monkey monkeys قرد قرود
+leopard leopards فهد فهود
+wolf wolves ذيب ذياب
+fox foxes ثعلب ثعالب
+dragon dragons تنين
+insect insects حشره حشرات
+horseman rider riders فارس فرسان
+carriage carriages عربه عربات
+windmill windmills طاحونه
+factory factories مصنع مصانع
+cathedral cathedrals كاتدراييه
+monastery monasteries دير
+statue statues تمثال تماثيل
+museum museums متحف متاحف
+school schools مدرسه مدارس
+map maps خريطه خرايط
+globe globes
+glasses spectacles نظارات
+armor armour درع دروع
+helmet helmets خوذه
+coin coins نقود عملات
+crown crowns تاج تيجان
+ring rings خاتم خواتم
+necklace necklaces قلاده
+fan fans مروحه
+theater theatre مسرح
+balcony balconies شرفه
+window windows نافذه نوافذ
+door doors باب ابواب
+gate gates بوابه بوابات
+staircase stairs سلالم
+kitchen kitchens مطبخ
+oven ovens فرن افران
+cup cups فنجان اكواب
+vessel vessels اناء اواني
+bowl bowls وعاء
+pot pots
+teapot teapots ابريق
+sailor sailors بحار
+weaver weavers نساج
+blacksmith blacksmiths حداد
+architect architects معماري
+poet poets شاعر شعراء
+writer writers كاتب
+scientist scientists عالمه علماء
+printer printers طباعه
 mountain mountains جبل جبال
 valley valleys وادي وديان
 lake lakes بحيره بحيرات
@@ -54,7 +120,6 @@ palace palaces قصر قصور
 tower towers برج ابراج
 fountain fountains نافوره نوافير
 pyramid pyramids هرم اهرام
-windmill windmills طاحونه
 farm farms مزرعه مزارع
 barn barns حظيره
 street streets شارع شوارع
