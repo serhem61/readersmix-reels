@@ -24,6 +24,10 @@ def catalog():
 def verified(key, entry, data):
     if entry["license"] not in LICENSES or hashlib.sha256(data).hexdigest() != entry["sha256"]:
         raise ValueError(f"Unverified collage asset: {key}")
+    if "width" in entry or "height" in entry:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.size != (entry.get("width"), entry.get("height")):
+                raise ValueError(f"Unexpected collage dimensions: {key}")
     return data
 
 
