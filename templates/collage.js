@@ -96,6 +96,7 @@
     root.className = "paper-world";
     const ad = beat.art_direction || {};
     if (ad.polarity) root.dataset.polarity = ad.polarity;
+    if (ad.layers) root.dataset.art = ad.style;
     if (ad.layout) root.dataset.layout = ad.layout;
     if (ad.camera_move) root.dataset.camera = ad.camera_move;
 
@@ -107,6 +108,12 @@
       const card = layer(root, photo ? "print" : "cutout");
       if (photo) card.style.clipPath = edge;
       card.dataset.piece = id;
+      const plan = ad.layers?.[i];
+      if (plan) {
+        card.dataset.mask = plan.mask;
+        card.style.width = plan.width + "px";
+        if (plan.mask !== "alpha") card.style.clipPath = "";
+      }
       const img = images.get(id).cloneNode();
       card.append(img);
       if (i) {
@@ -145,7 +152,9 @@
 
     const sunX = sign * (55 - 95 * p) * depth;
     const sunY = (layoutName === "corner_anchor" ? 40 : -34) + 22 * p;
-    state.sun.style.transform = `translate(${sunX}px,${sunY}px) rotate(${sign * 9 * p}deg) scale(${0.86 + 0.14 * clamp(dt / 0.36)})`;
+    if (ad.layers) state.sun.style.transform = `translate3d(${Math.round(sunX)}px,${Math.round(sunY+40)}px,0)`;
+    else
+      state.sun.style.transform = `translate(${sunX}px,${sunY}px) rotate(${sign * 9 * p}deg) scale(${0.86 + 0.14 * clamp(dt / 0.36)})`;
 
     const camZoom = camMove === "push_in" ? 0.09 * travel
                   : camMove === "pull_out" ? -0.07 * travel + 0.07
@@ -156,6 +165,18 @@
                  : 0;
 
     state.pieces.forEach((node, i) => {
+      const layer = ad.layers?.[i];
+      if (layer) {
+        const [[at, from], [end, to]] = layer.keys;
+        const u = clamp((t-at)/Math.max(.001,end-at));
+        const scale = from+(to-from)*(1-(1-u)**3);
+        const x = Math.round(layer.x + layer.depth * (travel-.5) * (i ? -58 : 26));
+        const y = layer.y + (i ? 48*(1-u) : 0);
+        if (i) node.firstElementChild.style.animationDelay = (-340*u) + "ms";
+        node.style.opacity = i ? clamp((t-at)/.08) : 1;
+        node.style.transform = `translate3d(${x}px,${y}px,0) rotate(${layer.rotation}deg) scale(${scale})`;
+        return;
+      }
       const a = anchorFn(i, state.pieces.length, sign);
       const since = t - beat.collage[i].at;
       const u = clamp(since / 0.34);

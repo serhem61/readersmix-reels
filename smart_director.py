@@ -113,6 +113,47 @@ def _seed_for_beat(beat: dict[str, Any], index: int) -> int:
     return acc
 
 
+# Ordered preferences depend on teaching purpose. The surface stays continuous
+# across related shots even as the foreground stock and framing change.
+_PROFILES = {
+    "archival_collage": ("mid ink", "split_diagonal corner_anchor", "tear wipe_rtl", "pan_rtl pull_out"),
+    "editorial_light": ("chalk ink", "hero_center split_diagonal", "ribbon wipe_rtl", "push_in parallax_drift"),
+    "clean_explainer": ("deep ink", "depth_orbit hero_center", "iris match_cut", "pull_out push_in"),
+    "bold_poster": ("accent ink", "corner_anchor hero_center", "wipe_rtl ribbon", "push_in pull_out"),
+}
+
+
+def _frame_plan(beat, ad, entries):
+    """Absolute keyframes shared by the browser and timeline exporter."""
+    start, end = beat["start"], beat["end"]
+    move = ad["camera_move"]
+    photo = beat["collage"][0]["id"].startswith(("photos/", "cutouts/editorial/"))
+    style = ad["style"]
+    centered = ad["layout"] in ("hero_center", "depth_orbit")
+    field = beat["collage"][0]["id"].endswith("/hubble_deep_field.jpg")
+    zoom = (1, 1) if field else {"pull_out": (1.055, 1), "push_in": (1, 1.055)}.get(move, (1, 1))
+    pan = 0 if field else {"pan_rtl": 32, "parallax_drift": 18}.get(move, 0)
+    ad["camera_keys"] = [[start, -pan, zoom[0]], [end, pan, zoom[1]]]
+    ad["heading"] = {"align": "center" if centered else "right",
+                     "top": 316 if centered else 338}
+    ad["layers"] = []
+    for i, piece in enumerate(beat["collage"]):
+        entry = entries.get(piece["id"], {})
+        engraving = entry.get("category") == "engraving"
+        portrait = entry.get("height", 1) > entry.get("width", 1)
+        at = min(end, max(start, piece["at"])) if i else start
+        size = 330 if i else (870 if engraving else 640 if portrait else 1080 if photo else 714)
+        x = -234 if i else (0 if centered or photo else 94)
+        y = 194 if i else (58 if portrait else 36 if photo else 14)
+        turn = -12 if i else (0 if photo or centered else 7)
+        depth = 1.2 if i else .65
+        ad["layers"].append(dict(width=size, x=x, y=y, rotation=turn, depth=depth,
+            mask="print" if engraving else "portrait" if portrait and photo and not i else
+                 "panorama" if field and not i else "orbit" if photo and style == "clean_explainer" and not i else
+                 "paper" if photo and not i else "alpha",
+            keys=[[at, .74 if i else .96], [round(min(end, at+.34), 3), 1.0]]))
+
+
 def direct_beats(beats: list[dict[str, Any]]) -> dict[str, Any]:
     """Attach non-repeating editorial art direction to every beat in-place.
 
@@ -123,6 +164,7 @@ def direct_beats(beats: list[dict[str, Any]]) -> dict[str, Any]:
     prev_trn: str | None = None
     prev_cam: str | None = None
     repairs: list[str] = []
+    entries = None
 
     for i, beat in enumerate(beats):
         role = str(beat.get("editorial_role") or ("hook" if i == 0 else "develop"))
@@ -136,6 +178,20 @@ def direct_beats(beats: list[dict[str, Any]]) -> dict[str, Any]:
         layout = _pick_non_repeating(lay_pool, prev_lay, seed + 1)
         transition = "cut" if i == 0 else _pick_non_repeating(TRANSITIONS, prev_trn, seed + 2)
         camera_move = _pick_non_repeating(CAMERA_MOVES, prev_cam, seed + 3)
+
+        style = beat.get("visual_style")
+        if style in _PROFILES:
+            previous = (prev_pol, prev_lay, prev_trn, prev_cam)
+            polarity, layout, transition, camera_move = (
+                next(choice for choice in pool.split() if choice != last)
+                for pool, last in zip(_PROFILES[style], previous)
+            )
+            if not i:
+                transition = "cut"
+            elif (has_collage and prev_trn != "match_cut" and
+                  beats[i-1].get("visual_style") == style and
+                  (beats[i-1].get("collage") or [{}])[0].get("id") == beat["collage"][0]["id"]):
+                transition = "match_cut"
 
         # Avoid bright accent background on close CTA beat for brand calm authority
         if role == "close" and polarity == "accent":
@@ -173,6 +229,14 @@ def direct_beats(beats: list[dict[str, Any]]) -> dict[str, Any]:
             "energy": "high" if role == "hook" else ("calm" if role == "close" else "medium"),
         }
 
+        if style in _PROFILES:
+            ad = beat["art_direction"]
+            ad["style"] = style
+            if has_collage:
+                if entries is None:
+                    from collage import catalog
+                    entries = catalog()
+                _frame_plan(beat, ad, entries)
         prev_pol, prev_lay, prev_trn, prev_cam = polarity, layout, transition, camera_move
 
     audit = audit_storyboard(beats)

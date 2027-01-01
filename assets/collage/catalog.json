@@ -427,5 +427,75 @@
     "sha256": "3a19c5dd8a927a9334bb1229a6d63711b1c0c767fb27e2286e7c84a3e2c2f5f4",
     "width": 1000,
     "height": 872
+  },
+  "photos/nile.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl15_159.jpg",
+    "creator": "E. Bird",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "نيل النيل nile",
+    "sha256": "97f0345ca80a2ce46f8f92464b658a4d5c31d79c5ff7c0234d149f45af819b95",
+    "width": 600,
+    "height": 460
+  },
+  "photos/edfu.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl00_000.jpg",
+    "creator": "N. Macnaghten",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "ادفو حورس edfu horus",
+    "sha256": "3323fe6e39576426daea207b3491d3cff93141b00d2f9913d364b64732dc76f8",
+    "width": 480,
+    "height": 700
+  },
+  "photos/saqqara.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl04_036.jpg",
+    "creator": "E. Bird",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "سقاره saqqara",
+    "sha256": "42000bcc54b4a061d1bf9f8c4bae1da47533068f7ee5bf8bb1867c5a48afc8d2",
+    "width": 600,
+    "height": 350
+  },
+  "photos/abydos.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl16_166.jpg",
+    "creator": "Arthur E. P. B. Weigall",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "ابيدوس ابيدس abydos",
+    "sha256": "967974dd68c460a55abb7d53bd65d0ffcd5ea334d08126b53c80d48bd732b1db",
+    "width": 600,
+    "height": 412
+  },
+  "photos/jewel-case.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl02_017.jpg",
+    "creator": "E. Brugsch Pasha",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "يويا تويا",
+    "sha256": "c31fb05ba5151eaa1e3fac4d5c183c4aab8128cf8a6c2f40f3180db3b198c2fe",
+    "width": 637,
+    "height": 700
+  },
+  "photos/astronaut.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/astronaut.png",
+    "creator": "NASA",
+    "license": "Public Domain",
+    "category": "space",
+    "tags": "رائده رائد رواد astronaut astronauts",
+    "sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+    "width": 512,
+    "height": 512
+  },
+  "photos/bookshelf.png": {
+    "source": "https://raw.githubusercontent.com/GITenberg/Practical-Bookbinding_39318/b912ca5ee58790f94ffdb9b2f3e383039dc6838b/39318-h/images/i_159a.png",
+    "creator": "Paul Adam, Practical Bookbinding (1903), fig. 95, Carlsruhe Technical School",
+    "license": "Public Domain",
+    "category": "engraving",
+    "tags": "كتب مكتبه رفوف قراءه قراءتك تقرا اقرا مطالعه reading books library",
+    "sha256": "8a52820f3edfa1d4ea155ff81a24e726559c7b4701a35406278cd4efdf22d3d0",
+    "width": 450,
+    "height": 243
   }
 }

@@ -43,6 +43,7 @@ TRANSITIONS = frozenset({
     "ribbon",
     "stamps",
     "wipe_rtl",
+    "match_cut",
     "zoom_through",
 })
 
@@ -261,6 +262,10 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
     assets: dict[str, dict[str, Any]] = {}
     t_cursor = 0.0
 
+    import collage
+    catalog = collage.catalog()
+    timing = sorted({str(s.get("timing_source") or "unspecified")
+                     for s in (cfg.get("_tts") or {}).get("scenes", [])})
     for idx, beat in enumerate(beats):
         if not isinstance(beat, dict):
             continue
@@ -271,7 +276,9 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             b_dur = float(beat.get("dur", beat.get("duration", 3.0)))
             b_end = b_start + max(0.2, b_dur)
         t_cursor = b_end
-        role = str(beat.get("role") or ("hook" if idx == 0 else "develop"))
+        ad = beat.get("art_direction") or {}
+        plan = ad.get("layers", [])
+        role = str(beat.get("editorial_role") or beat.get("role") or ("hook" if idx == 0 else "develop"))
         narration = str(beat.get("text_span") or beat.get("narr") or beat.get("text") or beat.get("narration") or beat.get("line") or "").strip()
         visual_goal = str(beat.get("visual") or beat.get("metaphor") or beat.get("kind") or "editorial")
 
@@ -285,18 +292,24 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             aid = str(piece["id"])
             asset_refs.append(aid)
             at = max(b_start, min(b_end, float(piece.get("at", b_start))))
-            assets.setdefault(aid, {"id": aid, "source_library": "assets/collage", "verified": True})
+            entry = catalog.get(aid, {})
+            assets.setdefault(aid, {"id": aid, "source_library": "assets/collage",
+                                    "verified": aid in catalog, **entry})
+            layer = plan[p_idx] if p_idx < len(plan) else {}
             vis_layers.append(Layer(
                 id=f"s{idx}_cut_{p_idx}",
                 kind="cutout",
                 z_index=10 + p_idx,
-                x=float(piece.get("x", 0.5)),
-                y=float(piece.get("y", 0.55)),
+                x=(540 + layer["x"])/1080 if layer else float(piece.get("x", 0.5)),
+                y=(938 + layer["y"])/1920 if layer else float(piece.get("y", 0.55)),
                 scale=float(piece.get("scale", 1.0)),
-                rotation_deg=float(piece.get("rotate", 0.0)),
+                rotation_deg=float(layer.get("rotation", piece.get("rotate", 0.0))),
+                mask=layer.get("mask", "none"),
+                params=dict(layer),
                 shadow=0.9,
                 asset_id=aid,
-                keyframes=[
+                keyframes=[Keyframe(t=t, prop="scale", value=v, easing="cubic_out")
+                           for t, v in layer["keys"]] if layer else [
                     Keyframe(t=at, prop="scale", value=0.88, easing="back_out"),
                     Keyframe(t=min(b_end, at + 0.34), prop="scale", value=float(piece.get("scale", 1.0)), easing="cubic_out"),
                 ],
@@ -310,9 +323,9 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                 z_index=50,
                 x=0.5,
                 y=0.22,
-                text=narration,
+                text=beat.get("headline") or narration,
                 rtl=True,
-                params={"safe_zone": True, "word_sync": True},
+                params={"safe_zone": True, "timing_sources": timing, **ad.get("heading", {})},
             ))
 
         tracks = [
@@ -356,18 +369,20 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             role=role,
             narration=narration,
             visual_goal=visual_goal,
-            style_hint=str((beat.get("art_direction") or {}).get("polarity") or cfg.get("style") or "editorial"),
+            style_hint=str(ad.get("style") or ad.get("polarity") or cfg.get("style") or "editorial"),
             art_direction=dict(beat.get("art_direction") or {}),
             camera={
                 "move": (beat.get("art_direction") or {}).get("camera_move", "push_in"),
-                "zoom_start": 1.0,
-                "zoom_end": 1.06,
+                "keys": ad.get("camera_keys", []),
+                "zoom_start": ad["camera_keys"][0][2] if ad.get("camera_keys") else 1.0,
+                "zoom_end": ad["camera_keys"][-1][2] if ad.get("camera_keys") else 1.06,
                 "parallax": True,
                 "parallax_depth": (beat.get("art_direction") or {}).get("parallax_depth", 0.65),
                 "easing": "ease_in_out",
             },
             tracks=tracks,
-            capabilities=[c.capability_id for tr in tracks for c in tr.clips],
+            capabilities=[c.capability_id for tr in tracks for c in tr.clips]
+                         + (["comp.art_direction", "cam.zoom_drift", "comp.mask_clip"] if plan else []),
         ))
 
     if dur <= 0.0 and scenes:
@@ -413,6 +428,9 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             exclusive=False,
             muted=(str(cfg.get("sfx", "soft")).lower() in {"none", "off", "0", "false"}),
             gain_db=-12.0,
+            clips=[Clip(id=f"cue_{i}", start=e["t"], end=min(dur, e["t"]+.05),
+                        role="cue", label=e["k"], capability_id="audio.sfx")
+                   for i, e in enumerate(cfg.get("_render_cues", [])) if 0 <= e["t"] < dur],
         ),
     ]
 
@@ -437,5 +455,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             "source_template": str(cfg.get("template") or "pro"),
             "has_v4_storyboard": bool(storyboard),
             "scene_count": len(scenes),
+            "timing_sources": timing,
+            "visual_style": storyboard.get("visual_style"),
         },
     )

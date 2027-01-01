@@ -1597,13 +1597,14 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             has_verified_quantity=bool(extract_script_numbers(narr)),
         )
 
-    from creative_brain import educational_intent, plan_collage
+    from creative_brain import educational_intent, plan_collage, route_art
     from editorial_scene import attach_editorial
     attach_editorial(cfg, beats)
     for index, beat in enumerate(beats):
         beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 
     plan_collage(cfg, beats)
+    video_style = route_art(cfg, beats)
     from smart_director import direct_beats
     art_direction_audit = direct_beats(beats)
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
@@ -1615,6 +1616,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         "beat_count": len(beats),
         "metaphors": [b["metaphor"] for b in beats],
         "art_direction_audit": art_direction_audit,
+        "visual_style": video_style,
         "beats": beats,
     }
     _sanitize_other_visible_text(cfg, beats)

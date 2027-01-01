@@ -40,6 +40,18 @@ class Capability:
 
 
 _CAPABILITIES: tuple[Capability, ...] = (
+    Capability(
+        id="comp.art_direction", domain="compositing",
+        summary="Plan semantic stage surfaces, masks and absolute layer keys.",
+        inputs=("visual_style", "collage", "start", "end"),
+        outputs=("art_direction",), renderer_binding="smart_director.direct_beats",
+        fallback="fx.editorial_card", requires_asset=True,
+    ),
+    Capability(
+        id="audio.sfx", domain="timeline",
+        summary="Time existing transition cues against the narration.",
+        inputs=("beats",), outputs=("events",), renderer_binding="templates/v4_world.js",
+    ),
     # Timeline
     Capability(
         id="timeline.multi_track_sync",

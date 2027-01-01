@@ -160,7 +160,7 @@
       if (b.is_cta || b.metaphor === "cta_arcs") {
         // One signature cue, not three competing cues over the closing voice.
         add("sonic_logo", t0 + Math.min(0.12, d * 0.25));
-      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && sfx.length) {
+      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && b.art_direction?.transition !== "match_cut" && sfx.length) {
         // Honour the director's decision to suppress a cue. Never add a
         // second automatic transition sound on top of the chosen effect.
         const tear = b.art_direction?.transition === "tear" && sfx[0] === "whoosh";
@@ -434,6 +434,12 @@
 
     function computeCamera(beat, p, t) {
       if (deepField(beat)) return {x:0, y:0, zoom:1, rot:0};
+      const keys = beat.art_direction?.camera_keys;
+      if (keys && global.RMCollage.available(beat)) {
+        const [a,b] = keys;
+        const u = easeInOutCubic(clamp((t-a[0]) / Math.max(.001,b[0]-a[0]),0,1));
+        return {x:lerp(a[1],b[1],u), y:0, zoom:lerp(a[2],b[2],u), rot:0};
+      }
       const cam = beat.camera || {};
       const move = cam.move || "push_in";
       const targetZoom = Number(cam.zoom || 1.10);
@@ -479,12 +485,15 @@
       stage.dataset.editorial = editorialActive ? "on" : "off";
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
       stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
-      kineticWrap.style.top = composition.headlineTop + "px";
+      const ad = beat.art_direction || {};
+      const art = global.RMCollage.available(beat) && ad.layers ? ad.style : "";
+      stage.dataset.art = art;
+      kineticWrap.style.top = (art ? ad.heading.top : composition.headlineTop) + "px";
       // Lower headlines share the vertical band with platform action buttons.
       kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
-      const align = composition.name === "journey" || composition.name === "editorial"
+      const align = art ? ad.heading.align : composition.name === "journey" || composition.name === "editorial"
         ? "right" : composition.name === "contrast" ? "left" : "center";
       kineticWrap.style.justifyContent = align === "right" ? "flex-start"
         : align === "left" ? "flex-end" : "center";
@@ -493,13 +502,13 @@
 
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
-      const trans = beat.transition || "morph";
+      const trans = ad.transition === "match_cut" ? "match_cut" : beat.transition || "morph";
       // A short match cut and a longer reveal have distinct timing.
       const transitionLimit = {match_cut:0.24,slam_in:0.30,morph:0.44,
         draw_on:0.48,zoom_into:0.46,pull_back:0.46,dissolve_glow:0.52};
       const transDur = bi === 0 ? Math.min(0.40,dur*0.5)
         : Math.min(transitionLimit[trans] || 0.44,dur*0.32);
-      const tu = clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
+      const tu = ad.transition === "match_cut" ? 1 : clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);

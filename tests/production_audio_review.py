@@ -19,9 +19,9 @@ def main():
     out = ROOT / "audio-review"
     out.mkdir(exist_ok=True)
     lines = [
-        "افتح الكتاب وابدأ القراءة.",
-        "أغلق الكتاب بعد كل فقرة.",
-        "واكتب الفكرة من ذاكرتك.",
+        "هل تتذكر ما تقرأ؟",
+        "اكتب الفكرة من ذاكرتك.",
+        "ثم افتح الكتاب وقارن.",
         "تابعنا للمزيد.",
     ]
     config = dict(name="reading-review", template="pro", title="كيف تتذكر ما تقرأ؟",
@@ -41,6 +41,7 @@ def main():
         print(f"::notice::Production voice engine {voice}")
         preflight(cfg, engine._open_page, sync_playwright)
         raw, events, cfg, layout = engine.render(cfg, folder, workers=2)
+        engine.export_timeline(cfg, out)
         report = {"engine": voice, "voice": tts.get("voice"), "script": lines, "mixes": {}}
         if cfg.get("_attributions"):
             media.write_attribution(cfg["_attributions"], out / "ATTRIBUTION.txt")
