@@ -39,7 +39,12 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           image='system-images;android-34;google_apis;x86_64'
           sdkmanager --install "emulator" "$image" > /tmp/sdk.log 2>&1 || { echo "::error::$(tail -c 450 /tmp/sdk.log | tr '\r\n' ' ')"; exit 1; }
-          echo no | avdmanager create avd -n qa -k "$image" --force > /tmp/create.log 2>&1 || { echo "::error::$(tail -c 400 /tmp/create.log | tr '\r\n' ' ')"; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n qa -p "$ANDROID_AVD_HOME/qa.avd" -k "$image" --force > /tmp/create.log 2>&1 || { echo "::error::$(tail -c 400 /tmp/create.log | tr '\r\n' ' ')"; exit 1; }
+          test -s "$ANDROID_AVD_HOME/qa.avd/config.ini" || { echo "::error::$(tail -c 400 /tmp/create.log | tr '\r\n' ' ')"; exit 1; }
+          printf 'avd.ini.encoding=UTF-8\npath=%s/qa.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/qa.ini"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
       - name: Start emulator and install
         run: |
           set -eu
