@@ -82,18 +82,8 @@ def _proportions(text):
         values.append(n)
     return {"kind":"proportions","phrases":[first,second],"values":values}
 
-def plan_editorial(beat,scene,index):
-    if beat.get("is_cta") or scene.get("_use_animation") or beat.get("composition_id") or beat.get("metaphor") in SPECIAL:
-        return None
-    text=_clean(beat.get("text_span"))
-    if not text or beat.get("dur",0)<1.2:
-        return None
-    for design in (_proportions(text),_relation(text,CONTRAST,"contrast"),_relation(text,SEQUENCE,"sequence")):
-        if design:
-            return design
-    # Preserve actual single verified statistical callout; no fabricated chart.
-    if beat.get("metaphor")=="stat_callout":
-        return None
+def physical_demonstration(beat):
+    text = _clean(beat.get("text_span"))
     # Explicit physical mechanisms should remain visual rather than become a
     # typography slide. The known scene recipes and actual animations win above.
     from director import normalize_ar
@@ -108,7 +98,22 @@ def plan_editorial(beat,scene,index):
         "water_ripples": ("تموجات الماء","water ripples"),
     }
     phrase=" "+normalize_ar(text)+" "
-    if any(" "+normalize_ar(x)+" " in phrase for x in literal.get(beat.get("metaphor"),())):
+    return any(" "+normalize_ar(x)+" " in phrase for x in literal.get(beat.get("metaphor"),()))
+
+
+def plan_editorial(beat,scene,index):
+    if beat.get("is_cta") or scene.get("_use_animation") or beat.get("composition_id") or beat.get("metaphor") in SPECIAL:
+        return None
+    text=_clean(beat.get("text_span"))
+    if not text or beat.get("dur",0)<1.2:
+        return None
+    for design in (_proportions(text),_relation(text,CONTRAST,"contrast"),_relation(text,SEQUENCE,"sequence")):
+        if design:
+            return design
+    # Preserve actual single verified statistical callout; no fabricated chart.
+    if beat.get("metaphor")=="stat_callout":
+        return None
+    if physical_demonstration(beat):
         return None
     hint=validate_hint(beat.get("scene_design_hint"))
     if hint and hint["kind"]=="statement" and _grounded(hint["phrases"],text):

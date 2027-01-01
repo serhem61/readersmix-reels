@@ -54,6 +54,19 @@ class CollageTests(unittest.TestCase):
         with patch.object(collage, "load", side_effect=OSError):
             self.assertFalse(collage.payload(sample()))
 
+    def test_one_renderer_per_auto_scene(self):
+        for text, renderer in (
+            ("افتح الكتاب", "collage"),
+            ("اقرأ الفكرة ثم اشرحها بكلماتك", "editorial"),
+            ("البندول يتأرجح", "svg_composer"),
+            ("نمو النبات", "svg"),
+        ):
+            with self.subTest(text=text):
+                beat = sample(text)["_v4_storyboard"]["beats"][0]
+                self.assertEqual(beat["teaching_intent"]["renderer"], renderer)
+                self.assertEqual("collage" in beat, renderer == "collage")
+                self.assertEqual("scene_design" in beat, renderer == "editorial")
+
     def test_pro_camera_and_reverse_seek(self):
         with sync_playwright() as pw:
             browser, page, errors = engine._open_page(pw, sample())

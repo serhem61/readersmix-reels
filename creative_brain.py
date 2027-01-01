@@ -119,6 +119,7 @@ def educational_intent(scene, beat, index, registry):
 def plan_collage(cfg, beats):
     """Match whole spoken words to local pieces; preserve authored demonstrations."""
     import collage
+    from editorial_scene import SPECIAL, physical_demonstration
     from director import tokenize_normalized
     from timeline_audit import timeline_words
 
@@ -141,6 +142,7 @@ def plan_collage(cfg, beats):
     for beat in beats:
         if (beat["is_cta"] or beat["composition_id"] or beat["dur"] < 1
                 or beat["metaphor"] in {"cta_arcs", "stat_callout"}
+                or beat["metaphor"] in SPECIAL or physical_demonstration(beat)
                 or beat["teaching_intent"]["renderer"] == "canvas"
                 or beat["scene_type"] in {"compare", "stat", "checklist"}):
             continue

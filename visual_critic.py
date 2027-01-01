@@ -47,9 +47,10 @@ def inspect_visual_frames(frames, beats=(), fps=5):
         contrast = float(np.std(hero))
         design = beat.get("scene_design") or {}
         renderer = (beat.get("teaching_intent") or {}).get("renderer")
-        family = ("canvas" if renderer=="canvas" else "editorial:"+str(design["kind"]) if design.get("kind") else "composition:"+str(beat["composition_id"]) if beat.get("composition_id") else "narrative:"+str(beat["metaphor"]) if beat.get("metaphor") in {"memory_decay","active_recall","spaced_review"} else "center_icon")
+        family = (renderer if renderer in {"canvas", "collage"} else "editorial:"+str(design["kind"]) if design.get("kind") else "composition:"+str(beat["composition_id"]) if beat.get("composition_id") else "narrative:"+str(beat["metaphor"]) if beat.get("metaphor") in {"memory_decay","active_recall","spaced_review"} else "center_icon")
         families.append(family)
-        identity = str(design.get("kind") or beat.get("composition_id") or beat.get("metaphor") or "")
+        pieces = "+".join(piece["id"] for piece in beat.get("collage", []))
+        identity = str(pieces or design.get("kind") or beat.get("composition_id") or beat.get("metaphor") or "")
         entry = {"beat": i, "t": round(time, 3), "visual": identity,
                  "contrast": round(contrast, 2), "detail_tile_fraction": round(detail, 3)}
         samples.append(entry)
