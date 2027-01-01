@@ -54,11 +54,14 @@ def payload(cfg):
     """Pass only the assets in this storyboard to the browser, once per page."""
     keys = {piece["id"] for beat in cfg.get("_v4_storyboard", {}).get("beats", [])
             for piece in beat.get("collage", [])}
-    if not keys:
-        return {}
+    return payload_for_keys(keys | {TEXTURE}) if keys else {}
+
+
+def payload_for_keys(keys):
+    """Read only the requested catalog entries, never paths from the browser."""
     entries = catalog()
     result = {}
-    for key in sorted(keys | {TEXTURE}):
+    for key in sorted(set(keys)):
         entry = entries.get(key)
         if not entry:
             continue

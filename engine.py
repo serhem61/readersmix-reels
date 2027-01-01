@@ -125,14 +125,19 @@ def prepare_config(cfg_path, run_voice=True):
     return cfg
 
 
-def _open_page(p, cfg):
+def _open_page(p, cfg, *, streaming=False):
     b = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
     pg = b.new_page(viewport={"width": 1080, "height": 1920})
     console_errors = []
     pg.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
     pg.on("pageerror", lambda err: console_errors.append(str(err)))
     import collage
-    view = {**cfg, "_pieces": collage.payload(cfg)} if cfg["template"] == "pro" else cfg
+    view = cfg
+    if cfg["template"] == "pro":
+        if streaming:
+            # Names from the storyboard are resolved only by the verified catalog.
+            pg.expose_function("loadPaperAssets", collage.payload_for_keys)
+        view = {**cfg, "_pieces": {} if streaming else collage.payload(cfg)}
     pg.add_init_script("window.CFG=" + json.dumps(view, ensure_ascii=False))
     pg.goto((ROOT / "templates" / f"{cfg['template']}.html").as_uri())
     pg.wait_for_function("window.READY===true", timeout=20000)
@@ -145,11 +150,15 @@ def _open_page(p, cfg):
 def _probe_timing_and_events(cfg):
     """Quickly load template once to read exact window.TIMING and window.EVENTS before parallel split."""
     with sync_playwright() as p:
-        b, pg, console_errors = _open_page(p, cfg)
+        b, pg, console_errors = _open_page(p, cfg, streaming=True)
         events = pg.evaluate("window.EVENTS || []")
         dur, end_t = float(cfg["dur"]), float(cfg["endT"])
         b.close()
     return dur, end_t, events, console_errors
+
+
+# Bound pending 1080p frames per worker, including the final encode in post().
+X264_LIMITS = ("-threads", "2", "-x264-params", "rc-lookahead=10:aq-strength=0.28:psy=0:qcomp=0.39")
 
 
 def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=23):
@@ -165,7 +174,7 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=23):
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-crf", str(int(round(crf))), "-maxrate", "6M", "-bufsize", "12M",
-            "-preset", "medium",
+            "-preset", "medium", *X264_LIMITS,
             "-g", str(cap_fps * 2),
         ])
     else:
@@ -180,7 +189,7 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=23):
 def _capture_frame(pg, cdp, ff, t, profile):
     """Measure serial wall times without changing the rendering or codec."""
     a = time.perf_counter()
-    pg.evaluate(f"setT({t:.6f})")
+    pg.evaluate("t => window.seekForCapture ? seekForCapture(t) : setT(t)", round(t, 6))
     b = time.perf_counter()
     shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
     c = time.perf_counter()
@@ -217,7 +226,7 @@ def _render_chunk_worker(task):
     profile = _new_capture_profile()
     try:
         with sync_playwright() as p:
-            b, pg, console_errors = _open_page(p, cfg)
+            b, pg, console_errors = _open_page(p, cfg, streaming=True)
             cdp = pg.context.new_cdp_session(pg)
             for i in range(start_f, end_f):
                 t = i / cap_fps
@@ -271,7 +280,7 @@ def render(cfg, out, workers=None):
             stdin=subprocess.PIPE,
         )
         with sync_playwright() as p:
-            b, pg, console_errors = _open_page(p, cfg)
+            b, pg, console_errors = _open_page(p, cfg, streaming=True)
             cdp = pg.context.new_cdp_session(pg)
             total_frames = int(round(cfg["dur"] * cap_fps))
             sample_frames = {0, min(total_frames - 1, int(round((cfg["endT"] + 0.6) * cap_fps)))}
@@ -521,7 +530,7 @@ def post(raw, wav, final, cfg):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", crf, "-maxrate", "6M", "-bufsize", "12M", "-preset", "medium",
+            "-crf", crf, "-maxrate", "6M", "-bufsize", "12M", "-preset", "medium", *X264_LIMITS,
             "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
             str(final),

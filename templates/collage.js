@@ -14,7 +14,9 @@
       try {
         await img.decode();
         const square = key.startsWith("cutouts/") && !key.startsWith("cutouts/editorial/") && img.naturalWidth === img.naturalHeight;
-        images.set(key, square ? await printed(img).catch(() => img) : img);
+        const large = key.startsWith("cutouts/editorial/") && Math.max(img.naturalWidth, img.naturalHeight) > 512;
+        const output = square || large ? await printed(img, large).catch(() => img) : img;
+        images.set(key, output);
       } catch { /* Preserve the semantic fallback for unreadable assets. */ }
     }));
   }
@@ -26,21 +28,56 @@
     return node;
   }
 
+  // Only streaming workers evict. Offline studio seeks remain synchronous.
+  let active = "";
+  global.preparePaperFrame = async function(beats, t) {
+    const i = beats.findIndex(b => t < b.end);
+    const current = beats[i < 0 ? beats.length-1 : i];
+    // Keep the outgoing image through the longest v4 transition.
+    const previous = i > 0 && t < current.start + .52 ? beats[i-1] : null;
+    const keys = new Set([current, previous].flatMap(b => (b?.collage || []).map(p => p.id)));
+    if (keys.size) keys.add("photos/brick.png");
+    const signature = [...keys].join("|");
+    if (signature === active) return;
+    for (const [key, img] of images) {
+      if (keys.has(key)) continue;
+      if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+      images.delete(key);
+    }
+    for (const slot of document.querySelectorAll(".v4-metaphor-slot")) {
+      const state = layers.get(slot);
+      if (state && state.beat !== current && state.beat !== previous) layers.delete(slot);
+    }
+    const needed = [...keys].filter(k => !images.has(k));
+    if (needed.length) await preload(await global.loadPaperAssets(needed));
+    active = signature;
+  };
+
   // Rasterize the print treatment once, before seeking. Reapplying four
   // alpha masks to each moving cutout dominated frame capture on CPU.
-  async function printed(img) {
+  async function printed(img, photo) {
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 544;
+    const ratio = 512 / Math.max(img.naturalWidth, img.naturalHeight);
+    canvas.width = photo ? Math.round(img.naturalWidth*ratio) : 544;
+    canvas.height = photo ? Math.round(img.naturalHeight*ratio) : 544;
     const ctx = canvas.getContext("2d");
     if (!ctx || !("filter" in ctx)) return img;
-    ctx.filter = "grayscale(1) contrast(1.16) drop-shadow(4px 0 #EAF3E6) " +
-      "drop-shadow(-4px 0 #EAF3E6) drop-shadow(0 4px #EAF3E6) " +
-      "drop-shadow(0 -4px #EAF3E6) drop-shadow(4px 8px 2px #05080588)";
-    ctx.drawImage(img, 16, 16, 512, 512);
+    if (photo) {
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.filter = "grayscale(1) contrast(1.16) drop-shadow(4px 0 #EAF3E6) " +
+        "drop-shadow(-4px 0 #EAF3E6) drop-shadow(0 4px #EAF3E6) " +
+        "drop-shadow(0 -4px #EAF3E6) drop-shadow(4px 8px 2px #05080588)";
+      ctx.drawImage(img, 16, 16, 512, 512);
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve));
+    canvas.width = canvas.height = 0;
     const print = new Image();
-    print.src = canvas.toDataURL();
-    await print.decode();
-    print.className = "printed";
+    print.src = URL.createObjectURL(blob);
+    try { await print.decode(); }
+    catch (err) { URL.revokeObjectURL(print.src); throw err; }
+    if (!photo) print.className = "printed";
     return print;
   }
 

@@ -129,6 +129,12 @@
       window.setT(0);
     }
 
+    if (window.loadPaperAssets) {
+      window.seekForCapture = async t => {
+        await window.preparePaperFrame(CFG._v4_storyboard?.beats || [], t);
+        window.setT(t);
+      };
+    }
     window.READY = true;
   }
 
