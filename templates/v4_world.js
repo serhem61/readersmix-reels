@@ -418,7 +418,19 @@
       return Math.max(0, beats.length - 1);
     }
 
+    // Avoid two nested rotations resampling fine stars on every frame.
+    const deepField = beat => beat.collage?.[0]?.id === "cutouts/editorial/hubble_deep_field.jpg";
+    function paintPaper(slot, beat, t) {
+      if (!global.RMCollage.paint(slot, beat, t)) return false;
+      if (deepField(beat)) {
+        const pan = Math.round(42 - 84 * clamp((t - beat.start) / beat.dur, 0, 1));
+        slot.querySelector("[data-piece]").style.transform = `translate3d(${pan}px,-20px,0)`;
+      }
+      return true;
+    }
+
     function computeCamera(beat, p, t) {
+      if (deepField(beat)) return {x:0, y:0, zoom:1, rot:0};
       const cam = beat.camera || {};
       const move = cam.move || "push_in";
       const targetZoom = Number(cam.zoom || 1.10);
@@ -526,7 +538,7 @@
         // The outgoing illustration is frozen at its final pose throughout the blend.
         if (outgoingBeat !== prevBeat) {
           outgoingBeat = prevBeat;
-          if (!global.RMCollage.paint(slotPrev, prevBeat, prevBeat.end)) {
+          if (!paintPaper(slotPrev, prevBeat, prevBeat.end)) {
             const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
             slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
           }
@@ -553,7 +565,7 @@
       if (editorialActive) {
         slotCurr.replaceChildren();
         lastIllustration = "";
-      } else if (global.RMCollage.paint(slotCurr, beat, t)) {
+      } else if (paintPaper(slotCurr, beat, t)) {
         lastIllustration = "";
       } else {
         const currSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(beat, p, t)}</svg>`;

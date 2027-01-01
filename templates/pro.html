@@ -130,6 +130,12 @@
       window.setT(0);
     }
 
+    if (window.loadPaperAssets) {
+      window.seekForCapture = async t => {
+        await window.preparePaperFrame(CFG._v4_storyboard?.beats || [], t);
+        window.setT(t);
+      };
+    }
     window.READY = true;
   }
 
@@ -139,7 +145,7 @@
     document.fonts.load('900 88px Cairo', 'عنوان'),
     document.fonts.load('900 88px Montserrat', 'ABC')
   ]) : Promise.resolve();
-  Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
+  window.RMReady = Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
 })();
 </script>
 </body>

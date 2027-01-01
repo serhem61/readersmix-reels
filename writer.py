@@ -419,7 +419,7 @@ def normalize_config(
         "music": music_val,
         "sfx": "soft",
         "fps": 30,
-        "crf": 22,
+        "crf": 23,
         "voice_tts": voice_tts,
         "duration": normalize_duration(duration),
         "target_duration_sec": DURATION_SPEC[normalize_duration(duration)]["target_sec_num"],
