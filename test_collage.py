@@ -111,6 +111,28 @@ class CollageTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_film_uses_decoded_assets_and_resets_on_cta(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("السينما فن"))
+            try:
+                reel = page.locator(".paper-reel")
+                poses = []
+                for t in (1, 2, 4, 1):
+                    page.evaluate("(t)=>setT(t)", t)
+                    if t == 4:
+                        self.assertEqual(page.locator(".paper-shot").count(), 0)
+                        self.assertFalse(reel.first.is_visible())
+                        continue
+                    self.assertEqual(reel.count(), 2)
+                    self.assertTrue(page.locator(".paper-reel img").evaluate_all(
+                        "els=>els.length>0 && els.every(el=>el.src.startsWith('data:image/') && el.naturalWidth)"))
+                    poses.append(reel.evaluate_all("els=>els.map(el=>el.style.transform)"))
+                self.assertNotEqual(poses[0], poses[1])
+                self.assertEqual(poses[0], poses[2])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_first_headline_measured_with_arabic_font(self):
         cfg = sample("باحث في المختبر يفحص العينة تحت المجهر")
         with sync_playwright() as pw:
@@ -118,6 +140,7 @@ class CollageTests(unittest.TestCase):
             try:
                 page.evaluate("document.fonts.ready")
                 initial = page.evaluate("getTextSafetyBoxes().boxes[0]")
+                self.assertFalse(initial["clipped"])
                 self.assertGreaterEqual(initial["y"], 312)
                 self.assertLessEqual(initial["h"], 228)
                 page.evaluate("setT(1); setT(0)")

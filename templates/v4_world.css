@@ -293,11 +293,11 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 }
 .paper-world > div { position:absolute; }
 .paper-sun {
-  width:534px; height:534px; border-radius:50%; overflow:hidden;
+  width:708px; height:708px; border-radius:50%; overflow:hidden;
   background:#7FE35A; outline:3px solid #5EC93B; outline-offset:14px;
 }
 .paper-sun img { width:100%; opacity:.22; mix-blend-mode:multiply; }
-.paper-cutout { width:510px; filter:drop-shadow(7px 15px 4px #05080588); }
+.paper-cutout { width:730px; filter:drop-shadow(7px 15px 4px #05080588); }
 .paper-cutout img, .paper-print img {
   width:100%; display:block; filter:grayscale(1) contrast(1.16);
 }
@@ -305,11 +305,11 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
   filter:grayscale(1) contrast(1.16) drop-shadow(5px 0 #EAF3E6)
     drop-shadow(-5px 0 #EAF3E6) drop-shadow(0 5px #EAF3E6) drop-shadow(0 -5px #EAF3E6);
 }
-.paper-print { width:540px; padding:30px 14px 38px; background:#EAF3E6; }
-.paper-print img { max-height:420px; object-fit:cover; }
-.paper-detail { width:266px; }
+.paper-print { width:785px; padding:30px 14px 38px; background:#EAF3E6; }
+.paper-print img { max-height:610px; object-fit:cover; }
+.paper-detail { width:352px; }
 .paper-strip {
-  width:550px; height:36px; top:79%; background:repeating-linear-gradient(
+  width:1320px; height:68px; top:94%; background:repeating-linear-gradient(
     135deg,#15311B 0 13px,#5EC93B 13px 16px);
 }
 .paper-detail img {
@@ -327,3 +327,68 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 }
 /* Keep a stable raster scale across worker start frames and reverse seeks. */
 .paper-world img { will-change:transform; }
+
+/* Full-bleed stock under the existing camera. The torn edges stay outside
+   the text boxes, leaving Arabic diacritics and descenders intact. */
+.paper-sheet, .paper-shot #v4-bg-layer, .paper-shot #v4-continuity-svg,
+.paper-shot #v4-fg-layer, .paper-shot .v4-vignette { display:none; }
+.paper-shot .paper-sheet {
+  display:block; position:absolute; inset:-50px -40px; overflow:hidden;
+  background:radial-gradient(ellipse,#15311B,#050805);
+  clip-path:polygon(0 0,100% 0,100% 99%,91% 98%,86% 99%,70% 98%,59% 100%,45% 98%,38% 99%,23% 98%,8% 100%,0 99%);
+}
+.paper-sheet::before, .paper-sheet::after {
+  content:""; position:absolute; inset:220px 0 230px;
+  clip-path:polygon(0 6%,8% 5%,16% 6%,27% 4%,32% 5%,39% 4%,54% 6%,67% 4%,76% 5%,84% 4%,91% 5%,100% 3%,100% 94%,94% 95%,83% 94%,70% 96%,65% 95%,50% 97%,38% 95%,19% 96%,15% 95%,0 97%);
+  background:#C9D6C9;
+}
+.paper-sheet::after { transform:translateY(-14px); background:#15311B; }
+[data-paper="rays"] .paper-sheet::after {
+  background:repeating-conic-gradient(#15311B 0deg 10deg,#4BB42A 10deg 20deg);
+}
+[data-paper="ivory"] .paper-sheet::after { background:#EAF3E6; }
+[data-paper="film"] .paper-sheet::after { background:#0B1A0E; }
+.paper-grain {
+  position:absolute; inset:0; z-index:2; opacity:.13;
+}
+.paper-grain img { width:100%; height:100%; object-fit:cover; }
+.paper-reel {
+  position:absolute; top:-360px; left:50px; z-index:1; width:288px;
+  padding:0 30px; background:#050805;
+  border-inline:3px solid #15311B;
+}
+.paper-reel + .paper-reel { left:auto; right:50px; }
+.paper-reel::before,.paper-reel::after {
+  content:""; position:absolute; top:0; bottom:0; width:13px; left:8px;
+  background:repeating-linear-gradient(#C9D6C9 0 19px,transparent 19px 38px);
+}
+.paper-reel::after { left:auto; right:8px; }
+.paper-reel img {
+  display:block; width:100%; height:266px; margin:10px 0; object-fit:contain;
+  background:#15311B; filter:grayscale(.8); opacity:.8;
+}
+.paper-shot #v4-kinetic-text, .paper-shot #v4-caption-pill {
+  position:relative; isolation:isolate; text-shadow:none;
+}
+.paper-shot #v4-kinetic-text {
+  background:#050805; box-shadow:0 0 0 14px #050805;
+}
+.paper-shot #v4-caption-pill::before {
+  content:""; position:absolute; inset:-5px -10px; z-index:-1;
+  transform:rotate(1deg); background:#7FE35A;
+  clip-path:polygon(0 5%,14% 2%,21% 4%,39% 0,47% 3%,71% 1%,82% 4%,100% 2%,99% 96%,90% 99%,64% 96%,50% 100%,26% 97%,11% 99%,1% 96%);
+}
+.paper-shot #v4-caption-pill { background:none; border-color:transparent; box-shadow:none; }
+
+.paper-shot #v4-caption-text { color:#07140A; font-weight:900; }
+.paper-shot .v4-cword.active { background:#050805; color:#EAF3E6; border-radius:0; }
+.paper-shot #v4-watermark::before {
+  content:""; position:absolute; inset:-9px -15px; background:#050805;
+  z-index:-1; transform:rotate(-1deg);
+}
+.paper-shot::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(to bottom,#050805CC, #05080566 240px, transparent 320px,
+    transparent 1490px,#05080588 1550px,#050805DD),
+    linear-gradient(to left,#05080599, #05080544 100px, transparent 175px);
+}

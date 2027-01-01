@@ -57,6 +57,50 @@
     return Boolean(beat.collage?.length && beat.collage.every(p => images.has(p.id)));
   }
 
+  // Build the film from the timeline, never from the last frame painted by
+  // this worker. Only already-decoded assets may appear on the contact sheet.
+  const sets = new WeakMap();
+  function dress(stage, beats, index, progress, reveal) {
+    const beat = beats[index];
+    const active = available(beat);
+    stage.classList.toggle("paper-shot", active);
+    if (!active) {
+      delete stage.dataset.paper;
+      return;
+    }
+    let set = sets.get(stage);
+    if (set?.beat !== beat) {
+      set?.sheet.remove();
+      const sheet = layer(stage, "sheet");
+      stage.prepend(sheet);
+      const style = beat.collage_motion === "dolly" ? "film"
+        : ["rays", "film", "ivory", "ink"][index % 4];
+      const reels = [];
+      if (style === "film") {
+        const ids = beats.slice(Math.max(0,index-3),index+1)
+          .flatMap(b => b === beat ? b.collage.slice(0,1) : (b.collage || []))
+          .map(piece => piece.id).filter(id => images.has(id));
+        for (let side = 0; side < 2; side++) {
+          const reel = layer(sheet, "reel");
+          reels.push(reel);
+          for (let j = 0; j < 10; j++) {
+            reel.append(images.get(ids[(j+side)%ids.length]).cloneNode());
+          }
+        }
+      }
+      const texture = images.get("photos/brick.png");
+      if (texture) layer(sheet, "grain").append(texture.cloneNode());
+      set = {sheet, reels, beat, style};
+      sets.set(stage, set);
+    }
+    stage.dataset.paper = set.style;
+    set.sheet.style.transform = `translateY(${index ? -2100*(1-reveal)**3 : 0}px)`;
+    set.reels.forEach((reel,i) => {
+      const dir = i ? 1 : -1;
+      reel.style.transform = `rotate(${dir*7}deg) translateY(${dir*(progress-.5)*360}px)`;
+    });
+  }
+
   function paint(slot, beat, t) {
     if (!available(beat)) return false;
     let state = layers.get(slot);
@@ -77,8 +121,8 @@
       // Project an illustrative circular path. No period or scale is implied.
       const phase = travel * Math.PI * 2 + .4;
       const depth = Math.sin(phase);
-      const x = sign * (i ? 182-32*p : (state.pieces.length > 1 ? -65 : 0)+22*p);
-      const y = (i ? 130 : -18) + 68*(1-pop) + (i ? -13 : 8)*drift;
+      const x = sign * (i ? 244-32*p : (state.pieces.length > 1 ? -85 : 0)+22*p);
+      const y = (i ? 187 : -12) + 68*(1-pop) + (i ? -13 : 8)*drift;
       const angle = sign * ((i ? 13 : -6)+3*p+drift);
       // A slower push-in with opposite foreground drift for cinema cues.
       const scale = .85 + .15*pop + (dolly ? .13*travel-.07 : .03*p);
@@ -89,12 +133,12 @@
       if (orbit) {
         node.style.zIndex = moon ? (depth < 0 ? 1 : 3) : 2;
         node.style.transform = moon
-          ? `translate(${275*Math.cos(phase)}px,${90*depth}px) scale(${.58+.12*depth})`
-          : `rotate(${-14+travel*22}deg) scale(${.74+.06*pop})`;
+          ? `translate(${333*Math.cos(phase)}px,${90*depth}px) scale(${.58+.12*depth})`
+          : `rotate(${-14+travel*22}deg) scale(${.80+.06*pop})`;
       } else node.style.transform = `translate(${x+pan}px,${y}px) rotate(${angle}deg) scale(${scale})`;
     });
     state.strip.style.transform = `translateX(${sign*(35-70*p)}px) rotate(${sign*-3}deg)`;
     return true;
   }
-  global.RMCollage = {preload, available, paint};
+  global.RMCollage = {preload, available, paint, dress};
 })(window);

@@ -227,7 +227,8 @@
       word.style.overflowWrap = "";
       word.style.whiteSpace = "";
     }
-    let fs = headline ? 88 : 48;
+    const paper = el.closest(".paper-shot");
+    let fs = headline ? (paper ? 104 : 88) : (paper ? 66 : 48);
     el.style.fontSize = fs + "px";
     const fits = () => {
       const rect = el.getBoundingClientRect();
@@ -463,13 +464,13 @@
       const editorialActive = editorial.render(beat,p);
       stage.dataset.editorial = editorialActive ? "on" : "off";
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
-      stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
       kineticWrap.style.top = composition.headlineTop + "px";
       // Lower headlines share the vertical band with platform action buttons.
       kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
-      const align = composition.name === "journey" || composition.name === "editorial"
+      const align = global.RMCollage.available(beat) ? "center"
+        : composition.name === "journey" || composition.name === "editorial"
         ? "right" : composition.name === "contrast" ? "left" : "center";
       kineticWrap.style.justifyContent = align === "right" ? "flex-start"
         : align === "left" ? "flex-end" : "center";
@@ -485,6 +486,8 @@
       const transDur = bi === 0 ? Math.min(0.40,dur*0.5)
         : Math.min(transitionLimit[trans] || 0.44,dur*0.32);
       const tu = clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
+
+      global.RMCollage.dress(stage, beats, bi, p, tu);
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
@@ -630,8 +633,9 @@
           activeW = Math.floor(cp * cWords.length);
         }
         // Highlighting changes paint only. Measure once per phrase.
-        if (lastCaptionText !== activeCap.text) {
-          lastCaptionText = activeCap.text;
+        const captionKey = (stage.dataset.paper ? "paper:" : "base:") + activeCap.text;
+        if (lastCaptionText !== captionKey) {
+          lastCaptionText = captionKey;
           lastActiveWord = -1;
           captionEl.innerHTML = cWords.map(w =>
             `<span class="v4-cword">${formatTokenHtml(w)}</span>`
