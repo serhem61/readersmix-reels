@@ -227,7 +227,8 @@
       word.style.overflowWrap = "";
       word.style.whiteSpace = "";
     }
-    let fs = headline ? 88 : 48;
+    const paper = el.closest(".paper-shot");
+    let fs = headline ? (paper ? 104 : 88) : (paper ? 66 : 48);
     el.style.fontSize = fs + "px";
     const fits = () => {
       const rect = el.getBoundingClientRect();
@@ -463,13 +464,13 @@
       const editorialActive = editorial.render(beat,p);
       stage.dataset.editorial = editorialActive ? "on" : "off";
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
-      stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
       kineticWrap.style.top = composition.headlineTop + "px";
       // Lower headlines share the vertical band with platform action buttons.
       kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
-      const align = composition.name === "journey" || composition.name === "editorial"
+      const align = global.RMCollage.available(beat) ? "center"
+        : composition.name === "journey" || composition.name === "editorial"
         ? "right" : composition.name === "contrast" ? "left" : "center";
       kineticWrap.style.justifyContent = align === "right" ? "flex-start"
         : align === "left" ? "flex-end" : "center";
@@ -485,6 +486,8 @@
       const transDur = bi === 0 ? Math.min(0.40,dur*0.5)
         : Math.min(transitionLimit[trans] || 0.44,dur*0.32);
       const tu = clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
+
+      global.RMCollage.dress(stage, beats, bi, p, tu);
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
@@ -588,6 +591,15 @@
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
 
+      // Both paper slots share coordinates so their torn edges meet exactly.
+      const tearing = prevBeat && tu < 1 && global.RMCollage.available(prevBeat)
+        && global.RMCollage.available(beat);
+      global.RMCollage.wipe(slotPrev, slotCurr, tearing ? crossfade : 1);
+      if (tearing) {
+        slotPrev.style.opacity = slotCurr.style.opacity = "1";
+        slotPrev.style.transform = slotCurr.style.transform = "none";
+      }
+
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);
       const emphSet = new Set((beat.emphasis || []).map((w) => String(w).trim()));
@@ -606,6 +618,14 @@
           return `<span class="${cls.join(" ")}">${formatTokenHtml(w)}</span>`;
         }).join(" ");
         fitKineticText(kineticEl);
+      }
+      if (stage.dataset.paper && timing) {
+        // Keep the full line measured. Reveal each word from its Arabic leading edge.
+        Array.from(kineticEl.children).forEach((word, i) => {
+          const u = i === 0 ? 1 : clamp((t - timing[i].start + .04)/.14, 0, 1);
+          word.style.opacity = u;
+          word.style.clipPath = u === 1 ? "" : `inset(0 0 0 ${(1-u)*100}%)`;
+        });
       }
       const kOp = bi === 0 ? 1 : clamp(tu * 2.4, 0.25, 1);
       const kY = bi === 0 ? lerp(10, 0, easeOutExpo(tu)) : lerp(18, 0, easeOutExpo(tu));
@@ -630,8 +650,9 @@
           activeW = Math.floor(cp * cWords.length);
         }
         // Highlighting changes paint only. Measure once per phrase.
-        if (lastCaptionText !== activeCap.text) {
-          lastCaptionText = activeCap.text;
+        const captionKey = (stage.dataset.paper ? "paper:" : "base:") + activeCap.text;
+        if (lastCaptionText !== captionKey) {
+          lastCaptionText = captionKey;
           lastActiveWord = -1;
           captionEl.innerHTML = cWords.map(w =>
             `<span class="v4-cword">${formatTokenHtml(w)}</span>`

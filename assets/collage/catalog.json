@@ -59,14 +59,15 @@
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Satellite/3D/satellite_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
-    "tags": "اقمار satellite",
-    "sha256": "65e048cebea29abbac22e1b378184364ef59c3a345bd02c62e31bc0300d34769"
+    "tags": "قمر اقمار satellite",
+    "sha256": "65e048cebea29abbac22e1b378184364ef59c3a345bd02c62e31bc0300d34769",
+    "requires_any": "صناعي اصطناعي صناعيه satellite"
   },
   "cutouts/globe-showing-europe-africa.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Globe%20showing%20europe-africa/3D/globe_showing_europe-africa_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
-    "tags": "ارض كوكب globe earth",
+    "tags": "ارض globe earth",
     "sha256": "a69baec3cc48ed5206d171f5f494e3ab06665277ec4a3acc7e6bf3962ee460ad"
   },
   "cutouts/school.png": {
@@ -150,8 +151,9 @@
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Alarm%20clock/3D/alarm_clock_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
-    "tags": "منبه استيقظ تستيقظ استيقاظ alarm",
-    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74"
+    "tags": "منبه استيقظ تستيقظ استيقاظ alarm ساعه ساعات clock clocks",
+    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74",
+    "exclude": "نصف بعد خلال قبل كل منذ"
   },
   "cutouts/person-running.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Person%20running/Default/3D/person_running_3d_default.png",
@@ -200,7 +202,8 @@
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مجره فضاء galaxy space",
-    "sha256": "f15827e7e2ddc06e679fe5373072f7f62341e0b28e22e1d88ea419f4b3442cde"
+    "sha256": "f15827e7e2ddc06e679fe5373072f7f62341e0b28e22e1d88ea419f4b3442cde",
+    "exclude": "زحل قمر ارض saturn moon earth"
   },
   "cutouts/dove.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Dove/3D/dove_3d.png",
@@ -301,5 +304,167 @@
     "tags": "فيلم افلام film movies",
     "sha256": "3fa36c09de78704e74c7c02d226b96eca3c152221f513366ff930655970ba9b9",
     "motion": "dolly"
+  },
+  "cutouts/astronaut.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Astronaut/Default/3D/astronaut_3d_default.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "رايد رايده astronaut",
+    "sha256": "10d50b3d7e191facfd106f192d688f194d203b2483e46a0b866d834ba39b4ace",
+    "requires_any": "فضاء astronaut"
+  },
+  "cutouts/teacher.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Teacher/Default/3D/teacher_3d_default.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "معلم معلمه مدرس teacher",
+    "sha256": "34ed464f8c14f4def83face7cf0260bdbbf8ad5b0ca96032ea55d9781ea85ca9"
+  },
+  "cutouts/technologist.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Technologist/Default/3D/technologist_3d_default.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "مبرمج مبرمجه programmer",
+    "sha256": "01a264ffa49b1c361f9e215e37befe76f7048a4a62dcb85d57f615b4527e68f8"
+  },
+  "cutouts/honeybee.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Honeybee/3D/honeybee_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "نحل نحله bee bees",
+    "sha256": "7769854974b0fe9d75ccf16943f7f01773c87a1b1f2f84feb16327be46c69ef2"
+  },
+  "cutouts/butterfly.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Butterfly/3D/butterfly_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "فراشه فراشات butterfly",
+    "sha256": "2ee52f94c6383dafdd29f471d04c17141563d7fff790d33e16781a751f72b397"
+  },
+  "cutouts/dolphin.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Dolphin/3D/dolphin_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "دلفين دولفين dolphin",
+    "sha256": "03ba3937393cf760b90a3d20fc2ca36fa1219713b54838088c2b1bbe67c11181"
+  },
+  "cutouts/penguin.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Penguin/3D/penguin_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "بطريق penguin",
+    "sha256": "c513a326631f3758e3ef9729ed2aa3bba46432340657ae63f32fd0332f648341"
+  },
+  "cutouts/turtle.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Turtle/3D/turtle_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "سلحفاه سلاحف turtle",
+    "sha256": "86486ad9e55664aad9e28af70a8b35dbbadd0678be5f0d1f0b1b5baba616649c"
+  },
+  "cutouts/dna.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Dna/3D/dna_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "جين جينات وراثه جيني جينيه dna genes",
+    "sha256": "eb499cb4fa5b560b1cd6379e79d9565a6e06b9033f96b4cdb835a9fc65db81e2"
+  },
+  "cutouts/petri-dish.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Petri%20dish/3D/petri_dish_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "بكتيريا bacteria",
+    "sha256": "cb40354319f454f2b76a6dbe0086818a9494e19c1186fa6df33d5009040f05c7"
+  },
+  "cutouts/ringed-planet.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Ringed%20planet/3D/ringed_planet_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "زحل saturn",
+    "sha256": "e810d03a3d347da5d0cf50cace209c413c963bae9a3c72d7e396ef858574087d"
+  },
+  "cutouts/full-moon.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Full%20moon/3D/full_moon_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "قمر moon",
+    "sha256": "00dd24efe4fc9b13a020f59309d962ecd3bede581abeca5111056a8fc84c779e",
+    "exclude": "صناعي اصطناعي"
+  },
+  "cutouts/computer-disk.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Computer%20disk/3D/computer_disk_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "قرص disk",
+    "sha256": "ce5f8820c0e51498fe4e760559d5ed9b4631c1f43a0b3f2c40de5a021de4e967",
+    "requires_any": "مدمج تخزين disk"
+  },
+  "cutouts/desktop-computer.png": {
+    "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Desktop%20computer/3D/desktop_computer_3d.png",
+    "creator": "Microsoft Corporation",
+    "license": "MIT",
+    "tags": "حواسيب desktop",
+    "sha256": "f0ec12ccf1e9a2ff83f95cd8ba85e357e401d8dcdbc6bae596d23d77be7f74da"
+  },
+  "photos/retina.jpg": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/retina.jpg",
+    "creator": "Mikael Häggström",
+    "license": "CC0",
+    "tags": "شبكيه retina",
+    "sha256": "38a07f36f27f095e818aea7b96d34202c05176d30253c66733f2e00379e9e0e6",
+    "exclude": "تسويق شبكات"
+  },
+  "photos/cell.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/cell.png",
+    "creator": "Paul Müller, Mirjam Schürmann, Salvatore Girardo, Gheorghe Cojoc, Jochen Guck",
+    "license": "CC0",
+    "tags": "خليه خلايا cell cells",
+    "sha256": "8d23a7fb81f7cc877cd09f330357fc7f595651306e84e17252f6e0a1b3f61515",
+    "exclude": "نحل شمسيه سجن بطاريه هاتف prison solar battery"
+  },
+  "photos/chelsea.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/chelsea.png",
+    "creator": "Stefan van der Walt",
+    "license": "CC0",
+    "tags": "قطه قطط قطتي cat cats kitten",
+    "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+    "exclude": "لم"
+  },
+  "photos/clock_motion.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/clock_motion.png",
+    "creator": "Stefan van der Walt",
+    "license": "Public Domain",
+    "tags": "ساعه ساعات clock clocks",
+    "sha256": "f029226b28b642e80113d86622e9b215ee067a0966feaf5e60604a1e05733955",
+    "exclude": "نصف بعد خلال قبل كل منذ",
+    "requires_any": "ضبابيه طمس مشوشه مشوش تشويش blur blurred"
+  },
+  "photos/hubble_deep_field.jpg": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/hubble_deep_field.jpg",
+    "creator": "NASA, ESA, G. Illingworth, D. Magee, P. Oesch, R. Bouwens and the HUDF09 Team",
+    "license": "Public Domain",
+    "tags": "مجرات هابل galaxies hubble",
+    "sha256": "3a19c5dd8a927a9334bb1229a6d63711b1c0c767fb27e2286e7c84a3e2c2f5f4"
+  },
+  "photos/grass.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/grass.png",
+    "creator": "linolafett",
+    "license": "CC0",
+    "tags": "عشب اعشاب grass lawn",
+    "sha256": "b6b6022426b38936c43a4ac09635cd78af074e90f42ffa8227ac8b7452d39f89"
+  },
+  "photos/gravel.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/gravel.png",
+    "creator": "CC0Textures – Gravel04",
+    "license": "CC0",
+    "tags": "حصي حصيبات gravel pebbles",
+    "sha256": "c48615b451bf1e606fbd72c0aa9f8cc0f068ab7111ef7d93bb9b0f2586440c12"
+  },
+  "photos/microaneurysms.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/microaneurysms.png",
+    "creator": "Andreas Maier",
+    "license": "CC0",
+    "tags": "microaneurysms",
+    "sha256": "a1e1be59aa447f8ce082f7fa809997ab369a2b137cb6c4202abc647c7ccf6456"
   }
 }

@@ -1,7 +1,7 @@
 """Verified local image library for the production pro template.
 
-Only the explicit maintenance command uses the network. Runtime reads the
-checked-in manifest, never a URL or filesystem path supplied by the writer.
+Payload assembly is offline. Optional NGA intake runs in storyboard planning
+and restricts downloads to the checked-in archive, never a writer-provided URL.
 """
 import base64
 import hashlib
@@ -52,18 +52,25 @@ def sync():
 
 def payload(cfg):
     """Pass only the assets in this storyboard to the browser, once per page."""
-    keys = {piece["id"] for beat in cfg.get("_v4_storyboard", {}).get("beats", [])
+    import collage_archive
+    keys = {piece["id"]: piece.get("sha256") for beat in cfg.get("_v4_storyboard", {}).get("beats", [])
             for piece in beat.get("collage", [])}
     if not keys:
         return {}
+    for beat in cfg["_v4_storyboard"]["beats"]:
+        for key in beat.get("paper_design", {}).get("scenery", []):
+            keys.setdefault(key, None)
     entries = catalog()
     result = {}
-    for key in sorted(keys | {TEXTURE}):
+    for key in sorted(set(keys) | {TEXTURE}):
         entry = entries.get(key)
-        if not entry:
-            continue
         try:
-            data = load(key, entry)
+            if entry:
+                data = load(key, entry)
+            elif key.startswith(collage_archive.PREFIX):
+                data = collage_archive.read(key, keys[key])
+            else:
+                continue
         except (ValueError, OSError):
             continue
         mime = "jpeg" if key.endswith(".jpg") else "png"

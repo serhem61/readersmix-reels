@@ -76,6 +76,129 @@ class CollageTests(unittest.TestCase):
                 self.assertIn("cutouts/" + asset + ".png", beat["teaching_intent"]["skills"])
                 self.assertEqual(beat.get("collage_motion") == "dolly", asset == "movie-camera")
 
+    def test_discovery_context_and_motion(self):
+        for text, expected, excluded in (
+            ("قمر صناعي", "satellite", "full-moon"),
+            ("كوكب زحل", "ringed-planet", "globe-showing-europe-africa"),
+            ("رائد الفضاء", "astronaut", "satellite"),
+            ("يراقب رائد الفضاء كوكب زحل", "ringed-planet", "milky-way"),
+            ("رائد أعمال", None, "astronaut"),
+            ("قرص دواء", None, "computer-disk"),
+        ):
+            with self.subTest(text=text):
+                pieces = sample(text)["_v4_storyboard"]["beats"][0].get("collage", [])
+                ids = {p["id"] for p in pieces}
+                self.assertNotIn(f"cutouts/{excluded}.png", ids)
+                if expected:
+                    self.assertIn(f"cutouts/{expected}.png", ids)
+        for text, motion in (("يدور القمر حول الأرض", "orbit"), ("القمر والأرض", None)):
+            self.assertEqual(sample(text)["_v4_storyboard"]["beats"][0].get("collage_motion"), motion)
+
+    def test_meaning_drives_paper_layout_and_attribution(self):
+        for text, layout in (
+            ("التقط المصور صورة", "photographer"),
+            ("تحمل الحمامة رسالة", "flight"),
+            ("افتح الكتاب فتظهر مدينة", "storybook"),
+            ("يرن المنبه", "echo"),
+            ("نفحص الشبكية تحت المجهر", "lens"),
+            ("يرصد هابل المجرات", "launch"),
+        ):
+            with self.subTest(text=text):
+                cfg = sample(text)
+                design = cfg["_v4_storyboard"]["beats"][0]["paper_design"]
+                self.assertEqual(design["layout"], layout)
+                if layout == "flight":
+                    self.assertEqual(set(design["scenery"]), {"cutouts/cloud.png", "cutouts/mountain.png"})
+                    for key in design["scenery"]:
+                        self.assertIn(key, collage.payload(cfg))
+                        self.assertIn(key, [x["title"] for x in cfg["_attributions"]])
+
+    def test_paper_wipe_and_word_reveal_are_seekable(self):
+        cfg = sample()
+        cfg["dur"] = 7
+        cfg.pop("_v4_storyboard")
+        cfg["scenes"] = [
+            {"type": "image", "narr": "التقط المصور صورة", "start": 0, "end": 2},
+            {"type": "image", "narr": "تحمل الحمامة رسالة", "start": 2, "end": 5},
+            {"type": "cta", "narr": "تابعنا", "start": 5, "end": 7}]
+        cfg["_tts"]["words"] = [
+            {"text": word, "start": start, "end": start + .45}
+            for word, start in zip("التقط المصور صورة تحمل الحمامة رسالة".split(),
+                                   (0, .6, 1.3, 2, 2.7, 3.6))]
+        director.plan_storyboard(cfg)
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, cfg)
+            try:
+                poses = []
+                for t in (2.15, 4, 6, 2.15):
+                    page.evaluate("(t)=>setT(t)", t)
+                    clip = page.locator("#v4-slot-curr").evaluate("el=>el.style.clipPath")
+                    if t == 2.15:
+                        self.assertTrue(clip.startswith("polygon("))
+                        poses.append(clip)
+                    else:
+                        self.assertEqual(clip, "")
+                    if t != 6:
+                        opacity = page.locator(".v4-kword").last.evaluate("el=>el.style.opacity")
+                        self.assertEqual(opacity, "1" if t == 4 else "0")
+                self.assertEqual(poses[0], poses[1])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
+    def test_orbit_depth_and_reverse_seek(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("يدور القمر حول الأرض"))
+            try:
+                moon = page.locator('[data-piece="cutouts/full-moon.png"]')
+                earth = page.locator('[data-piece="cutouts/globe-showing-europe-africa.png"]')
+                self.assertGreater(float(earth.evaluate("el=>el.style.opacity")), .5)
+                poses = []
+                for t in (.65, 2.2, .65):
+                    page.evaluate("(t)=>setT(t)", t)
+                    poses.append(moon.evaluate("el=>[el.style.zIndex,el.style.transform]"))
+                self.assertEqual([pose[0] for pose in poses], ["3", "1", "3"])
+                self.assertEqual(poses[0], poses[2])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
+    def test_paper_highlighting_keeps_arabic_type_stable(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("يدور القمر حول الأرض"))
+            try:
+                sizes = set()
+                for t in (.2, 1, 1.6, 2.5):
+                    page.evaluate("(t)=>setT(t)", t)
+                    self.assertFalse(page.evaluate("getTextSafetyBoxes().boxes[0].clipped"))
+                    sizes.add(page.locator("#v4-kinetic-text").evaluate("el=>el.style.fontSize"))
+                self.assertEqual(len(sizes), 1)
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
+    def test_film_uses_decoded_assets_and_resets_on_cta(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample("السينما فن"))
+            try:
+                reel = page.locator(".paper-reel")
+                poses = []
+                for t in (1, 2, 4, 1):
+                    page.evaluate("(t)=>setT(t)", t)
+                    if t == 4:
+                        self.assertEqual(page.locator(".paper-shot").count(), 0)
+                        self.assertFalse(reel.first.is_visible())
+                        continue
+                    self.assertEqual(reel.count(), 2)
+                    self.assertTrue(page.locator(".paper-reel img").evaluate_all(
+                        "els=>els.length>0 && els.every(el=>el.src.startsWith('data:image/') && el.naturalWidth)"))
+                    poses.append(reel.evaluate_all("els=>els.map(el=>el.style.transform)"))
+                self.assertNotEqual(poses[0], poses[1])
+                self.assertEqual(poses[0], poses[2])
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
     def test_first_headline_measured_with_arabic_font(self):
         cfg = sample("باحث في المختبر يفحص العينة تحت المجهر")
         with sync_playwright() as pw:
@@ -83,6 +206,7 @@ class CollageTests(unittest.TestCase):
             try:
                 page.evaluate("document.fonts.ready")
                 initial = page.evaluate("getTextSafetyBoxes().boxes[0]")
+                self.assertFalse(initial["clipped"])
                 self.assertGreaterEqual(initial["y"], 312)
                 self.assertLessEqual(initial["h"], 228)
                 page.evaluate("setT(1); setT(0)")
