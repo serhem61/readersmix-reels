@@ -460,6 +460,8 @@
       const composition = compositionForBeat(beat, bi, p);
       stage.dataset.composition = composition.name;
       kineticWrap.style.top = composition.headlineTop + "px";
+      // Lower headlines share the vertical band with platform action buttons.
+      kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
       const align = composition.name === "journey" || composition.name === "editorial"

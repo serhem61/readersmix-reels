@@ -120,6 +120,9 @@ class CreativeSkillsTests(unittest.TestCase):
                 for i,kind in enumerate(("attention_conflict","recall_comparison")):
                     el = page.locator('#v4-slot-curr [data-composed-scene="'+kind+'"]')
                     page.evaluate("(t)=>setT(t)",i*3+.6)
+                    if kind == "attention_conflict":
+                        right = page.locator("#v4-kinetic-text").evaluate("el => el.getBoundingClientRect().right")
+                        self.assertLessEqual(right, 980)
                     early = el.inner_html()
                     self.assertGreaterEqual(el.locator("[data-asset]").count(),2)
                     page.evaluate("(t)=>setT(t)",i*3+2.4)
