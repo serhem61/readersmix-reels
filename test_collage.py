@@ -1,0 +1,82 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.sync_api import sync_playwright
+
+import collage
+import director
+import engine
+import media
+
+
+def sample(text="القهوة بجوار الكتاب", style="auto"):
+    cfg = {"template": "pro", "style": style, "dur": 5,
+           "scenes": [{"type": "image", "narr": text, "start": 0, "end": 3},
+                      {"type": "cta", "narr": "تابعنا", "start": 3, "end": 5}],
+           "_tts": {"words": [{"text": "القهوة", "start": .1, "end": .7},
+                              {"text": "الكتاب", "start": 1.5, "end": 2.6}]}}
+    director.plan_storyboard(cfg)
+    return cfg
+
+
+class CollageTests(unittest.TestCase):
+    def test_catalog_is_complete_and_verified(self):
+        with patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network")):
+            collage.sync()
+        for key, entry in collage.catalog().items():
+            self.assertTrue(entry["creator"])
+            self.assertTrue(entry["source"].startswith("https://raw.githubusercontent.com/"))
+            with self.assertRaises(ValueError):
+                collage.verified(key, entry, b"broken")
+        for license_name in ("unknown", "CC BY-NC"):
+            with self.assertRaises(ValueError):
+                collage.load(key, dict(entry, license=license_name))
+
+    def test_timing_credits_and_fallback(self):
+        cfg = sample()
+        first, end = cfg["_v4_storyboard"]["beats"]
+        self.assertEqual(first["collage"], [{"id": "photos/coffee.png", "at": .1},
+                                            {"id": "cutouts/open-book.png", "at": 1.5}])
+        self.assertNotIn("collage", end)
+        self.assertEqual(len(collage.payload(cfg)), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "credits"
+            media.write_attribution(cfg["_attributions"], path)
+            for phrase in ("Rachel Michetti", "Microsoft Corporation", "Daniel Eden", "zoomIn.css"):
+                self.assertIn(phrase, path.read_text())
+        for case in (sample(style="cinematic_dark"), sample("الهاتف يشتت قراءة الكتاب"),
+                     sample("بدون قهوة"), sample("فكرة", "animated_characters")):
+            self.assertFalse(collage.payload(case))
+        with patch.object(collage, "load", side_effect=OSError):
+            self.assertFalse(collage.payload(sample()))
+
+    def test_pro_camera_and_reverse_seek(self):
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, sample())
+            try:
+                previous = None
+                for t in (.7, 1.67, 3.2, 4, 1.67):
+                    page.evaluate("(t)=>setT(t)", t)
+                    if t == .7:
+                        self.assertEqual(page.locator(".paper-detail").evaluate("el=>el.style.opacity"), "0")
+                    if t == 1.67:
+                        pose = page.locator(".paper-world *").evaluate_all(
+                            "els => els.map(el => [getComputedStyle(el).transform, getComputedStyle(el).opacity])")
+                        frame = Image.open(io.BytesIO(page.screenshot()))
+                        if previous is not None:
+                            self.assertEqual(previous[0], pose)
+                            # Chromium can re-rasterize antialiased edges after remounting.
+                            diff = ImageChops.difference(previous[1], frame)
+                            self.assertLess(max(ImageStat.Stat(diff).mean), 1)
+                        previous = pose, frame
+                        self.assertEqual(page.locator(".paper-detail img").evaluate(
+                            "el=>getComputedStyle(el).animationName"), "zoomIn")
+                    if t == 4:
+                        self.assertEqual(page.locator(".paper-world").count(), 0)
+                self.assertFalse(errors)
+            finally:
+                browser.close()

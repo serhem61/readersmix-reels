@@ -1594,10 +1594,11 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
             has_verified_quantity=bool(extract_script_numbers(narr)),
         )
 
-    from creative_brain import educational_intent
+    from creative_brain import educational_intent, plan_collage
     for index, beat in enumerate(beats):
         beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 
+    plan_collage(cfg, beats)
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )

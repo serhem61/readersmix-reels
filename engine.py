@@ -51,7 +51,7 @@ def compute_cache_hash(cfg, tmpl_name):
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/collage.js", "assets/collage/motion/zoomIn.css", "assets/collage/motion/rotateInDownLeft.css", "collage.py", "assets/collage/catalog.json", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
     ):
@@ -87,8 +87,7 @@ def prepare_config(cfg_path, run_voice=True):
         cfg["music"] = str(mp)
 
     need_tts = bool(run_voice and cfg.get("voice_tts") and not cfg.get("voice"))
-    # The current pro.html uses only procedural SVG/Canvas and never reads
-    # scene image_uri. Stock search/download/grading cannot affect its frames.
+    # The pro storyboard selects verified local pieces after narration timing.
     if need_tts:
         tts_res = tts.synthesize_scenes(cfg, ROOT / ".cache")
         if tts_res:
@@ -131,7 +130,9 @@ def _open_page(p, cfg):
     console_errors = []
     pg.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
     pg.on("pageerror", lambda err: console_errors.append(str(err)))
-    pg.add_init_script("window.CFG=" + json.dumps(cfg, ensure_ascii=False))
+    import collage
+    view = {**cfg, "_pieces": collage.payload(cfg)} if cfg["template"] == "pro" else cfg
+    pg.add_init_script("window.CFG=" + json.dumps(view, ensure_ascii=False))
     pg.goto((ROOT / "templates" / f"{cfg['template']}.html").as_uri())
     pg.wait_for_function("window.READY===true", timeout=20000)
     tm = pg.evaluate("window.TIMING||null")

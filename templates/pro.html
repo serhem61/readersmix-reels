@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=1080, initial-scale=1">
 <title>Readers Mix Reel v4</title>
 <link rel="stylesheet" href="v4_world.css">
+<link rel="stylesheet" href="../assets/collage/motion/zoomIn.css">
+<link rel="stylesheet" href="../assets/collage/motion/rotateInDownLeft.css">
 </head>
 <body>
 <div id="v4-stage">
@@ -54,6 +56,7 @@
 <script src="geo_assets.js"></script>
 <script src="scene_composer.js"></script>
 <script src="v4_metaphors.js"></script>
+<script src="collage.js"></script>
 <script src="v4_world.js"></script>
 <script src="anim_engine.js"></script>
 <script>
@@ -125,11 +128,7 @@
     window.READY = true;
   }
 
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(boot, boot);
-  } else {
-    boot();
-  }
+  Promise.all([document.fonts?.ready, window.RMCollage.preload(CFG._pieces)]).then(boot);
 })();
 </script>
 </body>

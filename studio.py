@@ -7,6 +7,7 @@ import math
 import re
 from pathlib import Path
 
+import collage
 import director
 import styles
 
@@ -40,6 +41,7 @@ def preview_config(cfg):
     director.plan_storyboard(cfg)
     # Keep the output scoped to rendering. Do not embed job or voice settings.
     view = {key: cfg[key] for key in ("resolved_style", "_v4_storyboard", "captions") if key in cfg}
+    view["_pieces"] = collage.payload(cfg)
     view["dur"] = cursor
     view["scenes"] = [
         {k: sc[k] for k in ("start", "end", "animation", "_use_animation") if k in sc}
@@ -62,6 +64,9 @@ def build(cfg):
         path = f"fonts/{name}.ttf"
         css = css.replace("../" + path, asset(path, "font/ttf"))
     page = page.replace('<link rel="stylesheet" href="v4_world.css">', f"<style>{css}</style>")
+    for name in ("zoomIn", "rotateInDownLeft"):
+        path = f"assets/collage/motion/{name}.css"
+        page = page.replace(f"../{path}", asset(path, "text/css"))
     page = re.sub(r'src="([\w-]+\.js)"', lambda m: 'src="' + asset(
         'templates/' + m[1], 'text/javascript') + '"', page)
     logo = asset("lib/readersmix-logo.svg", "image/svg+xml")
