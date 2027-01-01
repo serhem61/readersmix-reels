@@ -327,3 +327,23 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
 }
 /* Keep a stable raster scale across worker start frames and reverse seeks. */
 .paper-world img { will-change:transform; }
+
+/* The pro template and offline studio both load the official tokens. */
+.paper-world[data-polarity="ink"] { --stock:var(--brand-bg-mid); --sun:var(--brand-green); --mat:var(--brand-chalk); }
+.paper-world[data-polarity="chalk"] { --stock:var(--brand-chalk); --sun:var(--brand-green-dark); --mat:var(--brand-ink); }
+.paper-world[data-polarity="deep"] { --stock:var(--brand-bg-deep); --sun:var(--brand-bg-top); --mat:var(--brand-dim); }
+.paper-world[data-polarity="accent"] { --stock:var(--brand-green); --sun:var(--brand-ink); --mat:var(--brand-chalk); }
+.paper-world[data-polarity="mid"] { --stock:var(--brand-bg-top); --sun:var(--brand-green-mid); --mat:var(--brand-dim); }
+.paper-world[data-polarity]::before {
+  content:""; position:absolute; inset:1% -8% 2%; background:var(--stock);
+  clip-path:polygon(0 5%,12% 2%,27% 4%,43% 1%,62% 3%,79% 0,100% 4%,100% 94%,80% 97%,67% 95%,52% 100%,29% 97%,14% 99%,0 96%);
+}
+.paper-world[data-polarity="accent"]::before { inset:10% 2%; transform:rotate(-6deg); }
+.paper-world[data-polarity] .paper-sun { background:var(--sun); outline-color:var(--mat); }
+.paper-world[data-polarity] .paper-print { background:var(--mat); }
+.paper-world[data-polarity] .paper-strip {
+  background:repeating-linear-gradient(135deg,var(--mat) 0 8px,var(--sun) 8px 20px);
+}
+.paper-transition {
+  position:absolute; inset:510px 0 550px; z-index:18; pointer-events:none;
+}

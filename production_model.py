@@ -115,6 +115,7 @@ class Scene:
     visual_goal: str = ""
     style_hint: str = "editorial"
     camera: dict[str, Any] = field(default_factory=dict)
+    art_direction: dict[str, Any] = field(default_factory=dict)
     tracks: list[Track] = field(default_factory=list)
     capabilities: list[str] = field(default_factory=list)
 
@@ -271,7 +272,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             b_end = b_start + max(0.2, b_dur)
         t_cursor = b_end
         role = str(beat.get("role") or ("hook" if idx == 0 else "develop"))
-        narration = str(beat.get("text") or beat.get("narration") or beat.get("line") or "").strip()
+        narration = str(beat.get("text_span") or beat.get("narr") or beat.get("text") or beat.get("narration") or beat.get("line") or "").strip()
         visual_goal = str(beat.get("visual") or beat.get("metaphor") or beat.get("kind") or "editorial")
 
         vis_layers: list[Layer] = [
@@ -283,6 +284,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                 continue
             aid = str(piece["id"])
             asset_refs.append(aid)
+            at = max(b_start, min(b_end, float(piece.get("at", b_start))))
             assets.setdefault(aid, {"id": aid, "source_library": "assets/collage", "verified": True})
             vis_layers.append(Layer(
                 id=f"s{idx}_cut_{p_idx}",
@@ -295,8 +297,8 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                 shadow=0.9,
                 asset_id=aid,
                 keyframes=[
-                    Keyframe(t=b_start, prop="scale", value=0.88, easing="back_out"),
-                    Keyframe(t=min(b_end, b_start + 0.45), prop="scale", value=float(piece.get("scale", 1.0)), easing="cubic_out"),
+                    Keyframe(t=at, prop="scale", value=0.88, easing="back_out"),
+                    Keyframe(t=min(b_end, at + 0.34), prop="scale", value=float(piece.get("scale", 1.0)), easing="cubic_out"),
                 ],
             ))
 
@@ -326,7 +328,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                     capability_id="data.collage_cutout" if asset_refs else "fx.editorial_card",
                     label=visual_goal,
                     layers=vis_layers,
-                    transition_in="tear" if idx > 0 and idx % 2 == 1 else ("iris" if idx > 0 else "cut"),
+                    transition_in=(beat.get("art_direction") or {}).get("transition", "cut"),
                     asset_refs=asset_refs,
                 )],
             ),
@@ -355,6 +357,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             narration=narration,
             visual_goal=visual_goal,
             style_hint=str((beat.get("art_direction") or {}).get("polarity") or cfg.get("style") or "editorial"),
+            art_direction=dict(beat.get("art_direction") or {}),
             camera={
                 "move": (beat.get("art_direction") or {}).get("camera_move", "push_in"),
                 "zoom_start": 1.0,
@@ -408,7 +411,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             id="sfx",
             type="audio",
             exclusive=False,
-            muted=(str(cfg.get("sfx") or "soft").lower() in {"none", "off", "0"}),
+            muted=(str(cfg.get("sfx", "soft")).lower() in {"none", "off", "0", "false"}),
             gain_db=-12.0,
         ),
     ]

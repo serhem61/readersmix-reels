@@ -116,5 +116,62 @@
     state.strip.style.transform = `translateX(${sign * (38 - 76 * p)}px) rotate(${sign * (layoutName === "hero_center" ? -2 : -3.5)}deg)`;
     return true;
   }
-  global.RMCollage = {preload, available, paint};
+  // Absolute-time masks cover the incoming illustration; the moving paper edge
+  // also crosses editorial/canvas beats where the camera slots are hidden.
+  function transition(stage, prev, curr, beat, u) {
+    const kind = beat.art_direction?.transition;
+    let veil = stage.querySelector(".paper-transition");
+    curr.style.clipPath = "";
+    if (!kind || kind === "cut" || u >= 1) {
+      if (veil) veil.hidden = true;
+      return;
+    }
+    if (!veil) veil = layer(stage, "transition");
+    veil.hidden = false;
+    veil.dataset.kind = kind;
+    const p = u*u*(3-2*u);
+    const x = 115-130*p;
+    const y = -15+130*p;
+    let mask, seam;
+    switch (kind) {
+      case "iris":
+        mask = `circle(${100*p}% at 50% 50%)`;
+        seam = `radial-gradient(circle closest-side, transparent ${190*p}%, var(--brand-green) ${190*p}% ${190*p+4}%, var(--brand-chalk) ${190*p+4}% ${190*p+7}%, transparent ${190*p+7}%)`;
+        break;
+      case "ribbon":
+        mask = `polygon(0 0,100% 0,100% ${y-12}%,0 ${y+12}%)`;
+        seam = `linear-gradient(166deg, transparent ${y-6}%, var(--brand-chalk) ${y-6}% ${y-5}%, var(--brand-bg-top) ${y-5}% ${y+4}%, var(--brand-green) ${y+4}% ${y+5}%, transparent ${y+5}%)`;
+        break;
+      case "stamps": {
+        const steps = [0,1,2,3,4].map(i => Math.round(100*clamp(p*1.6-i*.15)));
+        mask = "polygon(0 0," + steps.map((a,i) => `${a}% ${20*i}%,${a}% ${20*i+20}%`).join(",") + ",0 100%)";
+        seam = steps.map((a,i) => `radial-gradient(circle at ${a}% ${i*20+10}%,var(--brand-ink) 0 4%,var(--brand-green) 4% 5%,var(--brand-chalk) 5% 6%,transparent 6%)`).join(",");
+        break;
+      }
+      case "wipe_rtl":
+        mask = `inset(0 0 0 ${x}%)`;
+        seam = `linear-gradient(to right,transparent ${x-2}%, var(--brand-chalk) ${x-2}% ${x}%,var(--brand-green) ${x}% ${x+3}%,transparent ${x+3}%)`;
+        break;
+      case "tear": {
+        const points = [2,-1,1,-3,0,-1,2,0,3,-1,2];
+        const edge = points.map((a,i) => `${10*i}% ${a+y}%`);
+        mask = `polygon(0 0, ${edge.join(",")}, 100% 0)`;
+        const back = points.map((a,i) => `${10*i}% ${a+y+3+i%2}%`).reverse();
+        veil.style.clipPath = `polygon(${edge.concat(back).join(",")})`;
+        seam = "var(--brand-chalk)";
+        break;
+      }
+      default: veil.hidden = true; return;
+    }
+    if (kind !== "tear") veil.style.clipPath = "";
+    veil.style.background = seam;
+    veil.style.opacity = clamp(Math.min(u,1-u)*5);
+    if (prev.style.display !== "none") {
+      curr.style.clipPath = mask;
+      curr.style.opacity = "1";
+      prev.style.opacity = 1-p;
+    }
+  }
+
+  global.RMCollage = {preload, available, paint, transition};
 })(window);
