@@ -1,462 +1,62 @@
-name: Render Readers Mix Reel
-
-run-name: "Reel ${{ inputs.job_id || github.run_id }}"
-
+name: Android live delivery QA
+run-name: Android live delivery QA
 on:
   workflow_dispatch:
     inputs:
-      job_id:
-        description: "Unique job identifier (e.g. rm-20261230-143000-a1b2)"
-        required: true
-        default: "manual-reel"
-        type: string
-      mode:
-        description: "Generation mode: topic (AI writes full reel) or config (manual JSON)"
-        required: false
-        default: "config"
-        type: choice
-        options:
-          - topic
-          - config
-      topic:
-        description: "Topic title in Arabic (used when mode=topic)"
+      existing:
+        description: Existing job id for download retry only
         required: false
         default: ""
-        type: string
-      goal:
-        description: "Optional goal/tone (auto, tips, educational, motivational, story, myth, comparison, book)"
-        required: false
-        default: "auto"
-        type: string
-      duration:
-        description: "Target duration (short ~25s or medium ~40s)"
-        required: false
-        default: "medium"
-        type: string
-      voice:
-        description: "Voice: pro (natural Gemini Arabic), clone (صوتي المستنسخ), or Edge-TTS voice ID"
-        required: false
-        default: "pro"
-        type: string
-      music:
-        description: "Background music mode (auto, cinematic, ambient, lofi, pad, upbeat, tension, off)"
-        required: false
-        default: "cinematic"
-        type: string
-      style:
-        description: "Visual style pack (auto, cinematic_dark, bold_kinetic, minimal_editorial, split_story, notebook_card, news_tech, animated_characters)"
-        required: false
-        default: "auto"
-        type: string
-      config_b64:
-        description: "Base64-encoded JSON reel configuration (used when mode=config)"
-        required: false
-        default: ""
-        type: string
-      config_path:
-        description: "Fallback path to existing JSON config in repo (if config_b64 is empty)"
-        required: false
-        default: "configs/pro-habits.json"
-        type: string
-      no_strict_qc:
-        description: "Continue even if layout/audio QC reports warnings"
-        required: false
-        default: false
-        type: boolean
-  push:
-    paths:
-      - "jobs/*.json"
-
 permissions:
-  contents: write
-  actions: read
-
+  actions: write
+  contents: read
 jobs:
-  render:
+  android:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          # Depth 2 so push-triggered runs can diff HEAD~1..HEAD for jobs/*.json
-          fetch-depth: 2
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-java@v4
         with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: "requirements.txt"
-
-      - name: Cache apt packages (emoji font, fluidsynth, Chromium libs)
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: ~/apt-cache/archives/*.deb
-          key: apt-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v2
-          fail-on-cache-miss: false
-
-      - name: Cache engine media & TTS cache
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: .cache
-          key: rmr-cache-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: |
-            rmr-cache-${{ runner.os }}-
-
-      - name: Cache Playwright Chromium
-        id: pw-cache
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
-          fail-on-cache-miss: false
-
-      - name: Install Python requirements
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle*
+      - name: Boot disposable Android emulator
         run: |
-          pip install -q -r requirements.txt
-
-      - name: Install system dependencies & Playwright Chromium
-        env:
-          INPUT_MUSIC: ${{ inputs.music }}
-          INPUT_STYLE: ${{ inputs.style }}
-          PW_CACHE_HIT: ${{ steps.pw-cache.outputs.cache-hit }}
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          export PATH=$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          image='system-images;android-31;default;x86_64'
+          sdkmanager --install "emulator" "$image" >/tmp/sdk.log 2>&1 || { echo "::error::$(tail -c 350 /tmp/sdk.log)"; exit 1; }
+          echo no | avdmanager create avd -n qa -k "$image" --force
+          nohup emulator -avd qa -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 > /tmp/emu.log 2>&1 </dev/null &
+          timeout 180 adb wait-for-device || { echo "::error::$(tail -c 300 /tmp/emu.log)"; exit 1; }
+      - name: Build debug app and temporary on-device test
+        working-directory: android
         run: |
-          mkdir -p ~/apt-cache/archives/partial
-          sudo chmod -R a+rwX ~/apt-cache
-          printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\nDir::Cache::archives "%s/apt-cache/archives";\n' "$HOME" | sudo tee /etc/apt/apt.conf.d/01keep-debs >/dev/null
-          PKGS="fonts-noto-color-emoji"
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            PKGS="$PKGS ffmpeg"
-          fi
-          case "${INPUT_MUSIC:-lofi}" in
-            off|synth) ;;
-            *) PKGS="$PKGS fluidsynth fluid-soundfont-gm" ;;
-          esac
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends $PKGS
-          # The cache key only hashes requirements.txt (playwright>=1.45 is unpinned), so a newer
-          # Playwright may expect a Chromium build that is not in the restored cache. Verify it.
-          PW_OK=0
-          PW_DEPS=0
-          if [ "$PW_CACHE_HIT" = "true" ]; then
-            # Install shared libraries first, so the launch test reflects the cached browser itself.
-            sudo env "PATH=$PATH" python -m playwright install-deps chromium >/dev/null
-            PW_DEPS=1
-            if timeout 20s python - <<'PYCHK'
-          import sys
-          from playwright.sync_api import sync_playwright
-          try:
-              with sync_playwright() as p:
-                  b = p.chromium.launch(
-                      headless=True, timeout=10000,
-                      args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"],
-                  )
-                  b.close()
-          except Exception as e:
-              print(f"Cached Chromium launch failed: {e}", file=sys.stderr)
-              sys.exit(1)
-          PYCHK
-            then
-              PW_OK=1
-            else
-              echo "Cached Chromium is missing or failed to launch; reinstalling."
-            fi
-          fi
-          if [ "$PW_OK" != "1" ]; then
-            if [ "$PW_DEPS" = "1" ]; then
-              # Replace a cached browser that exists but cannot launch.
-              python -m playwright install --force chromium
-            else
-              sudo env "PATH=$PATH" python -m playwright install-deps chromium
-              python -m playwright install chromium
-            fi
-          fi
-          # apt creates root-only partial/ and lock; make saved .deb files readable by the cache step
-          sudo chmod -R a+rX "$HOME/apt-cache" || true
-
-      # Full regression tests run in tests.yml; production keeps its per-reel QC.
-      - name: Prepare, write (if topic mode) & validate reel config
-        env:
-          INPUT_JOB_ID: ${{ inputs.job_id }}
-          INPUT_MODE: ${{ inputs.mode }}
-          INPUT_TOPIC: ${{ inputs.topic }}
-          INPUT_GOAL: ${{ inputs.goal }}
-          INPUT_DURATION: ${{ inputs.duration }}
-          INPUT_VOICE: ${{ inputs.voice }}
-          INPUT_MUSIC: ${{ inputs.music }}
-          INPUT_STYLE: ${{ inputs.style }}
-          INPUT_CONFIG_B64: ${{ inputs.config_b64 }}
-          INPUT_CONFIG_PATH: ${{ inputs.config_path }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_API_URL: ${{ vars.LLM_API_URL }}
-          LLM_MODEL: ${{ vars.LLM_MODEL }}
-        run: |
-          python - <<'PY'
-          import base64, json, os, re, subprocess, sys
-          from pathlib import Path
-          import validate
-          import writer
-
-          event = os.environ.get("GITHUB_EVENT_NAME", "")
-          job_id = (os.environ.get("INPUT_JOB_ID") or "").strip()
-          mode = (os.environ.get("INPUT_MODE") or "config").strip().lower()
-          topic = (os.environ.get("INPUT_TOPIC") or "").strip()
-          goal = (os.environ.get("INPUT_GOAL") or "auto").strip()
-          duration = (os.environ.get("INPUT_DURATION") or "medium").strip()
-          voice = (os.environ.get("INPUT_VOICE") or "pro").strip()
-          music = (os.environ.get("INPUT_MUSIC") or "cinematic").strip()
-          style_in = (os.environ.get("INPUT_STYLE") or "auto").strip()
-          cfg_b64 = (os.environ.get("INPUT_CONFIG_B64") or "").strip()
-          cfg_path_in = (os.environ.get("INPUT_CONFIG_PATH") or "configs/pro-habits.json").strip()
-
-          Path("jobs").mkdir(exist_ok=True)
-          script_file = Path("jobs") / "script.txt"
-
-          if mode == "topic" or (topic and not cfg_b64):
-              safe_id = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or "reel").strip("-") or "reel"
-              cfg_file = Path("jobs") / f"{safe_id}.json"
-              script_file = Path("jobs") / f"{safe_id}_script.txt"
-              rc = writer.main([
-                  "--topic", topic,
-                  "--goal", goal or "auto",
-                  "--duration", writer.normalize_duration(duration),
-                  "--voice", voice or "pro",
-                  "--music", music or "cinematic",
-                  "--style", style_in or "auto",
-                  "--job-id", safe_id,
-                  "--out-config", str(cfg_file),
-                  "--out-script", str(script_file),
-              ])
-              if rc != 0:
-                  sys.exit(rc)
-              cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-              vlow = (voice or "").strip().lower()
-              if vlow == "clone":
-                  cfg["voice_tts"] = "clone"
-              elif vlow in ("pro", "gemini", "gemini-pro", "gemini-tts", "natural", "احترافي"):
-                  cfg["voice_tts"] = "pro"
-              # Propagate voice_style from config_b64 for clone, pro (Gemini), and edge-tts
-              if cfg_b64:
-                  try:
-                      extra = json.loads(base64.b64decode(cfg_b64).decode("utf-8"))
-                      style = str(extra.get("voice_style", "")).strip().lower() if isinstance(extra, dict) else ""
-                      if style in ("excited", "calm", "neutral"):
-                          cfg["voice_style"] = style
-                          print(f"Voice style: {style}")
-                      vis_style = str(extra.get("style", "")).strip() if isinstance(extra, dict) else ""
-                      if vis_style and vis_style.lower() != "auto":
-                          cfg["style"] = vis_style
-                          print(f"Visual style override from config_b64: {vis_style}")
-                  except Exception as e:
-                      print(f"Ignoring config_b64 in topic mode ({e}); using default voice style.")
-              cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-              job_id = safe_id
-          elif cfg_b64:
-              raw_bytes = base64.b64decode(cfg_b64)
-              cfg = json.loads(raw_bytes.decode("utf-8"))
-              safe_id = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or cfg.get("name") or "reel").strip("-") or "reel"
-              cfg["name"] = safe_id
-              if (voice or "").strip().lower() == "clone":
-                  cfg["voice_tts"] = "clone"
-              if style_in and style_in.lower() != "auto":
-                  cfg["style"] = style_in
-              cfg_file = Path("jobs") / f"{safe_id}.json"
-              cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-              script_file = Path("jobs") / f"{safe_id}_script.txt"
-              script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
-              job_id = safe_id
-          elif event == "push":
-              try:
-                  changed = subprocess.check_output(
-                      ["git", "diff", "--name-only", "HEAD~1", "HEAD", "--", "jobs/*.json"],
-                      text=True, stderr=subprocess.DEVNULL,
-                  ).strip().splitlines()
-              except (subprocess.CalledProcessError, OSError) as e:
-                  print(f"Could not diff HEAD~1..HEAD ({e}); falling back to jobs/*.json listing.")
-                  changed = []
-              if not changed:
-                  changed = sorted(str(p) for p in Path("jobs").glob("*.json"))
-              if not changed:
-                  print("No job JSON found in jobs/", file=sys.stderr)
-                  sys.exit(1)
-              cfg_file = Path(changed[-1])
-              cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-              if (voice or "").strip().lower() == "clone":
-                  cfg["voice_tts"] = "clone"
-                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-              job_id = re.sub(r"[^a-zA-Z0-9_-]", "-", cfg.get("name") or cfg_file.stem).strip("-") or "reel"
-              script_file = Path("jobs") / f"{job_id}_script.txt"
-              script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
-          else:
-              cfg_file = Path(cfg_path_in)
-              if not cfg_file.exists():
-                  print(f"Config not found: {cfg_file}", file=sys.stderr)
-                  sys.exit(1)
-              cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-              job_id = re.sub(r"[^a-zA-Z0-9_-]", "-", job_id or cfg.get("name") or cfg_file.stem).strip("-") or "reel"
-              if (voice or "").strip().lower() == "clone":
-                  cfg["voice_tts"] = "clone"
-                  cfg_file = Path("jobs") / f"{job_id}.json"
-                  cfg_file.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-              script_file = Path("jobs") / f"{job_id}_script.txt"
-              script_file.write_text(writer.format_script_text(cfg), encoding="utf-8")
-
-          validate.assert_valid_config(cfg, cfg_path=cfg_file, root_dir=Path.cwd())
-          reel_name = cfg["name"]
-          print(f"Validated config: job_id={job_id}, reel_name={reel_name}, file={cfg_file}")
-
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as envf:
-              envf.write(f"JOB_ID={job_id}\n")
-              envf.write(f"REEL_NAME={reel_name}\n")
-              envf.write(f"CONFIG_FILE={cfg_file}\n")
-              envf.write(f"SCRIPT_FILE={script_file}\n")
-          PY
-
-      - name: Render reel with engine v5 (parallel + natural voice)
-        env:
-          NO_STRICT_QC: "true"
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
-          RMR_RENDER_WORKERS: "4"
-          VOICE_REF_B64: ${{ secrets.VOICE_REF_B64 }}
-          VOICE_REF_TEXT: ${{ secrets.VOICE_REF_TEXT }}
-          PYTHONUNBUFFERED: "1"
-          VOXCPM_DEMO_BUDGET_S: "150"
-          VOXCPM_DEMO_CALL_TIMEOUT_S: "75"
-          RMR_CLONE_TIMEOUT_S: "180"
-        run: |
-          python engine.py "$CONFIG_FILE" --no-strict-qc
-
-      - name: Package outputs (MP4, cover, caption, script, config, metadata)
-        run: |
-          python - <<'PY'
-          import json, os, shutil
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          job_id = os.environ["JOB_ID"]
-          reel_name = os.environ["REEL_NAME"]
-          cfg_file = Path(os.environ["CONFIG_FILE"])
-          script_file = Path(os.environ.get("SCRIPT_FILE", ""))
-          out_dir = Path("out") / reel_name
-          dist = Path("dist_out")
-          dist.mkdir(parents=True, exist_ok=True)
-
-          mp4_src = out_dir / f"{reel_name}.mp4"
-          if not mp4_src.exists():
-              raise FileNotFoundError(f"Rendered MP4 not found at {mp4_src}")
-
-          import qc
-          playable, detail = qc.mp4_is_playable(mp4_src)
-          if not playable:
-              raise RuntimeError(f"Rendered MP4 is corrupt or incomplete: {detail}")
-
-          mp4_dst = dist / f"{job_id}.mp4"
-          shutil.copy2(mp4_src, mp4_dst)
-
-          for fname in ("cover.png", "caption.txt", "publish.json", "qc_report.txt", "ATTRIBUTION.txt", "result.json"):
-              src = out_dir / fname
-              if src.exists():
-                  shutil.copy2(src, dist / fname)
-
-          shutil.copy2(cfg_file, dist / "config.json")
-          if script_file.exists():
-              shutil.copy2(script_file, dist / "script.txt")
-
-          cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-          caption_text = (dist / "caption.txt").read_text(encoding="utf-8") if (dist / "caption.txt").exists() else ""
-          script_text = (dist / "script.txt").read_text(encoding="utf-8") if (dist / "script.txt").exists() else ""
-          title = cfg.get("title") or (cfg.get("scenes", [{}])[0].get("title") if cfg.get("scenes") else job_id)
-          result = {}
-          result_path = out_dir / "result.json"
-          if result_path.exists():
-              result = json.loads(result_path.read_text(encoding="utf-8"))
-          qc_warnings = result.get("qc_warnings") or []
-          if not qc_warnings and (dist / "qc_report.txt").exists():
-              for line in (dist / "qc_report.txt").read_text(encoding="utf-8").splitlines():
-                  if line.startswith("[FAIL]") or line.startswith("[WARN]"):
-                      qc_warnings.append({"detail": line})
-
-          meta = {
-              "job_id": job_id,
-              "name": reel_name,
-              "title": title,
-              "inferred_goal": cfg.get("inferred_goal", ""),
-              "created_at": datetime.now(timezone.utc).isoformat(),
-              "size_bytes": mp4_dst.stat().st_size,
-              "caption": caption_text,
-              "script": script_text,
-              "voice_engine": result.get("voice_engine") or "",
-              "voice_style": result.get("voice_style") or cfg.get("voice_style") or "",
-              "style": cfg.get("resolved_style") or cfg.get("style") or "auto",
-              "qc_warnings": qc_warnings,
-              "qc_advisory": True,
-              "qc_repair": result.get("qc_repair") or {},
-              "stage_timings_s": result.get("stage_timings_s") or {},
-          }
-          # Publishing pack (TITLE / CAPTION / HASHTAGS). Existing fields above are kept unchanged.
-          publish = {}
-          publish_path = out_dir / "publish.json"
-          if publish_path.exists():
-              try:
-                  publish = json.loads(publish_path.read_text(encoding="utf-8"))
-              except Exception:
-                  publish = {}
-          if not publish.get("publish_title"):
-              try:
-                  import caption_pack
-                  parsed = caption_pack.parse_pack(caption_text)
-                  if parsed and not parsed.get("prose"):
-                      publish = {
-                          "publish_title": parsed["title"],
-                          "publish_caption": parsed["caption"],
-                          "publish_hashtags": caption_pack._split_tags(parsed["hashtags_text"]),
-                          "publish_pack": caption_text,
-                          "publish_source": "caption.txt",
-                      }
-              except Exception as e:
-                  print(f"publish pack fields skipped: {e}")
-          for key in ("publish_title", "publish_caption", "publish_hashtags", "publish_pack", "publish_source"):
-              if key in publish:
-                  meta[key] = publish[key]
-          (dist / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-          (dist / "result.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-          print("Packaged:", sorted(p.name for p in dist.iterdir()))
-          PY
-
-      - name: Publish GitHub Release for phone download
+          mkdir -p app/src/androidTest/java/com/readersmix/reels
+          cp ../Live.kt app/src/androidTest/java/com/readersmix/reels/
+          sed -i '/defaultConfig {/a\        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"' app/build.gradle.kts
+          echo 'dependencies { androidTestImplementation("androidx.test:runner:1.5.2"); androidTestImplementation("junit:junit:4.13.2") }' >>app/build.gradle.kts
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest >/tmp/compile.log 2>&1 || { grep -E '^e:|^> |^Execution failed' /tmp/compile.log | head -6 | while read -r line; do echo "::error::$line"; done; exit 1; }
+          adb shell getprop sys.boot_completed
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Dispatch on main and save released video in Android MediaStore
         env:
           GH_TOKEN: ${{ github.token }}
+          EXISTING: ${{ inputs.existing }}
         run: |
-          TAG="job-${JOB_ID}"
-          NOTES_FILE="dist_out/caption.txt"
-          if [ ! -f "$NOTES_FILE" ]; then
-            echo "Readers Mix Reel: ${JOB_ID}" > dist_out/notes.txt
-            NOTES_FILE="dist_out/notes.txt"
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # Same job_id re-run: replace assets in place. Never delete the previous release first,
-            # so a failed upload cannot lose the earlier reel.
-            gh release upload "$TAG" dist_out/* --clobber
-            gh release edit "$TAG" --title "Reel ${JOB_ID}" --notes-file "$NOTES_FILE" || true
-          else
-            gh release create "$TAG" dist_out/* \
-              --title "Reel ${JOB_ID}" \
-              --notes-file "$NOTES_FILE"
-          fi
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: reel-${{ env.JOB_ID }}
-          path: dist_out/
-          compression-level: 0
-          retention-days: 3
+          set -eu
+          pkg=com.readersmix.reels.debug
+          id=${EXISTING:-rm-live-$GITHUB_RUN_ID}
+          [[ "$id" =~ ^rm-live-[0-9]+$ ]]
+          echo "::notice::Job $id"
+          printf '%s' "$GH_TOKEN" | adb shell -T run-as "$pkg" sh -c "'cat > liveauth'"
+          adb shell am instrument -w -e job "$id" -e existing "${EXISTING:-no}" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee /tmp/qa
+          adb shell run-as "$pkg" rm -f liveauth
+          adb logcat -d -s RMDelivery:I | tail -10 | while read -r line; do echo "::notice::$line"; done
+          grep -F 'OK (1 test)' /tmp/qa || { grep -E 'Error|Exception|INSTRUMENTATION_FAILED' /tmp/qa | head -3 | while read -r line;do echo "::error::$line";done; exit 1; }
