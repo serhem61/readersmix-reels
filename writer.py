@@ -34,7 +34,7 @@ import styles
 import validate
 
 VALID_TRANSITIONS = ["cut", "zoom_blur", "zoom_punch", "whip_left", "whip_right", "flash", "light_leak", "fade_color", "mask_wipe", "glitch"]
-VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off", "auto"}
+VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off", "none", "auto"}
 
 GOAL_LABELS_AR = {
     "auto": "تلقائي (يحدّده المحرك حسب العنوان)",

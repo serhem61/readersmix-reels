@@ -163,7 +163,10 @@
       } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && sfx.length) {
         // Honour the director's decision to suppress a cue. Never add a
         // second automatic transition sound on top of the chosen effect.
-        add(sfx[0], t0 + Math.min(0.14, d * 0.25));
+        const tear = b.art_direction?.transition === "tear" && sfx[0] === "whoosh";
+        const reveal = Number(b.collage?.[1]?.at);
+        const timedPop = sfx[0] === "pop" && reveal > t0 && reveal < t0+d-.08;
+        add(tear ? "paper" : sfx[0], timedPop ? reveal : t0 + Math.min(0.14, d * 0.25));
       }
     });
     return ev.sort((a, b) => a.t - b.t);
