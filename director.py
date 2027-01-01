@@ -1250,12 +1250,14 @@ def validate_storyboard_entry(entry: Any) -> dict[str, Any] | None:
     si = entry.get("scene_index")
     scene_index = int(si) if isinstance(si, int) and si >= 0 else None
 
+    from editorial_scene import validate_hint
     return {
         "scene_index": scene_index,
         "text_span": str(entry.get("text_span") or "").strip(),
         "headline": str(entry.get("headline") or "").strip()[:48],
         "metaphor": meta,
         "params": entry.get("params") if isinstance(entry.get("params"), dict) else {},
+        "scene_design_hint": validate_hint(entry.get("scene_design", entry.get("scene_design_hint"))),
         "camera": cam,
         "transition": trans,
         "emphasis": emphasis,
@@ -1491,6 +1493,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
                     "emphasis": emphasis,
                     "sfx": sfx,
                     "source": "corrected" if corrected else "llm",
+                    "scene_design_hint": entry.get("scene_design_hint"),
                 })
                 used_metaphors.add(meta)
                 prev_metaphor = meta
@@ -1576,7 +1579,7 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # Phase 1: registry audit only. The proven renderer remains authoritative.
     # External providers cannot execute, and unresolved skills are never advertised.
-    from creative_skills import load_registry, resolve_svg, select_composition, resolve_capability
+    from creative_skills import load_registry, resolve_svg, select_composition, resolve_capability, composition_cue
     registry = load_registry()
     for beat in beats:
         narr = _narration_of(scenes[beat["scene_index"]])
@@ -1585,16 +1588,22 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
         ) if beat["metaphor"] not in {"stat_callout", "cta_arcs"} else None
         if beat["composition_id"] and not resolve_capability(registry, "svg_composer", beat["composition_id"], beat["editorial_role"]):
             beat["composition_id"] = None
+        cue = composition_cue(beat, tts_words_all)
+        if cue:
+            beat["composition_cue"] = cue
         beat["creative_skill_id"] = resolve_svg(
             registry, beat["metaphor"], role=beat["editorial_role"],
             valid_metaphors=VALID_METAPHORS,
             has_verified_quantity=bool(extract_script_numbers(narr)),
         )
 
-    from creative_brain import educational_intent
+    from creative_brain import educational_intent, plan_collage
+    from editorial_scene import attach_editorial
+    attach_editorial(cfg, beats)
     for index, beat in enumerate(beats):
         beat["teaching_intent"] = educational_intent(scenes[beat["scene_index"]], beat, index, registry)
 
+    plan_collage(cfg, beats)
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )

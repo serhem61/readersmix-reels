@@ -24,6 +24,7 @@ def inspect_visual_frames(frames, beats=(), fps=5):
     low = []
     duplicate = []
     previous = None
+    families = []
     for i, beat in enumerate(beats):
         if not isinstance(beat, dict) or beat.get("is_cta") or beat.get("metaphor") == "cta_arcs":
             previous = None
@@ -44,7 +45,12 @@ def inspect_visual_frames(frames, beats=(), fps=5):
                  for tile in np.array_split(row, 6, axis=1)]
         detail = float(np.mean([np.std(tile) >= 12 for tile in tiles]))
         contrast = float(np.std(hero))
-        identity = str(beat.get("composition_id") or beat.get("metaphor") or "")
+        design = beat.get("scene_design") or {}
+        renderer = (beat.get("teaching_intent") or {}).get("renderer")
+        family = (renderer if renderer in {"canvas", "collage"} else "editorial:"+str(design["kind"]) if design.get("kind") else "composition:"+str(beat["composition_id"]) if beat.get("composition_id") else "narrative:"+str(beat["metaphor"]) if beat.get("metaphor") in {"memory_decay","active_recall","spaced_review"} else "center_icon")
+        families.append(family)
+        pieces = "+".join(piece["id"] for piece in beat.get("collage", []))
+        identity = str(pieces or design.get("kind") or beat.get("composition_id") or beat.get("metaphor") or "")
         entry = {"beat": i, "t": round(time, 3), "visual": identity,
                  "contrast": round(contrast, 2), "detail_tile_fraction": round(detail, 3)}
         samples.append(entry)
@@ -56,16 +62,23 @@ def inspect_visual_frames(frames, beats=(), fps=5):
             if delta < 2.5:
                 duplicate.append([previous[2], i])
         previous = (identity, hero, i)
-    return {"samples": samples, "low_detail": low, "near_duplicates": duplicate}
+    from collections import Counter
+    counts=Counter(families)
+    repetitive = bool(len(families)>=4 and counts.get("center_icon",0)/len(families)>.5)
+    return {"samples": samples, "low_detail": low, "near_duplicates": duplicate,
+            "layout_families":dict(counts),"repeated_center_icon":repetitive}
 
 
 def advisory_checks(report):
     if not report["samples"]:
         return []
     low, dup = report["low_detail"], report["near_duplicates"]
-    return [
+    checks = [
         ("hero pixel detail", "WARN" if low else "PASS",
          f"low-detail beats: {low}" if low else "no extremely low-detail sampled beats"),
         ("distinct scene pixel change", "WARN" if dup else "PASS",
          f"near-identical different visual beats: {dup}" if dup else "no near-identical distinct sampled beats"),
     ]
+    if report.get("layout_families"):
+        checks.append(("central icon repetition","WARN" if report.get("repeated_center_icon") else "PASS",str(report["layout_families"])))
+    return checks

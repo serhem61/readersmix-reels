@@ -1,0 +1,128 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استوديو ريدرز ميكس</title>
+<style>
+@font-face{font-family:Cairo;src:url("@FONT@")}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 28% 30%,#15311b,transparent 54%),#050805;color:#eaf3e6;font:16px Cairo,sans-serif;min-height:100vh}
+header,main,.controls,.heading{display:flex;align-items:center;gap:16px}
+header,main{width:min(1050px,92%);margin:auto}
+header{padding:20px 0;border-bottom:1px solid #c9d6c929}
+header strong{font-size:20px}
+small,time,output{color:#c9d6c9;font-variant-numeric:tabular-nums}
+header small{margin-inline-start:auto}
+main{justify-content:space-around;gap:6vw;padding:32px 0}
+section{flex:1;min-width:0}
+h1{font-size:clamp(24px,3vw,38px);line-height:1.5;margin:0 0 24px;overflow-wrap:anywhere}
+.heading{justify-content:space-between;color:#7fe35a;margin-bottom:12px}
+nav{display:grid;gap:8px;overflow:auto;max-height:48vh;scrollbar-color:#5ec93b transparent}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #c9d6c929;background:#0b1a0e;border-radius:14px;padding:12px 16px}
+nav button{min-width:0;display:flex;align-items:center;gap:16px;text-align:right}
+nav span{overflow-wrap:anywhere;line-height:1.6}
+time{font-size:14px}
+button:hover,button[aria-current=true]{border-color:#7fe35a;background:#15311b}
+button[aria-current=true] time{color:#7fe35a}
+article{width:min(40vw,36vh,390px);flex:none}
+#stage{aspect-ratio:9/16;overflow:hidden;border-radius:24px;box-shadow:0 0 0 1px #c9d6c940,0 18px 48px #05080588}
+iframe{display:block;width:1080px;height:1920px;border:0;transform-origin:top right;pointer-events:none}
+input{width:100%;accent-color:#7fe35a;cursor:pointer;margin:20px 0 12px}
+.controls{justify-content:space-between}
+#play{background:#7fe35a;color:#07140a;font-weight:800;padding:6px 22px}
+@media(max-width:720px){
+ main{flex-direction:column-reverse;padding:18px 0}
+ article{width:min(85vw,32vh)}
+ section{width:100%}
+ header{gap:8px;padding:12px 0}
+ header strong{font-size:16px}
+ nav{max-height:none}
+ .controls{gap:6px;font-size:14px}
+ #play{padding:6px 12px}
+}
+</style>
+<header><img src="@LOGO@" alt="" width="38"><strong>استوديو ريدرز ميكس</strong><small>معاينة صامتة</small></header>
+<main>
+ <section>
+  <h1>@TITLE@</h1>
+  <div class="heading"><strong>المشاهد</strong><small>@TIMING@</small></div>
+  <nav aria-label="اختيار المشهد">جارٍ تجهيز المعاينة…</nav>
+ </section>
+ <article>
+  <div id="stage"><iframe title="معاينة الريل" tabindex="-1" srcdoc="@FRAME@"></iframe></div>
+  <input type="range" dir="ltr" min="0" value="0" step="0.01" aria-label="موضع التشغيل" disabled>
+  <div class="controls"><button id="play" disabled>تشغيل</button><output dir="ltr"></output></div>
+ </article>
+</main>
+<script>
+const frame = document.querySelector("iframe");
+const nav = document.querySelector("nav");
+const seek = document.querySelector("input");
+const play = document.querySelector("#play");
+const clock = document.querySelector("output");
+const stamp = t => [Math.floor(t/60), Math.floor(t%60)].map(n => String(n).padStart(2,"0")).join(":");
+new ResizeObserver(([entry]) => {
+  frame.style.transform = "scale(" + entry.contentRect.width / 1080 + ")";
+}).observe(frame.parentElement);
+
+window.addEventListener("load", async () => {
+  const world = frame.contentWindow;
+  await world.document.fonts.ready;
+  if (!world.READY) {
+    nav.textContent = "تعذّر تشغيل المعاينة. أعد إنشاء الملف.";
+    return;
+  }
+  const scenes = world.CFG._v4_storyboard.beats;
+  const duration = world.TIMING.dur;
+  let position = 0, request = null, current = -1;
+  seek.max = duration;
+  seek.disabled = play.disabled = false;
+  nav.replaceChildren();
+  scenes.forEach(scene => {
+    const button = document.createElement("button");
+    const label = document.createElement("span");
+    const time = document.createElement("time");
+    label.textContent = scene.headline || scene.text_span || "مشهد";
+    time.dir = "ltr";
+    time.textContent = stamp(scene.start) + "." + Math.floor(scene.start * 10) % 10;
+    button.append(time, label);
+    button.onclick = () => { pause(); render(scene.start); };
+    nav.append(button);
+  });
+  function render(t) {
+    position = Math.min(t, duration);
+    world.setT(position);
+    seek.value = position;
+    clock.textContent = stamp(position) + " / " + stamp(duration);
+    const index = scenes.findLastIndex(s => s.start <= position);
+    if (index !== current) {
+      nav.children[current]?.removeAttribute("aria-current");
+      const selected = nav.children[index];
+      selected?.setAttribute("aria-current","true");
+      if (selected && nav.scrollHeight > nav.clientHeight) {
+        nav.scrollTop = selected.offsetTop - nav.firstElementChild.offsetTop;
+      }
+      current = index;
+    }
+  }
+  function pause() {
+    cancelAnimationFrame(request);
+    request = null;
+    play.textContent = "تشغيل";
+  }
+  play.onclick = () => {
+    if (request !== null) return pause();
+    const origin = performance.now() - (position >= duration ? 0 : position * 1000);
+    function tick(now) {
+      render(Math.max(0,(now-origin)/1000));
+      if (position >= duration) pause();
+      else request = requestAnimationFrame(tick);
+    }
+    play.textContent = "إيقاف";
+    request = requestAnimationFrame(tick);
+  };
+  seek.oninput = () => { pause(); render(seek.valueAsNumber); };
+  render(0);
+});
+</script>
+</html>
