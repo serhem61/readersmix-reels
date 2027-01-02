@@ -116,11 +116,16 @@ def educational_intent(scene, beat, index, registry):
             "evidence":text,"start":beat["start"],"end":beat["end"]}
 
 
+def _art_tokens(text):
+    """Split Arabic punctuation without changing narration or quantity validation."""
+    from director import tokenize_normalized
+    return set(tokenize_normalized(text.translate(str.maketrans("،؛؟", "   "))))
+
+
 def plan_collage(cfg, beats):
     """Match whole spoken words to local pieces; preserve authored demonstrations."""
     import collage
     from editorial_scene import SPECIAL, physical_demonstration
-    from director import tokenize_normalized
     from timeline_audit import timeline_words
 
     if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
@@ -149,10 +154,10 @@ def plan_collage(cfg, beats):
         design = beat.get("scene_design")
         if design and (design["kind"] != "statement" or design.get("illustration")):
             continue
-        tokens = set(tokenize_normalized(beat["text_span"]))
+        tokens = _art_tokens(beat["text_span"])
         if tokens & {"ليس", "لا", "دون", "بدون", "not", "without"}:
             continue
-        timed = [(w["start"], set(tokenize_normalized(w["text"]))) for w in words
+        timed = [(w["start"], _art_tokens(w["text"])) for w in words
                  if beat["start"] <= w["start"] < beat["end"]]
         matches = []
         for key, entry in entries.items():
@@ -219,14 +224,13 @@ _ART_DOMAINS = {
 
 
 def route_art(cfg, beats):
-    from director import tokenize_normalized
 
     if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
         return None
     domains = {name: set(words.split()) for name, words in _ART_DOMAINS.items()}
 
     def choose(text, fallback):
-        tokens = set(tokenize_normalized(text))
+        tokens = _art_tokens(text)
         scores = {key: len(tokens & words) for key, words in domains.items()}
         best = max(scores, key=scores.get)
         return best if scores[best] else fallback

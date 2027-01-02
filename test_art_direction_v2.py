@@ -34,6 +34,15 @@ class ArtDirectionTests(unittest.TestCase):
         cfg = sample("نقرأ الكتاب", "cinematic_dark")
         self.assertIsNone(cfg["_v4_storyboard"]["visual_style"])
 
+    def test_arabic_punctuation_preserves_match_and_spoken_cue(self):
+        cfg = sample("هل تتذكر ما تقرأ؟")
+        cfg["_tts"]["words"] = [{"text": "تقرأ؟", "start": 1.2, "end": 1.8}]
+        director.plan_storyboard(cfg)
+        beat = cfg["_v4_storyboard"]["beats"][0]
+        self.assertEqual(beat["collage"], [{"id": "photos/bookshelf.png", "at": 1.2}])
+        self.assertEqual(beat["text_span"], "هل تتذكر ما تقرأ؟")
+        self.assertEqual(beat["visual_style"], "editorial_light")
+
     def test_continuous_subject_can_cut_without_a_mask(self):
         cfg = dict(template="pro", style="auto", dur=6, scenes=[
             dict(type="image", narr=text, start=i*3, end=(i+1)*3)
