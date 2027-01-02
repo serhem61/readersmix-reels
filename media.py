@@ -343,6 +343,7 @@ def _search_wikimedia(query, *, nearby=None):
             "license_url": (meta.get("LicenseUrl") or {}).get("value", ""),
             "tags": [{"name": (meta.get("Categories") or {}).get("value", "")[:500]}],
             "url": img_url,
+            "original_url": ii.get("url") or img_url,
             "width": ii.get("width", 1280),
             "height": ii.get("height", 960),
             "foreign_landing_url": ii.get("descriptionurl", img_url),
@@ -860,8 +861,17 @@ def plan_photographs(cfg, directory):
     cfg["_photo_requests"] = len(requests)
     if not requests:
         return
-    # Prioritize shared location queries, and bound search and download attempts.
-    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:20]
+    # Spend the first provider requests on scene subjects before broader
+    # geography. Reserve neutral close-ups only for missing exact matches.
+    details = {}
+    if place:
+        for beat, qs in requests:
+            subjects = _subjects(qs[0]) | _subjects(" ".join(qs[1:3]))
+            details[beat["beat_index"]] = [q for key in sorted(subjects)
+                                          for q in _CLOSEUPS.get(key, ())][:4]
+    first = [qs[0] for _, qs in requests]
+    backup = list(dict.fromkeys(q for group in details.values() for q in group))[:10]
+    terms = list(dict.fromkeys(first + [q for _, qs in requests for q in qs]))[:20]
     if country and place:
         # Use additional scenery mentioned in the narration as context only.
         from creative_brain import _art_tokens
@@ -874,8 +884,9 @@ def plan_photographs(cfg, directory):
         if any(_subjects(q) & {"desert","oasis"} for q in terms):
             terms.extend([f"{country} desert", f"{country} dunes", f"{country} palm trees"])
         terms = list(dict.fromkeys(terms))[:24]
+    search_order = list(dict.fromkeys(first[:4] + backup + terms))
     with ThreadPoolExecutor(max_workers=3) as pool:
-        results = dict(zip(terms, pool.map(_photo_search, terms)))
+        results = dict(zip(search_order, pool.map(_photo_search, search_order)))
     # Multiword locations are often indexed only in file titles or local categories.
     if place and len(results.get(place, [])) < 10 and re.fullmatch(r"[a-zA-Z -]{3,64}", place):
         for expr in (f'intitle:"{place}"', f'incategory:"{place}"', f'"{place}"'):
@@ -927,18 +938,11 @@ def plan_photographs(cfg, directory):
             with ThreadPoolExecutor(max_workers=3) as pool:
                 for term, hits in zip(extra, pool.map(expand, extra)):
                     results.setdefault(term, []).extend(hits)
-    # Reserve detail shots for beats without a usable location image.
-    details = {}
-    if place:
-        for beat, qs in requests:
-            details[beat["beat_index"]] = [q for key in sorted(_subjects(qs[0]))
-                                          for q in _CLOSEUPS.get(key, ())][:4]
-        terms = list(dict.fromkeys(q for group in details.values() for q in group))[:10]
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            results.update(zip(terms, pool.map(_photo_search, terms)))
     directory.mkdir(parents=True, exist_ok=True)
     used_sha256, used_urls, attempted, titles = set(), set(), set(), set()
     deadline = time.monotonic()+45
+    failures = {}
+    counts = []
     # Allocate scarce landmark images to the most specific matching lines first.
     def relevance(request):
         specific = _terms(request[1][0]) - _terms(place) - _terms(region)
@@ -961,9 +965,11 @@ def plan_photographs(cfg, directory):
             for query in details.get(beat["beat_index"], []):
                 for c in results.get(query, []):
                     title = _terms(c["title"])
-                    if (_terms(query) <= title and not title.intersection(
+                    if (all(_stem_match(word, title) for word in _terms(query)) and not title.intersection(
                             {"bridge", "city", "tower", "church", "castle", "temple", "museum", "statue"})):
                         choices.append((0, c, "detail"))
+        if not alternate:
+            counts.append(len(choices))
         pick = None
         for score, c, regional in choices:
             url = c["url"]
@@ -973,18 +979,26 @@ def plan_photographs(cfg, directory):
             if place:
                 title = re.sub(r"[ _-]*[0-9]+$", "", title).strip()
             identity = (c["creator"].casefold(), title)
-            if url in attempted or used_urls.intersection((url, c["foreign_landing_url"])) or identity in titles:
+            urls = list(dict.fromkeys((url, c.get("original_url") or url)))
+            if used_urls.intersection(urls + [c["foreign_landing_url"]]) or identity in titles:
                 continue
-            attempted.add(url)
-            try:
-                img, digest = _get_photo(url)
-            except (OSError, ValueError, Image.DecompressionBombError):
+            for candidate_url in urls:
+                if candidate_url in attempted or len(attempted) >= 22 or time.monotonic() >= deadline:
+                    continue
+                attempted.add(candidate_url)
+                try:
+                    img, digest = _get_photo(candidate_url)
+                    break
+                except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                    code = str(getattr(exc, "code", type(exc).__name__))
+                    failures[code] = failures.get(code, 0) + 1
+            else:
                 continue
             if digest in used_sha256:
                 continue
             used_sha256.add(digest)
             titles.add(identity)
-            used_urls.update((url, c["foreign_landing_url"]))
+            used_urls.update(urls + [c["foreign_landing_url"]])
             query = next((q for q in details.get(beat["beat_index"], [])
                           if c in results.get(q, [])), qs[0]) if regional == "detail" else qs[0]
             credit = dict(_photo_credit(c), query=query, sha256=digest,
@@ -1023,4 +1037,5 @@ def plan_photographs(cfg, directory):
         texture = collage.catalog()[collage.TEXTURE]
         cfg["_attributions"].append(dict(texture, title="Paper texture", source_url=texture["source"]))
     prefix = "::notice::" if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("JOB_ID") else ""
-    print(prefix + "[media] distinct photographs:", len(used_sha256), "of", len(requests), "requested beats")
+    print(prefix + "[media] distinct photographs:", len(used_sha256), "of", len(requests), "requested beats",
+          "choices", counts, "download errors", failures)
