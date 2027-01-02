@@ -499,7 +499,8 @@
       const progress = clamp((t-cuts[shot])/Math.max(.01,(cuts[shot+1] ?? beat.end)-cuts[shot]),0,1);
       stage.dataset.polarity = ad.polarity || "ink";
       stage.dataset.detail = String(shot%2);
-      const photo = photoNodes.get(beat.photo?.id);
+      const selected = (shot%2 && beat.alternate_photo) || beat.photo;
+      const photo = photoNodes.get(ad.shot_assets?.[shot] || selected?.id);
       stage.dataset.photo = photo ? "on" : "off";
       plate.hidden = !photo;
       if (photo !== visiblePhoto) {
@@ -511,9 +512,9 @@
         const pan = (reverse ? 1-progress : progress);
         photo.style.display = "block";
         photo.style.objectPosition = (36+28*pan)+"% 47%";
-        const scale = (shot%2 ? 1.24 : 1.01)+.085*pan;
+        const scale = (shot%2 && !beat.alternate_photo ? 1.24 : 1.01)+.085*pan;
         photo.style.transform = "scale("+scale.toFixed(4)+")";
-        plate.dataset.regional = String(beat.photo.regional);
+        plate.dataset.scope = selected.scope || "";
         plate.dataset.fit = beat.visual_fit || "";
       }
       const art = global.RMCollage.available(beat) && ad.layers ? ad.style : "";

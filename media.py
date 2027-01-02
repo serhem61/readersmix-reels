@@ -576,7 +576,7 @@ _PHOTO_HOSTS = {"upload.wikimedia.org", "live.staticflickr.com", "images.metmuse
 _REJECT_PHOTO = re.compile(
     r"water[ -]?mark|filigrane|shutterstock|istockphoto|alamy|stockphoto|copyrighted|"
     r"\b(?:logo|collage|diagram|painting|drawing|illustration|gravure|map|atlas|poster|"
-    r"museum object|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
+    r"museum object|musée|painting|paintings|oil on canvas|lithograph|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
 
 
 def _photo_url(url):
@@ -608,6 +608,8 @@ def _photo_credit(cand):
     if not license_allowed(license_id):
         return None
     link = str(cand.get("license_url") or "")
+    if link.startswith("//creativecommons.org/"):
+        link = "https:" + link
     if link and re.search(r"(?:-nc|-nd|-sa|/by-sa/)", link, re.I):
         return None
     if "by" in license_id.lower():
@@ -615,7 +617,8 @@ def _photo_credit(cand):
         if not version:
             return None
         link = link or "https://creativecommons.org/licenses/by/" + version.group() + "/"
-        if not re.match(r"^https?://creativecommons.org/licenses/by/\d\.\d/", link):
+        if not re.fullmatch(r"https?://creativecommons\.org/licenses/by/" +
+                            re.escape(version.group()) + r"(?:/[^?#]*)?", link):
             return None
     return dict(title=title, creator=author, license=license_id, license_url=link, source_url=source)
 
@@ -656,23 +659,53 @@ def _terms(text):
     return set(_tokenize(str(text or "")))
 
 
-def _photo_choices(queries, results, place, region):
+# Short, cross-language visual concepts keep regional matches tied to the scene.
+_SUBJECTS = {
+    "bridge": "bridge bridges pont viaduct viaduc جسر جسور",
+    "canyon": "gorge gorges canyon ravine valley cliff cliffs vallée vallee وادي مضيق",
+    "mountains": "mountain mountains montagne montagnes massif rock rocky rocks rochers جبل جبال",
+    "oasis": "oasis oases palm palms palmier palmiers palmeraie نخيل واحة",
+    "river": "river stream oued wadi rivière riviere نهر",
+    "desert": "desert désert sahara dunes sand صحراء",
+    "ruins": "ruins ruines archaeological archaeology آثار",
+    "coast": "coast coastal beach shore plage ساحل",
+    "forest": "forest woods forêt غابة",
+}
+
+
+def _subjects(text):
+    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    return {k for k,v in _SUBJECTS.items() if words.intersection(v.split())}
+
+
+def _photo_choices(queries, results, place, region, country=""):
     """Keep the actual landmark first. Regional context must be identified as such."""
     options = {}
+    concepts = _subjects(queries[0])
     for q in queries:
         for c in results.get(q, []):
             tags = " ".join(str(t.get("name", "")) for t in (c.get("tags") or []) if isinstance(t, dict))
-            words = _terms(c.get("title")) | _terms(c.get("alt_text")) | _terms(tags)
-            local = bool(place and _terms(place) and _terms(place) <= words)
-            regional = bool(region and _terms(region) and _terms(region) <= words)
-            if place and not (local or regional):
-                continue
+            text = f"{c['title']} {c.get('alt_text') or ''} {tags}"
+            words = _terms(text)
+            local = bool(_terms(place) and _terms(place) <= words)
+            regional = bool(_terms(region) and _terms(region) <= words)
+            national = bool(_terms(country) and _terms(country) <= words)
+            depicted = _subjects(text)
+            overlap = concepts & depicted
+            if place:
+                if not (local or regional or (national and overlap)):
+                    continue
+                if not local and not overlap and not (regional and depicted and not concepts):
+                    continue
+                if not local and re.search(r"\b(caravan|caravane|vehicle|mercedes|portrait|museum)\b", text, re.I):
+                    continue
             score = max(score_candidate(term, c)[0] for term in queries)
-            score += 28 * len((_terms(queries[0]) - _terms(place) - _terms(region)) & words)
             if score <= 0:
                 continue
+            score += 65*len(overlap) + 100*("bridge" in overlap) + 55*("oasis" in overlap)
             key = c["foreign_landing_url"]
-            options[key] = (score + 200*local, c, bool(place and not local))
+            scope = "illustration" if not regional else "region"
+            options[key] = (score + 175*local + 60*regional, c, scope if place and not local else "")
     return sorted(options.values(), key=lambda item: -item[0])
 
 
@@ -686,6 +719,7 @@ def plan_photographs(cfg, directory):
     factual = factual_topic(cfg)
     place = str(cfg.get("place_query") or "").strip()
     region = str(cfg.get("region_query") or "").strip()
+    country = str(cfg.get("country_query") or "").strip()
     requests = []
     for i, beat in enumerate(beats):
         sc = cfg["scenes"][beat["scene_index"]]
@@ -701,19 +735,22 @@ def plan_photographs(cfg, directory):
                 or beat.get("scene_design", {}).get("kind") in {"proportions", "contrast", "illustrated"}):
             continue
         queries = sc.get("image_queries") or [sc.get("image_query")]
-        if not any(queries) and sc.get("type") != "cta":
-            queries = [cfg.get("topic") or cfg.get("title")]
         if not isinstance(queries, list):
             queries = []
+        if not any(queries) and sc.get("type") != "cta":
+            queries = [cfg.get("topic") or cfg.get("title")]
         queries = list(dict.fromkeys(q.strip()[:96] for q in [*queries[:2], place, region]
                                      if isinstance(q, str) and _terms(q)))
         if queries:
+            if place and country:
+                for concept in sorted(_subjects(queries[0])):
+                    queries.append(f"{country} {concept}")
             requests.append((beat, queries))
     cfg["_job_photos"] = {}
     if not requests:
         return
     # Prioritize shared location queries, and bound search and download attempts.
-    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:16]
+    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:18]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(terms, pool.map(_photo_search, terms)))
     # Multiword locations are often indexed only in file titles or local categories.
@@ -727,7 +764,7 @@ def plan_photographs(cfg, directory):
             except (OSError, ValueError, TypeError, KeyError):
                 pass
     directory.mkdir(parents=True, exist_ok=True)
-    used, seen, attempted = {}, set(), set()
+    used, seen, attempted, sources = {}, set(), set(), set()
     deadline = time.monotonic()+45
     # Allocate scarce landmark images to the most specific matching lines first.
     def relevance(request):
@@ -735,12 +772,20 @@ def plan_photographs(cfg, directory):
         return max((len(specific & _terms(c["title"])) for q in request[1]
                     for c in results.get(q, [])), default=0)
 
-    for beat, qs in sorted(requests, key=relevance, reverse=True):
-        choices = _photo_choices(qs, results, place, region)
+    # Secure one photo per beat before spending the remaining budget on alternate angles.
+    ordered = sorted(requests, key=relevance, reverse=True)
+    extras = [(beat, qs) for beat,qs in ordered if place and len(beat["art_direction"]["shot_starts"]) > 1]
+    for rank, (beat, qs) in enumerate(ordered + extras):
+        alternate = rank >= len(ordered)
+        if alternate and ("photo" not in beat or len(seen) >= 10):
+            continue
+        choices = _photo_choices(qs, results, place, region, country)
         pick = None
         for score, c, regional in choices:
             url = c["url"]
-            if url in attempted or c["foreign_landing_url"] in {x["credit"]["source_url"] for x in used.values()} or len(attempted) >= 22 or time.monotonic() >= deadline:
+            if len(attempted) >= 22 or time.monotonic() >= deadline:
+                break
+            if url in attempted or c["foreign_landing_url"] in sources:
                 continue
             attempted.add(url)
             try:
@@ -750,6 +795,7 @@ def plan_photographs(cfg, directory):
             if digest in seen:
                 continue
             seen.add(digest)
+            sources.add(c["foreign_landing_url"])
             credit = dict(_photo_credit(c), query=qs[0], sha256=digest,
                           width=img.width, height=img.height, changes="Crop, paper texture and color grade")
             img.thumbnail((2100, 1920), Image.Resampling.LANCZOS)
@@ -759,8 +805,12 @@ def plan_photographs(cfg, directory):
             _atomic_save_jpeg(img, path)
             cfg["_job_photos"][digest] = path.resolve().as_uri()
             cfg.setdefault("_attributions", []).append(credit)
-            pick = used[url] = dict(id=digest, credit=credit, regional=regional)
+            pick = used[url] = dict(id=digest, credit=credit, regional=bool(regional), scope=regional)
             break
+        if alternate:
+            if pick:
+                beat["alternate_photo"] = pick
+            continue
         if not pick:
             pick = next((used[c["url"]] for _, c, _ in choices if c["url"] in used), None)
         if not pick:
@@ -773,9 +823,15 @@ def plan_photographs(cfg, directory):
         if not quantities_supported(headline, sc["narr"]):
             headline = beat["headline"]
         beat["headline"] = " ".join(headline.split()[:4])
+    for beat, _ in requests:
+        if "photo" in beat:
+            first = beat["photo"]["id"]
+            second = beat.get("alternate_photo", beat["photo"])["id"]
+            ad = beat["art_direction"]
+            ad["shot_assets"] = [second if i % 2 else first for i in range(len(ad["shot_starts"]))]
     if seen:
         import collage
         texture = collage.catalog()[collage.TEXTURE]
         cfg["_attributions"].append(dict(texture, title="Paper texture", source_url=texture["source"]))
-    prefix = "::notice::" if os.getenv("GITHUB_ACTIONS") == "true" else ""
+    prefix = "::notice::" if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("JOB_ID") else ""
     print(prefix + "[media] distinct photographs:", len(seen), "of", len(requests), "requested beats")

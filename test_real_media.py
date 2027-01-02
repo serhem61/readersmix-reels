@@ -59,6 +59,21 @@ class RealMedia(unittest.TestCase):
             with self.assertRaises(ValueError):
                 media._get_photo(candidate()["url"])
 
+    def test_location_needs_subject_and_real_photo(self):
+        bridge = dict(candidate(), title="Stone bridge in Provence",
+                      license_url="https://creativecommons.org/licenses/by/4.0")
+        self.assertIsNotNone(media._photo_credit(bridge))
+        self.assertIsNone(media._photo_credit(dict(bridge, title="Pont musée painting")))
+        unrelated = dict(candidate(1), title="Caravane près Provence")
+        queries = ["Avignon roman bridge", "Provence"]
+        choices = media._photo_choices(queries, {"Provence": [unrelated,bridge]}, "Avignon","Provence")
+        self.assertEqual([(c["title"], scope) for _,c,scope in choices], [(bridge["title"],"region")])
+        cfg=plan()
+        cfg["place_query"]="Avignon"
+        cfg["scenes"][0]["narr"]="جبال شاهقة"
+        beat=director.plan_storyboard(cfg)["beats"][0]
+        self.assertNotIn("collage",beat)
+
     def test_no_character_or_repeated_walls_offline(self):
         cfg = plan()
         self.assertFalse(cfg["scenes"][0]["_use_animation"])

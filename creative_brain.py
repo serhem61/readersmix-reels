@@ -145,6 +145,7 @@ def plan_collage(cfg, beats):
     if cfg.get("template") != "pro":
         return
     entries = collage.catalog()
+    location = bool(cfg.get("place_query"))
     words = timeline_words(cfg.get("_tts"))
     used = {}
     available = {}
@@ -175,6 +176,9 @@ def plan_collage(cfg, beats):
                  if beat["start"] <= w["start"] < beat["end"]]
         matches = []
         for key, entry in entries.items():
+            # A generic mountain, palm or map pin is not a photograph of a named site.
+            if location and entry.get("license") == "MIT":
+                continue
             hits = tokens.intersection(entry["tags"].split())
             if key == "photos/astronaut.png" and not tokens.intersection({"فضاء", "فضائي", "astronaut", "astronauts"}):
                 continue
