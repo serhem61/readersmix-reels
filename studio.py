@@ -59,7 +59,8 @@ def preview_config(cfg):
 def build(cfg):
     view, estimated = preview_config(cfg)
     page = (TEMPLATES / "pro.html").read_text()
-    css = (TEMPLATES / "v4_world.css").read_text()
+    page = page.replace('<link rel="stylesheet" href="brand.css">', "")
+    css = (TEMPLATES / "brand.css").read_text() + "\n" + (TEMPLATES / "v4_world.css").read_text()
     for name in ("Cairo", "Montserrat"):
         path = f"fonts/{name}.ttf"
         css = css.replace("../" + path, asset(path, "font/ttf"))

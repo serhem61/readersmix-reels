@@ -1,286 +1,12 @@
-"""Readers Mix visual style packs — 6 distinct pro reel aesthetics, font caching,
-auto-selection by topic/goal/tone, and controlled randomness."""
+"""Legacy visual input compatibility and scene tools for the V2 director."""
 from __future__ import annotations
 
-import hashlib
-import os
-import random
 import re
-import urllib.request
-
-import scene_engine
 from pathlib import Path
 from typing import Any
 
-# Free Google Fonts only (all RTL Arabic supported)
-GOOGLE_FONT_SPECS: dict[str, str] = {
-    "El Messiri": "El+Messiri:wght@600;700",
-    "Tajawal": "Tajawal:wght@500;700;800",
-    "Lalezar": "Lalezar",
-    "Almarai": "Almarai:wght@400;700;800",
-    "Amiri": "Amiri:wght@400;700",
-    "Changa": "Changa:wght@600;700;800",
-    "Reem Kufi": "Reem+Kufi:wght@600;700",
-}
+import scene_engine
 
-# Bundled local fonts in repo/fonts/
-LOCAL_BUNDLED_FONTS: dict[str, str] = {
-    "Cairo": "Cairo.ttf",
-    "PlaypenSansArabic": "PlaypenSansArabic.ttf",
-    "Montserrat": "Montserrat.ttf",
-}
-
-STYLE_PACKS: dict[str, dict[str, Any]] = {
-    "cinematic_dark": {
-        "id": "cinematic_dark",
-        "name_ar": "سينمائي داكن",
-        "name_en": "Cinematic Dark",
-        "description_ar": "إطار سينمائي عريض، إضاءة درامية داكنة، وخطوط فخمة للغموض وعلم النفس والقصص العميقة.",
-        "theme": "dark",
-        "display_font": "El Messiri",
-        "body_font": "Tajawal",
-        "google_fonts": ["El Messiri", "Tajawal"],
-        "bg": "#07090D",
-        "bg2": "#10141C",
-        "surface": "rgba(12, 16, 24, 0.78)",
-        "text": "#F5F2EA",
-        "muted": "#C9C4B8",
-        "accents": [
-            {"accent": "#F5B942", "accent2": "#FFE08A", "accent_ink": "#0B0D12"},
-            {"accent": "#E76F51", "accent2": "#F4A261", "accent_ink": "#0B0D12"},
-            {"accent": "#4ECDC4", "accent2": "#A8F0EA", "accent_ink": "#071314"},
-        ],
-        "caption_anims": ["karaoke", "slide_up"],
-        "transitions": ["fade_color", "zoom_blur", "light_leak", "cut"],
-        "scene_layouts": ["full_bleed", "letterbox_focus", "editorial_offset"],
-        "hook_variant": "cinema_letterbox",
-        "cta_variant": "cinema_slate",
-        "media_grade": "cinema_dark",
-        "suggested_music": "cinematic",
-        "radius": "18px",
-        "best_for_goals": ["story", "educational", "book"],
-        "keywords": [
-            "نفس", "نفسي", "علم النفس", "غموض", "سر", "أسرار", "فراسة", "لغة الجسد",
-            "خفي", "عقل", "لاوعي", "تاريخ", "حقيقة صادمة", "قصة", "ظلام", "تأثير",
-            "psychology", "mystery", "dark", "secret", "mind", "story", "documentary",
-        ],
-    },
-    "bold_kinetic": {
-        "id": "bold_kinetic",
-        "name_ar": "حركي جريء",
-        "name_en": "Bold Kinetic",
-        "description_ar": "ألوان جريئة، تايبوغرافي ضخم، وقفزات سريعة للنصائح العملية والقوائم والتحفيز.",
-        "theme": "dark",
-        "display_font": "Lalezar",
-        "body_font": "Cairo",
-        "google_fonts": ["Lalezar"],
-        "bg": "#0F1024",
-        "bg2": "#1A183B",
-        "surface": "rgba(22, 22, 48, 0.92)",
-        "text": "#FFFFFF",
-        "muted": "#D8DCFF",
-        "accents": [
-            {"accent": "#B8FF3B", "accent2": "#E4FF9E", "accent_ink": "#0D1105"},
-            {"accent": "#FF4D6D", "accent2": "#FF9EB0", "accent_ink": "#FFFFFF"},
-            {"accent": "#FFE600", "accent2": "#FFF38A", "accent_ink": "#141200"},
-        ],
-        "caption_anims": ["word_pop", "boxed_highlight"],
-        "transitions": ["whip_left", "zoom_punch", "whip_right", "cut"],
-        "scene_layouts": ["kinetic_solid", "polaroid_tilted", "kinetic_banner"],
-        "hook_variant": "kinetic_slam",
-        "cta_variant": "pop_action",
-        "media_grade": "vivid_pop",
-        "suggested_music": "upbeat",
-        "radius": "26px",
-        "best_for_goals": ["tips", "motivational"],
-        "keywords": [
-            "نصائح", "نصيحة", "عادات", "عادة", "إنتاجية", "نجاح", "تحفيز", "انضباط",
-            "خطوات", "طرق", "قواعد", "سريعة", "غيّر حياتك", "تطوير الذات", "تركيز",
-            "tips", "habits", "productivity", "motivation", "list", "hacks", "discipline",
-        ],
-    },
-    "minimal_editorial": {
-        "id": "minimal_editorial",
-        "name_ar": "تحريري هادئ",
-        "name_en": "Minimal Editorial",
-        "description_ar": "طابع مجلة راقية بخلفية ورقية دافئة وخط أميري كلاسيكي للاقتباسات والكتب والحكم.",
-        "theme": "light",
-        "display_font": "Amiri",
-        "body_font": "Almarai",
-        "google_fonts": ["Amiri", "Almarai"],
-        "bg": "#EFE9DC",
-        "bg2": "#E5DDD0",
-        "surface": "rgba(255, 252, 245, 0.90)",
-        "text": "#181A17",
-        "muted": "#52524A",
-        "accents": [
-            {"accent": "#236443", "accent2": "#3D8C63", "accent_ink": "#FAF7F0"},
-            {"accent": "#B44C34", "accent2": "#D8735B", "accent_ink": "#FAF7F0"},
-            {"accent": "#8C6226", "accent2": "#B88943", "accent_ink": "#FAF7F0"},
-        ],
-        "caption_anims": ["slide_up", "karaoke"],
-        "transitions": ["fade_color", "mask_wipe", "cut"],
-        "scene_layouts": ["editorial_framed", "editorial_quote_spread", "editorial_clean"],
-        "hook_variant": "magazine_cover",
-        "cta_variant": "book_colophon",
-        "media_grade": "editorial_warm",
-        "suggested_music": "ambient",
-        "radius": "10px",
-        "best_for_goals": ["book"],
-        "keywords": [
-            "كتاب", "كتب", "قراءة", "اقتباس", "حكمة", "فلسفة", "تأمل", "هدوء",
-            "معنى", "أدب", "رواية", "ملخص كتاب", "فكرة", "سلام داخلي", "صمت",
-            "quote", "book", "philosophy", "minimal", "calm", "wisdom", "reading",
-        ],
-    },
-    "split_story": {
-        "id": "split_story",
-        "name_ar": "قصصي مقسّم",
-        "name_en": "Split Story",
-        "description_ar": "شاشة مقسّمة بين صورة مؤطّرة بالأعلى وسرد منظم بالأسفل للقصص والمقارنات.",
-        "theme": "dark",
-        "display_font": "Changa",
-        "body_font": "Tajawal",
-        "google_fonts": ["Changa", "Tajawal"],
-        "bg": "#0B1320",
-        "bg2": "#132033",
-        "surface": "rgba(18, 30, 48, 0.90)",
-        "text": "#F4F7FB",
-        "muted": "#B5C5DA",
-        "accents": [
-            {"accent": "#FF8C42", "accent2": "#FFC08A", "accent_ink": "#160B02"},
-            {"accent": "#2EC4B6", "accent2": "#8CE8DF", "accent_ink": "#041A18"},
-            {"accent": "#E56B6F", "accent2": "#F7AEB1", "accent_ink": "#1A0708"},
-        ],
-        "caption_anims": ["boxed_highlight", "karaoke"],
-        "transitions": ["mask_wipe", "whip_left", "whip_right", "zoom_punch"],
-        "scene_layouts": ["split_top_photo", "split_card_deck", "full_bleed"],
-        "hook_variant": "split_opener",
-        "cta_variant": "split_outro",
-        "media_grade": "slate_story",
-        "suggested_music": "lofi",
-        "radius": "22px",
-        "best_for_goals": ["comparison", "story"],
-        "keywords": [
-            "مقارنة", "الفرق", "بين", "قبل وبعد", "سيرة", "رحلة", "تجربة", "حدث",
-            "حكاية", "موقف", "لماذا ينجح", "لماذا يفشل", "الناجحون", "الفارق",
-            "compare", "versus", "vs", "biography", "journey", "case study",
-        ],
-    },
-    "notebook_card": {
-        "id": "notebook_card",
-        "name_ar": "بطاقات ودفتر",
-        "name_en": "Notebook Card",
-        "description_ar": "لوح شبكي مع بطاقات ملاحظات ورقية وتظليل ماركر للشرح الدراسي والملخصات.",
-        "theme": "dark",
-        "display_font": "Cairo",
-        "body_font": "Cairo",
-        "accent_font": "PlaypenSansArabic",
-        "google_fonts": [],
-        "bg": "#0F1916",
-        "bg2": "#162420",
-        "surface": "#FAF6EC",
-        "card_ink": "#151D19",
-        "card_muted": "#4B5952",
-        "text": "#F4F7F2",
-        "muted": "#BDD1C6",
-        "accents": [
-            {"accent": "#7FE35A", "accent2": "#C3F5AE", "accent_ink": "#0A1707"},
-            {"accent": "#FFD166", "accent2": "#FFE8AD", "accent_ink": "#1C1400"},
-            {"accent": "#56CFE1", "accent2": "#A8EBF5", "accent_ink": "#05191D"},
-        ],
-        "caption_anims": ["boxed_highlight", "word_pop"],
-        "transitions": ["whip_right", "mask_wipe", "whip_left", "cut"],
-        "scene_layouts": ["flashcard_center", "notebook_pinned", "flashcard_split"],
-        "hook_variant": "pinned_flashcard",
-        "cta_variant": "bookmark_card",
-        "media_grade": "notebook_soft",
-        "suggested_music": "pad",
-        "radius": "24px",
-        "best_for_goals": ["educational"],
-        "keywords": [
-            "تعلم", "تعلّم", "دراسة", "مذاكرة", "شرح", "دليل", "ملخص", "كيف تتعلم",
-            "قاعدة", "مبدأ", "مفاهيم", "تنظيم", "تخطيط", "مهارة", "مهارات", "إدارة الوقت",
-            "study", "learn", "guide", "framework", "checklist", "notes", "summary",
-        ],
-    },
-    "news_tech": {
-        "id": "news_tech",
-        "name_ar": "أخبار وتقنية",
-        "name_en": "News & Tech",
-        "description_ar": "واجهة بث تقنية حادة بزوايا رقمية وتأثير غليتش للذكاء الاصطناعي والخرافات والحقائق.",
-        "theme": "dark",
-        "display_font": "Reem Kufi",
-        "body_font": "Almarai",
-        "google_fonts": ["Reem Kufi", "Almarai"],
-        "bg": "#060A14",
-        "bg2": "#0D1528",
-        "surface": "rgba(10, 18, 36, 0.88)",
-        "text": "#F0F6FF",
-        "muted": "#9BB4D8",
-        "accents": [
-            {"accent": "#00E5FF", "accent2": "#8CF5FF", "accent_ink": "#03131A"},
-            {"accent": "#00FF9D", "accent2": "#99FFD6", "accent_ink": "#031A10"},
-            {"accent": "#FF2E5B", "accent2": "#FF8AA3", "accent_ink": "#FFFFFF"},
-        ],
-        "caption_anims": ["typewriter", "boxed_highlight"],
-        "transitions": ["glitch", "flash", "zoom_punch", "mask_wipe"],
-        "scene_layouts": ["hud_lower_third", "hud_framed", "hud_data_center"],
-        "hook_variant": "breaking_hud",
-        "cta_variant": "broadcast_outro",
-        "media_grade": "cyber_cool",
-        "suggested_music": "tension",
-        "radius": "6px",
-        "best_for_goals": ["myth"],
-        "keywords": [
-            "ذكاء اصطناعي", "تقنية", "تكنولوجيا", "مستقبل", "خرافة", "خرافات", "حقيقة",
-            "علم", "علماء", "اكتشاف", "أخبار", "إنترنت", "تطبيق", "خوارزمية", "مال", "اقتصاد",
-            "ai", "tech", "science", "myth", "fact", "breaking", "news", "future", "glitch",
-        ],
-    },
-    "animated_characters": {
-        "id": "animated_characters",
-        "name_ar": "رسوم متحركة",
-        "name_en": "Animated Characters",
-        "description_ar": "شخصيات كرتونية ثنائية الأبعاد بمفاصل متحركة وتعابير وجه وخلفيات مرسومة بالكود للقصص والطرائف والشرح القصصي.",
-        "theme": "dark",
-        "display_font": "PlaypenSansArabic",
-        "body_font": "Cairo",
-        "accent_font": "PlaypenSansArabic",
-        "google_fonts": [],
-        "bg": "#151B26",
-        "bg2": "#1F2A3A",
-        "surface": "rgba(18, 24, 34, 0.84)",
-        "text": "#FFFFFF",
-        "muted": "#E5ECF5",
-        "accents": [
-            {"accent": "#FFD166", "accent2": "#FFE8A3", "accent_ink": "#161205"},
-            {"accent": "#7FE35A", "accent2": "#C3F5AE", "accent_ink": "#0A1707"},
-            {"accent": "#FF6B6B", "accent2": "#FFA8A8", "accent_ink": "#1E0606"},
-        ],
-        "caption_anims": ["boxed_highlight", "word_pop"],
-        "transitions": ["zoom_punch", "whip_left", "whip_right", "cut"],
-        "scene_layouts": ["anim_stage", "anim_stage_wide", "anim_stage_focus"],
-        "hook_variant": "cartoon_title",
-        "cta_variant": "cartoon_outro",
-        "media_grade": "notebook_soft",
-        "suggested_music": "upbeat",
-        "radius": "22px",
-        "best_for_goals": ["story", "educational"],
-        "keywords": [
-            "مضحك", "طريف", "سخرية", "أنا و", "بداية كل سنة", "أهدافي", "مواقف",
-            "حياة يومية", "تنسى", "نسيان", "لماذا ننسى", "كرتون", "رسوم متحركة",
-            "humor", "funny", "relatable", "meme", "cartoon", "daily life", "animated",
-        ],
-    },
-}
-
-
-# =============================================================================
-# Readers Mix brand lock — one palette for every visual style.
-# Exact values from templates/brand.css / templates/brand.js (main branch).
-# Variation between styles comes from design (layout, type, motion), never hue.
-# =============================================================================
 BRAND_COLORS: dict[str, str] = {
     "green": "#7FE35A",
     "green_mid": "#5EC93B",
@@ -294,355 +20,78 @@ BRAND_COLORS: dict[str, str] = {
     "dim": "#C9D6C9",
 }
 
-for _sid, _pack in STYLE_PACKS.items():
-    _pack["theme"] = "dark"
-    _pack["bg"] = BRAND_COLORS["bg_deep"]
-    _pack["bg2"] = BRAND_COLORS["bg_mid"]
-    _pack["surface"] = "rgba(11, 26, 14, 0.84)"
-    _pack["text"] = BRAND_COLORS["chalk"]
-    _pack["muted"] = BRAND_COLORS["dim"]
-    _pack["card_ink"] = BRAND_COLORS["chalk"]
-    _pack["card_muted"] = BRAND_COLORS["grey"]
-    _pack["accents"] = [{
-        "accent": BRAND_COLORS["green"],
-        "accent2": BRAND_COLORS["green_mid"],
-        "accent_ink": BRAND_COLORS["ink"],
-    }]
-    _pack["media_grade"] = "emerald"
-
-STYLE_ORDER: list[str] = [
-    "cinematic_dark",
-    "bold_kinetic",
-    "minimal_editorial",
-    "split_story",
-    "notebook_card",
-    "news_tech",
-    "animated_characters",
-]
-
-VALID_STYLES: set[str] = set(STYLE_PACKS.keys()) | {"auto"}
-
-STYLE_ALIASES: dict[str, str] = {
-    "auto": "auto",
-    "تلقائي": "auto",
-    "cinematic": "cinematic_dark",
-    "cinematic_dark": "cinematic_dark",
-    "سينمائي": "cinematic_dark",
-    "سينمائي داكن": "cinematic_dark",
-    "kinetic": "bold_kinetic",
-    "bold": "bold_kinetic",
-    "bold_kinetic": "bold_kinetic",
-    "حركي": "bold_kinetic",
-    "حركي جريء": "bold_kinetic",
-    "minimal": "minimal_editorial",
-    "editorial": "minimal_editorial",
-    "minimal_editorial": "minimal_editorial",
-    "تحريري": "minimal_editorial",
-    "تحريري هادئ": "minimal_editorial",
-    "split": "split_story",
-    "story": "split_story",
-    "split_story": "split_story",
-    "قصصي": "split_story",
-    "قصصي مقسّم": "split_story",
-    "قصصي مقسم": "split_story",
-    "notebook": "notebook_card",
-    "card": "notebook_card",
-    "notebook_card": "notebook_card",
-    "بطاقات": "notebook_card",
-    "دفتر": "notebook_card",
-    "بطاقات ودفتر": "notebook_card",
-    "news": "news_tech",
-    "tech": "news_tech",
-    "glitch": "news_tech",
-    "news_tech": "news_tech",
-    "تقني": "news_tech",
-    "أخبار وتقنية": "news_tech",
-    "اخبار وتقنية": "news_tech",
-    "animated": "animated_characters",
-    "animated_characters": "animated_characters",
-    "cartoon": "animated_characters",
-    "puppet": "animated_characters",
-    "رسوم متحركة": "animated_characters",
-    "رسوم": "animated_characters",
-    "كرتون": "animated_characters",
+# Wire vocabulary only. These values never select a renderer or a palette.
+VALID_STYLES = {"auto"}
+LEGACY_STYLE_IDS = (
+    "cinematic_dark", "bold_kinetic", "minimal_editorial", "split_story",
+    "notebook_card", "news_tech", "animated_characters",
+)
+STYLE_ALIASES = {
+    "auto", "تلقائي", "cinematic", "dark_cinematic", "سينمائي", "سينمائي داكن",
+    "kinetic", "bold", "حركي", "حركي جريء", "minimal", "editorial", "تحريري", "تحريري هادئ",
+    "split", "story", "قصصي", "قصصي مقسّم", "قصصي مقسم", "notebook", "card", "بطاقات",
+    "دفتر", "بطاقات ودفتر", "news", "tech", "glitch", "تقني", "أخبار وتقنية", "اخبار وتقنية",
+    "animated", "cartoon", "puppet", "رسوم متحركة", "رسوم", "كرتون", *LEGACY_STYLE_IDS,
 }
-
-APP_STYLE_OPTIONS: list[dict[str, str]] = [
-    {"id": "auto", "label_ar": "تلقائي", "label_en": "Auto"},
-] + [
-    {
-        "id": sid,
-        "label_ar": STYLE_PACKS[sid]["name_ar"],
-        "label_en": STYLE_PACKS[sid]["name_en"],
-    }
-    for sid in STYLE_ORDER
-]
 
 
 def normalize_style(raw: Any) -> str:
-    """Normalize a style name or Arabic alias to a canonical style id or 'auto'."""
-    if raw is None:
-        return "auto"
-    s = str(raw).strip().lower()
-    if not s:
-        return "auto"
-    if s in STYLE_ALIASES:
-        return STYLE_ALIASES[s]
-    s_under = re.sub(r"[\s\-]+", "_", s)
-    if s_under in STYLE_ALIASES:
-        return STYLE_ALIASES[s_under]
-    return s_under
+    """Accept old Android choices while keeping unknown values visible to validation."""
+    value = str(raw if raw is not None else "").strip().lower()
+    key = re.sub(r"[\s-]+", "_", value)
+    return "auto" if not value or value in STYLE_ALIASES or key in STYLE_ALIASES else key
 
 
-def select_style(
-    topic: str = "",
-    goal: str = "auto",
-    tone: str = "",
-    cfg: dict[str, Any] | None = None,
-    requested: str = "auto",
-) -> str:
-    """Pick the best visual style pack for a topic, goal, and tone."""
-    req = normalize_style(requested)
-    if req in STYLE_PACKS:
-        return req
-
-    parts = [topic or "", tone or ""]
-    g = (goal or "auto").strip().lower()
-    if cfg and isinstance(cfg, dict):
-        parts.append(str(cfg.get("title") or ""))
-        parts.append(str(cfg.get("inferred_goal") or ""))
-        parts.append(str(cfg.get("summary") or ""))
-        if cfg.get("scenes") and isinstance(cfg["scenes"], list):
-            parts.append(str(cfg["scenes"][0].get("title") or ""))
-    haystack = " ".join(parts).lower()
-
-    scores: dict[str, float] = {sid: 0.0 for sid in STYLE_ORDER}
-
-    for sid in STYLE_ORDER:
-        pack = STYLE_PACKS[sid]
-        for kw in pack.get("keywords", []):
-            if kw.lower() in haystack:
-                scores[sid] += 3.0
-
-    goal_map = {
-        "tips": "bold_kinetic",
-        "motivational": "bold_kinetic",
-        "story": "cinematic_dark",
-        "comparison": "split_story",
-        "educational": "notebook_card",
-        "book": "minimal_editorial",
-        "myth": "news_tech",
-    }
-    if g in goal_map:
-        scores[goal_map[g]] += 4.5
-    for sid in STYLE_ORDER:
-        if g in STYLE_PACKS[sid].get("best_for_goals", []):
-            scores[sid] += 1.5
-
-    if any(w in haystack for w in ("مقارنة", "الفرق", "vs")):
-        scores["split_story"] += 2.5
-    if any(w in haystack for w in ("خرافة", "صادم", "ذكاء اصطناعي", "تقنية")):
-        scores["news_tech"] += 2.5
-    if any(w in haystack for w in ("اقتباس", "حكمة", "كتاب", "فلسفة")):
-        scores["minimal_editorial"] += 2.5
-    if any(w in haystack for w in ("نفسي", "غموض", "فراسة", "سر")):
-        scores["cinematic_dark"] += 2.5
-    if any(w in haystack for w in ("أنا و", "أهدافي", "مضحك", "مواقف", "طريف", "كرتون", "رسوم")):
-        scores["animated_characters"] += 3.5
-
-    best_score = max(scores.values())
-    if best_score > 0:
-        tied = [sid for sid, sc in scores.items() if sc == best_score]
-        if len(tied) == 1:
-            return tied[0]
-        h = int(hashlib.sha256(haystack.encode("utf-8")).hexdigest()[:8], 16)
-        return tied[h % len(tied)]
-
-    h = int(hashlib.sha256((haystack or "readersmix").encode("utf-8")).hexdigest()[:8], 16)
-    return STYLE_ORDER[h % len(STYLE_ORDER)]
-
-
-def _download_google_font_family(family: str, spec: str, font_dir: Path) -> str:
-    """Download a Google Font family woff2 files into font_dir and return local @font-face CSS."""
-    safe_slug = re.sub(r"[^a-zA-Z0-9]+", "_", family).strip("_").lower()
-    css_cache = font_dir / f"{safe_slug}.local.css"
-    if css_cache.exists():
-        text = css_cache.read_text(encoding="utf-8")
-        paths = re.findall(r"url\(file://([^)]+)\)", text)
-        if paths and all(Path(p).exists() for p in paths):
-            return text
-
-    url = f"https://fonts.googleapis.com/css2?family={spec}&display=swap"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
-        },
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        css = resp.read().decode("utf-8")
-
-    urls = sorted(set(re.findall(r"https://fonts\.gstatic\.com/[^\s)'\"]+\.woff2", css)))
-    for idx, u in enumerate(urls):
-        h = hashlib.sha256(u.encode("utf-8")).hexdigest()[:12]
-        local_f = font_dir / f"{safe_slug}_{idx}_{h}.woff2"
-        if not local_f.exists():
-            f_req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(f_req, timeout=15) as fr:
-                local_f.write_bytes(fr.read())
-        css = css.replace(u, f"file://{local_f.resolve()}")
-
-    css_cache.write_text(css, encoding="utf-8")
-    return css
-
-
-def ensure_style_fonts(pack: dict[str, Any], cache_root: Path | str | None, root_dir: Path | str | None = None) -> str:
-    """Ensure required Google Fonts for pack are cached locally and return @font-face CSS.
-    Never raises on network errors; falls back smoothly to bundled Cairo / PlaypenSansArabic."""
-    font_dir = Path(cache_root) / "fonts" if cache_root else Path(__file__).resolve().parent / ".cache" / "fonts"
-    font_dir.mkdir(parents=True, exist_ok=True)
-    chunks: list[str] = []
-
-    root = Path(root_dir) if root_dir else Path(__file__).resolve().parent
-    playpen = root / "fonts" / "PlaypenSansArabic.ttf"
-    if playpen.exists():
-        chunks.append(
-            f"@font-face {{ font-family: 'PlaypenSansArabic'; src: url('file://{playpen.resolve()}') format('truetype'); "
-            "font-weight: 400 800; font-display: swap; }"
-        )
-
-    for fam in pack.get("google_fonts", []):
-        spec = GOOGLE_FONT_SPECS.get(fam)
-        if not spec:
-            continue
-        try:
-            chunks.append(_download_google_font_family(fam, spec, font_dir))
-        except Exception as exc:
-            print(f"[WARN] Could not cache Google Font '{fam}' ({exc}); falling back to local Arabic fonts.")
-
-    return "\n".join(chunks)
-
-
-def _derive_seed(cfg: dict[str, Any]) -> int:
-    """Controlled randomness seed: deterministic if style_seed is set, otherwise varied per reel."""
-    explicit = cfg.get("style_seed")
-    if explicit is not None and str(explicit).strip() != "":
-        h = hashlib.sha256(str(explicit).encode("utf-8")).hexdigest()[:12]
-        return int(h, 16)
-    salt = os.environ.get("RMR_STYLE_SEED") or os.urandom(8).hex()
-    raw = f"{cfg.get('name', '')}|{cfg.get('title', '')}|{salt}"
-    return int(hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12], 16)
+def suggest_music(goal, tone=""):
+    """Resolve an automatic bed independently of visual selection."""
+    brief = f"{goal} {tone}".lower()
+    if any(word in brief for word in ("myth", "خراف", "غموض")):
+        return "tension"
+    if any(word in brief for word in ("tips", "motivation", "تحفيز")):
+        return "upbeat"
+    return "ambient"
 
 
 def resolve_style_runtime(
-    cfg: dict[str, Any],
-    cache_root: Path | str | None = None,
-    root_dir: Path | str | None = None,
-    download_fonts: bool = True,
+    cfg: dict[str, Any], cache_root: Path | str | None = None,
+    root_dir: Path | str | None = None, download_fonts: bool = True,
 ) -> dict[str, Any]:
-    """Resolve cfg['style'] into a concrete runtime style spec with controlled randomness
-    and per-scene layout variation. Mutates cfg['_style'] and cfg['resolved_style']."""
-    requested = normalize_style(cfg.get("style", "auto"))
-    style_id = select_style(
-        topic=str(cfg.get("title") or cfg.get("name") or ""),
-        goal=str(cfg.get("goal") or "auto"),
-        tone=str(cfg.get("inferred_goal") or ""),
-        cfg=cfg,
-        requested=requested,
-    )
-    pack = STYLE_PACKS[style_id]
-    seed = _derive_seed(cfg)
-    rng = random.Random(seed)
+    """Use bundled brand fonts and the semantic planner for every production request."""
+    from creative_brain import PROTECTED_TYPES, offline_animation
 
-    # Brand lock: the accent is always the brand neon green (no hue variation).
-    accent_choice = pack["accents"][0]
-    caption_anim = rng.choice(pack["caption_anims"])
-    transitions = list(pack["transitions"])
-    rng.shuffle(transitions)
-
-    layouts_pool = list(pack["scene_layouts"])
+    cfg["style"] = cfg["requested_style"] = cfg["resolved_style"] = "auto"
+    cfg.pop("_style_pack", None)
     scenes = cfg.get("scenes") or []
-    scene_layout_plan: list[str] = []
-    prev_layout = ""
     for idx, sc in enumerate(scenes):
-        if isinstance(sc, dict) and sc.get("layout"):
-            chosen = str(sc["layout"])
-        else:
-            candidates = [l for l in layouts_pool if l != prev_layout] or layouts_pool
-            chosen = candidates[(idx + rng.randint(0, len(candidates) - 1)) % len(candidates)]
-        scene_layout_plan.append(chosen)
-        prev_layout = chosen
-        if isinstance(sc, dict):
-            sc["_layout"] = chosen
-            if idx > 0 and not sc.get("transition"):
-                sc["transition"] = transitions[idx % len(transitions)]
-            auto_direction = cfg.get("requested_style", requested) == "auto"
-            raw_anim = sc.get("animation")
-            authored = isinstance(raw_anim, dict) and isinstance(raw_anim.get("characters"), list) and any(isinstance(ch, dict) for ch in raw_anim["characters"])
-            if auto_direction:
-                # Local fallback only for an explicitly narrated physical action.
-                if not authored:
-                    from creative_brain import offline_animation
-                    local = offline_animation(sc)
-                    if local is not None:
-                        sc["animation"] = local
-                        authored = True
-                # Auto is a per-scene choice, not a forced character fallback.
-                sc["_use_animation"] = bool(authored and sc.get("type") not in {"stat", "compare", "quote", "checklist", "cta"})
-                if sc["_use_animation"]:
-                    sc["animation"] = normalize_scene_animation(sc, idx)
-            elif style_id == "animated_characters" and sc.get("type") != "cta":
-                sc["animation"] = normalize_scene_animation(sc, idx)
-                sc["_use_animation"] = True
-            else:
-                sc["_use_animation"] = False
+        if not isinstance(sc, dict):
+            continue
+        sc["_use_animation"] = False
+        if sc.get("type") in PROTECTED_TYPES:
+            continue
+        animation = sc.get("animation")
+        characters = animation.get("characters") if isinstance(animation, dict) else None
+        if not isinstance(characters, list) or not any(isinstance(ch, dict) for ch in characters):
+            animation = offline_animation(sc)
+            if not animation:
+                continue
+            sc["_auto_motion"] = True
+            sc["animation"] = animation
+        sc["animation"] = normalize_scene_animation(sc, idx)
+        sc["_use_animation"] = True
+
     assign_scene_graphics(cfg)
     assign_scene_mascot(cfg)
     scene_engine.plan_scenes(cfg)
-    scene_layout_plan = [str(sc.get("_layout") or "") for sc in scenes if isinstance(sc, dict)]
-
-    font_css = ensure_style_fonts(pack, cache_root, root_dir) if download_fonts else ""
-
-    resolved = {
-        "id": style_id,
-        "name_ar": pack["name_ar"],
-        "name_en": pack["name_en"],
-        "theme": pack["theme"],
-        "seed": seed,
-        "display_font": pack["display_font"],
-        "body_font": pack["body_font"],
-        "accent_font": pack.get("accent_font", pack["display_font"]),
-        "bg": pack["bg"],
-        "bg2": pack["bg2"],
-        "surface": pack["surface"],
-        "card_ink": pack.get("card_ink", pack["text"]),
-        "card_muted": pack.get("card_muted", pack["muted"]),
-        "text": pack["text"],
-        "muted": pack["muted"],
-        "accent": accent_choice["accent"],
-        "accent2": accent_choice["accent2"],
-        "accent_ink": accent_choice["accent_ink"],
-        "caption_anim": caption_anim,
-        "transitions": transitions,
-        "scene_layouts": scene_layout_plan,
-        "hook_variant": pack["hook_variant"],
-        "cta_variant": pack["cta_variant"],
-        "media_grade": pack["media_grade"],
-        "suggested_music": pack["suggested_music"],
-        "radius": pack["radius"],
-        "font_css": font_css,
+    cfg["_style"] = {
+        "id": "auto", "theme": "dark", "bg": BRAND_COLORS["bg_deep"],
+        "accent": BRAND_COLORS["green"], "media_grade": "emerald",
+        "suggested_music": suggest_music(cfg.get("goal"), cfg.get("inferred_goal")),
+        "scene_layouts": [sc.get("_layout") for sc in scenes if isinstance(sc, dict)],
+        "transitions": [sc.get("transition") for sc in scenes if isinstance(sc, dict)],
     }
-    cfg["_style"] = resolved
-    cfg["resolved_style"] = style_id
-    return resolved
+    return cfg["_style"]
 
 
-# =============================================================================
-# Animated Characters (2D Puppet Rig) Action-Script Normalizer & Fallback
-# =============================================================================
 VALID_ANIM_BGS = {"studio", "forest", "room", "street", "night_sky", "office", "desert"}
 VALID_ANIM_CHARS = {"stickman", "skeleton", "man", "woman", "cat", "dog", "bird", "robot"}
 VALID_ANIM_ACTIONS = {
@@ -663,7 +112,7 @@ def _clamp_float(val: Any, lo: float, hi: float, default: float) -> float:
 
 
 def normalize_scene_animation(sc: dict[str, Any], scene_idx: int = 0) -> dict[str, Any]:
-    """Validate and normalize sc['animation'] for animated_characters style.
+    """Validate and normalize sc['animation'] for an individual directed scene.
     Produces a clean, lively fallback mini-scene if LLM output is missing or malformed."""
     raw = sc.get("animation") if isinstance(sc, dict) else None
     sc_type = str((sc or {}).get("type") or "image").lower()

@@ -116,14 +116,19 @@ def educational_intent(scene, beat, index, registry):
             "evidence":text,"start":beat["start"],"end":beat["end"]}
 
 
+def _art_tokens(text):
+    """Split Arabic punctuation without changing narration or quantity validation."""
+    from director import tokenize_normalized
+    return set(tokenize_normalized(text.translate(str.maketrans("،؛؟", "   "))))
+
+
 def plan_collage(cfg, beats):
     """Match whole spoken words to local pieces; preserve authored demonstrations."""
     import collage
     from editorial_scene import SPECIAL, physical_demonstration
-    from director import tokenize_normalized
     from timeline_audit import timeline_words
 
-    if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
+    if cfg.get("template") != "pro":
         return
     entries = collage.catalog()
     words = timeline_words(cfg.get("_tts"))
@@ -149,19 +154,28 @@ def plan_collage(cfg, beats):
         design = beat.get("scene_design")
         if design and (design["kind"] != "statement" or design.get("illustration")):
             continue
-        tokens = set(tokenize_normalized(beat["text_span"]))
+        tokens = _art_tokens(beat["text_span"])
         if tokens & {"ليس", "لا", "دون", "بدون", "not", "without"}:
             continue
-        timed = [(w["start"], set(tokenize_normalized(w["text"]))) for w in words
+        timed = [(w["start"], _art_tokens(w["text"])) for w in words
                  if beat["start"] <= w["start"] < beat["end"]]
         matches = []
         for key, entry in entries.items():
             hits = tokens.intersection(entry["tags"].split())
+            if key == "photos/astronaut.png" and not tokens.intersection({"فضاء", "فضائي", "astronaut", "astronauts"}):
+                continue
+            if entry.get("category") == "engraving" and tokens & {"كود", "برمجه", "رقميه", "شفرة", "عداد"}:
+                continue
+            if key == "cutouts/editorial/cell.png" and tokens & {"شمسيه", "نحل", "سجن", "solar", "battery"}:
+                continue
             if hits and valid(key):
                 at = next((t for t, spoken in timed if hits & spoken), beat["start"])
-                matches.append((at, not key.startswith("photos/"), -len(hits), key, hits))
+                matches.append((at, not key.startswith(("photos/", "cutouts/editorial/")), -len(hits), key, hits))
         pieces, covered = [], set()
         for at, _, _, key, hits in sorted(matches):
+            if key == "cutouts/open-book.png" and any(
+                    p["id"] == "photos/bookshelf.png" for p in pieces):
+                continue
             if hits & covered:
                 continue
             pieces.append({"id": key, "at": at})
@@ -194,4 +208,45 @@ def plan_collage(cfg, beats):
         for key, entry in used.items():
             if entry["source"] not in existing:
                 credits.append({"source_url": entry["source"], "creator": entry["creator"],
+                                "sha256": entry["sha256"], "width": entry["width"],
+                                "height": entry["height"], "tags": entry["tags"],
                                 "license": entry["license"], "title": key})
+
+
+# Semantic priors for the existing director. A local educational cue can
+# override the topic without changing the user's explicit renderer.
+_ART_DOMAINS = {
+    "archival_collage": "تاريخ تاريخيه تاريخي حضاره حضارات ثقافه تراث قديم قديمه قرون قرن ملوك مجتمع قصه مصر نيل اثار امبراطوريه ارشيف history heritage culture",
+    "clean_explainer": "تقنيه ذكاء اصطناعي علم علوم فضاء مجرات كوكب صاروخ مجره علميه فيزياء بندول تذبذب جاذبيه مكعب هندسه احياء ذره مجهر خليه حاسوب طاقه تلسكوب شبكيه تجارب science technology space",
+    "editorial_light": "قراءه قرات كتاب كتب تقرا اقرا ذاكره تذكر تتذكر تطوير نفسيه نفس عادات عاده تعلم تركيز فكره افكار عاطفه تامل reading learning",
+    "bold_poster": "حقيقه حقائق مقوله اقتباس حكمه سر سريع نصيحه quote fact",
+}
+
+
+def route_art(cfg, beats):
+
+    if cfg.get("template") != "pro":
+        return None
+    domains = {name: set(words.split()) for name, words in _ART_DOMAINS.items()}
+
+    def choose(text, fallback):
+        tokens = _art_tokens(text)
+        scores = {key: len(tokens & words) for key, words in domains.items()}
+        best = max(scores, key=scores.get)
+        return best if scores[best] else fallback
+
+    import collage
+    archive = {k for k, v in collage.catalog().items() if v.get("category") == "archive"}
+    brief = " ".join(str(cfg.get(k) or "") for k in ("topic", "title", "tone", "goal"))
+    subject = choose(brief + " " + " ".join(b["text_span"] for b in beats if not b["is_cta"]),
+                     "bold_poster")
+    for b in beats:
+        if b["is_cta"]:
+            continue
+        local = choose(b["text_span"], subject)
+        if b.get("scene_type") == "stat":
+            local = "bold_poster"
+        if any(p["id"] in archive for p in b.get("collage", [])):
+            local = "archival_collage"
+        b["visual_style"] = local
+    return subject

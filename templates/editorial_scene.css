@@ -44,3 +44,8 @@
 #rm-editorial .rm-with-illustration .rm-panel .rm-text {font-size:60px;}
 #rm-editorial .rm-with-illustration .rm-connector {font-size:48px;text-align:right;padding:0 18px;}
 #rm-editorial .rm-with-illustration .rm-connector::after {display:none;}
+
+/* Unillustrated narration keeps whole words and balances real RTL lines. */
+#rm-editorial .rm-type-led .rm-text {
+  flex:none; text-wrap:balance; overflow-wrap:normal;
+}

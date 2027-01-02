@@ -552,6 +552,10 @@ def write_attribution(attributions, out_path):
         lines.append(f"  Creator: {a.get('creator', 'Unknown')}")
         lines.append(f"  License: {a.get('license', 'CC')}")
         lines.append(f"  Source:  {a.get('source_url', '')}")
+        if a.get("sha256"):
+            lines.append(f"  SHA256:  {a['sha256']}")
+            lines.append(f"  Pixels:  {a.get('width')} x {a.get('height')}")
+            lines.append(f"  Tags:    {a.get('tags', '')}")
         lines.append("")
     if any(a.get("license") == "MIT" for a in attributions):
         root = Path(__file__).parent / "assets/collage"

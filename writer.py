@@ -34,7 +34,7 @@ import styles
 import validate
 
 VALID_TRANSITIONS = ["cut", "zoom_blur", "zoom_punch", "whip_left", "whip_right", "flash", "light_leak", "fade_color", "mask_wipe", "glitch"]
-VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off", "auto"}
+VALID_MUSIC = {"cinematic", "upbeat", "tension", "ambient", "lofi", "pad", "off", "none", "auto"}
 
 GOAL_LABELS_AR = {
     "auto": "تلقائي (يحدّده المحرك حسب العنوان)",
@@ -152,23 +152,16 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
      * "text_span": الجزء المنطوق من narr الذي تمثله النبضة
      * "headline": عبارة عربية قصيرة (2-5 كلمات) تظهر بتايبوغرافي حركي
      * "metaphor": استعارة بصرية متحركة من القائمة: brain, neurons, clock_hourglass, lens_target, vault_lock, knot_untangle, book_open, lightbulb, gears, seed_tree, mountain_flag, road_fork, ladder_stairs, scale_balance, heart_pulse, chain_break, battery_charge, shield, magnet, compass, rocket, maze_solved, bridge, puzzle_join, dialogue_bubbles, crowd_individual, mirror, eye_vision, phone_distraction, money_growth, calendar_streak, sleep_moon, water_ripples, fire_spark, wall_break, door_open, crown, trophy, map_pin, storm_to_sun, weights_strength, stat_callout, quote_type, cta_arcs (الأخير للـCTA فقط).
-     * "scene_design": اختياري {"kind":"statement|contrast|sequence|proportions","phrases":["عبارات متتالية من text_span حرفيا"]}. في auto اجعل بنية المشهد أولا، لا الأيقونة: المقارنة عند وجود مقابلة صريحة، التسلسل عند وجود ترتيب منطوق، النسب فقط مع نسبتين مذكورتين صراحة ووحدتيهما، وإلا عبارة تحريرية قوية من السرد. لا تختصر بإسقاط النفي أو الشروط. لا تخترع قيم الرسم أو ترسل HTML. تبقى metaphor بديلا للأنماط اليدوية أو الرسوم المتخصصة.
+     * "scene_design": اختياري {"kind":"statement|contrast|sequence|proportions","phrases":["عبارات متتالية من text_span حرفيا"]}. في auto اجعل بنية المشهد أولا، لا الأيقونة: المقارنة عند وجود مقابلة صريحة، التسلسل عند وجود ترتيب منطوق، النسب فقط مع نسبتين مذكورتين صراحة ووحدتيهما، وإلا عبارة تحريرية قوية من السرد. لا تختصر بإسقاط النفي أو الشروط. لا تخترع قيم الرسم أو ترسل HTML. استخدم metaphor للرسوم المتخصصة.
      * "params": معاملات اختيارية من النص فقط (مثل number و unit فقط إذا وُجد الرقم فعليًا في النص؛ يُمنع اختراع أي رقم).
      * "camera": {"move": "push_in|pull_back|drift_left|drift_right|zoom_into_center|orbit_subtle|rise_up|settle", "zoom": 1.06..1.16}
      * "transition": "slam_in|morph|zoom_into|match_cut|draw_on|pull_back|dissolve_glow"
      * "emphasis": قائمة 1-2 كلمة مفتاحية من text_span
      * "sfx": قائمة 1-2 مؤثر من whoosh, riser, click, sparkle, thud, hit, tick, morph, pop.
-   - "style": اختر النمط البصري الأنسب للموضوع والهدف من بين:
-     * "cinematic_dark": لعلم النفس والغموض والفراسة والقصص العميقة والوثائقي.
-     * "bold_kinetic": للنصائح العملية والقوائم والعادات والإنتاجية والتحفيز السريع.
-     * "minimal_editorial": للاقتباسات وملخصات الكتب والفلسفة والحكم الهادئة.
-     * "split_story": للمقارنات (قبل/بعد، خطأ/صواب) والقصص والسير والتجارب.
-     * "notebook_card": للشرح التعليمي والدراسة والخطوات والملخصات المنظمة.
-     * "news_tech": للتقنية والذكاء الاصطناعي والخرافات والحقائق الصادمة والأخبار.
-     * "animated_characters": للمواقف اليومية المضحكة والطريفة والقصص السريعة والمواقف النفسية (شخصيات كرتونية ثنائية الأبعاد متحركة).
+   - أرسل "style": "auto" دائمًا. يتولى المخرج اختيار التكوين من السرد والهدف.
    - الإخراج البصري: اختر الاستعارة بحسب معنى كل فقرة، لا بحسب الزخرفة. خصص map_pin للمسار التخطيطي فقط (ليس خريطة حقيقية)، وstat_callout لكمية موثقة في السرد، وvault_lock للأمان أو الحماية، وweights_strength للقوة أو التدريب. نوّع التكوين والحركة دون اختراع حقائق أو أرقام.
    - قبل اختيار الرسم، حدد ذهنيا وظيفة النبضة: جذب الانتباه، شرح آلية، مقارنة، تجسيد فعل، توضيح كمية من النص، أو تثبيت المعلومة. استخدم الجزء المنطوق نفسه دليلا، ولا تكتب شيفرة أو أوامر تنفيذ. المحرك يدعم مشاهد محلية مركبة للبندول والمكعب الدوار وخريطة العالم وحماية بيانات الهاتف والادخار، عند ورود هذه المعاني صراحة. لا تختلق موضوعا لتفعيل مشهد.
-   - في الوضع التلقائي اختر الشخصيات فقط للمشاهد التي تعرض فعلًا أو موقفًا ملموسًا. أضف animation لهذه المشاهد فقط، واترك بقية المشاهد للاستعارات والرسوم الدلالية؛ الإحصائيات والمقارنات والاقتباسات والختام أولى بالإخراج الدلالي. عند اختيار animated_characters يدويًا استخدم الشخصيات حسب الحاجة، لا تملأ المشاهد بحركات لا تخدم المعنى.
+   - في الوضع التلقائي اختر الشخصيات فقط للمشاهد التي تعرض فعلًا أو موقفًا ملموسًا. أضف animation لهذه المشاهد فقط، واترك بقية المشاهد للاستعارات والرسوم الدلالية؛ الإحصائيات والمقارنات والاقتباسات والختام أولى بالإخراج الدلالي.
    - حقل "animation" الاختياري لكل مشهد يحتوي على:
      * "bg": إحدى الخلفيات ("studio", "forest", "room", "street", "night_sky", "office", "desert")
      * "characters": قائمة 1 إلى 3 شخصيات، كل شخصية لها {"id":"c1", "kind":"stickman|skeleton|man|woman|cat|dog|bird|robot", "label":"اسم عربي قصير", "x":0.3, "facing":1}
@@ -192,16 +185,10 @@ def build_user_prompt(topic: str, goal: str, duration: str, style: str = "auto")
         if not goal or goal == "auto"
         else f"الهدف/النبرة المطلوبة: {goal_desc}. صمّم بنية المشاهد وأنواعها بما يخدم هذا الهدف."
     )
-    st_norm = styles.normalize_style(style)
-    style_instruction = (
-        f"النمط البصري المطلوب: {st_norm}."
-        if st_norm != "auto"
-        else "اختر أفضل نمط بصري في حقل style بما يناسب الموضوع ونبرته."
-    )
     return (
         f"عنوان الموضوع: {topic.strip()}\n"
         f"{goal_instruction}\n"
-        f"{style_instruction}\n"
+        "استخدم auto واترك اختيار التكوين للمخرج.\n"
         f"المدة المستهدفة: {spec['label_ar']} ({spec['target_sec']}) — "
         f"عدد المشاهد: من {spec['scenes_min']} إلى {spec['scenes_max']} مشاهد "
         f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) يجب أن يبقى بين "
@@ -263,21 +250,7 @@ def normalize_config(
     pack = _clean_str(raw.get("pack"), "mind")
     if pack not in validate.VALID_PACKS:
         pack = "mind"
-    req_style = styles.normalize_style(style)
-    raw_style = styles.normalize_style(raw.get("style"))
-    if req_style in styles.STYLE_PACKS:
-        resolved_style = req_style
-    elif raw_style in styles.STYLE_PACKS:
-        resolved_style = raw_style
-    else:
-        resolved_style = styles.select_style(
-            topic=topic,
-            goal=goal,
-            tone=_clean_str(raw.get("inferred_goal")),
-            cfg=raw,
-            requested="auto",
-        )
-    suggested_music = styles.STYLE_PACKS[resolved_style]["suggested_music"]
+    suggested_music = styles.suggest_music(goal, raw.get("inferred_goal"))
     if not music or music == "auto":
         music_val = suggested_music
     else:
@@ -413,13 +386,13 @@ def normalize_config(
         "title": title,
         "inferred_goal": inferred_goal,
         "template": "pro",
-        "style": resolved_style,
-        "requested_style": req_style,
+        "style": "auto",
+        "requested_style": "auto",
         "pack": pack,
         "music": music_val,
         "sfx": "soft",
         "fps": 30,
-        "crf": 22,
+        "crf": 23,
         "voice_tts": voice_tts,
         "duration": normalize_duration(duration),
         "target_duration_sec": DURATION_SPEC[normalize_duration(duration)]["target_sec_num"],
@@ -895,7 +868,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--duration", default="medium", help="Duration target: short, medium, long, or seconds")
     ap.add_argument("--voice", default="pro", help="Voice: pro (natural Gemini Arabic), clone (owner voice), or Edge-TTS voice ID")
     ap.add_argument("--music", default="cinematic", help="Music mode (or auto)")
-    ap.add_argument("--style", default="auto", help="Visual style pack: auto or one of " + ", ".join(styles.STYLE_ORDER))
+    ap.add_argument("--style", default="auto", help="Legacy Android style input. Production always uses auto.")
     ap.add_argument("--job-id", default="reel", help="Job ID / config name")
     ap.add_argument("--out-config", required=True, help="Output path for validated config.json")
     ap.add_argument("--out-script", default="", help="Optional output path for readable script.txt")

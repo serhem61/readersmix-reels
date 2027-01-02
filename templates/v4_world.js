@@ -54,7 +54,22 @@
       }
     }
     // A repeated phrase is ambiguous; retain deterministic proportional tracking.
-    return matches.length === 1 ? matches[0] : null;
+    if (matches.length) return matches.length === 1 ? matches[0] : null;
+    // Condensed headlines may omit connecting words. Earliest and latest
+    // ordered alignments must agree, otherwise do not guess the emphasis.
+    const aligned = [];
+    let i = 0;
+    for (const word of headline) {
+      while (i < spoken.length && spoken[i].token !== word) i++;
+      if (i === spoken.length) return null;
+      aligned.push(spoken[i++]);
+    }
+    i = spoken.length - 1;
+    for (let j = headline.length - 1; j >= 0; j--) {
+      while (i >= 0 && spoken[i].token !== headline[j]) i--;
+      if (spoken[i--] !== aligned[j]) return null;
+    }
+    return aligned;
   }
 
   function wordTimeline(cfg) {
@@ -160,10 +175,13 @@
       if (b.is_cta || b.metaphor === "cta_arcs") {
         // One signature cue, not three competing cues over the closing voice.
         add("sonic_logo", t0 + Math.min(0.12, d * 0.25));
-      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && sfx.length) {
+      } else if (i > 0 && d >= 1.5 && b.transition !== "match_cut" && b.art_direction?.transition !== "match_cut" && sfx.length) {
         // Honour the director's decision to suppress a cue. Never add a
         // second automatic transition sound on top of the chosen effect.
-        add(sfx[0], t0 + Math.min(0.14, d * 0.25));
+        const tear = b.art_direction?.transition === "tear" && sfx[0] === "whoosh";
+        const reveal = Number(b.collage?.[1]?.at);
+        const timedPop = sfx[0] === "pop" && reveal > t0 && reveal < t0+d-.08;
+        add(tear ? "paper" : sfx[0], timedPop ? reveal : t0 + Math.min(0.14, d * 0.25));
       }
     });
     return ev.sort((a, b) => a.t - b.t);
@@ -267,7 +285,7 @@
 
   function renderBeat(beat, p, t) {
     const composed = global.RMSceneComposer && !beat.is_cta && beat.metaphor !== "cta_arcs" && beat.metaphor !== "stat_callout"
-      ? global.RMSceneComposer.render(beat.composition_id, p, t, beat.composition_cue) : "";
+      ? global.RMSceneComposer.render(beat.composition_id, p, t, beat.composition_cue, beat.art_direction) : "";
     return composed || M.renderMetaphor(beat.metaphor, p, t, beat.params);
   }
 
@@ -419,6 +437,14 @@
     }
 
     function computeCamera(beat, p, t) {
+      const keys = beat.art_direction?.camera_keys;
+      if (keys && global.RMCollage.available(beat)) {
+        let i = 1;
+        while (i < keys.length - 1 && t > keys[i][0]) i++;
+        const a = keys[i-1], b = keys[i];
+        const u = easeInOutCubic(clamp((t-a[0]) / Math.max(.001,b[0]-a[0]),0,1));
+        return {x:lerp(a[1],b[1],u), y:0, zoom:lerp(a[2],b[2],u), rot:0};
+      }
       const cam = beat.camera || {};
       const move = cam.move || "push_in";
       const targetZoom = Number(cam.zoom || 1.10);
@@ -464,12 +490,15 @@
       stage.dataset.editorial = editorialActive ? "on" : "off";
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
       stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
-      kineticWrap.style.top = composition.headlineTop + "px";
+      const ad = beat.art_direction || {};
+      const art = global.RMCollage.available(beat) && ad.layers ? ad.style : "";
+      stage.dataset.art = art;
+      kineticWrap.style.top = (art ? ad.heading.top : composition.headlineTop) + "px";
       // Lower headlines share the vertical band with platform action buttons.
       kineticWrap.style.right = composition.headlineTop >= 1000 ? "128px" : "66px";
       // Editorial alignment is semantic, while keeping the entire line in the
       // existing horizontal and vertical mobile-safe region.
-      const align = composition.name === "journey" || composition.name === "editorial"
+      const align = art ? ad.heading.align : composition.name === "journey" || composition.name === "editorial"
         ? "right" : composition.name === "contrast" ? "left" : "center";
       kineticWrap.style.justifyContent = align === "right" ? "flex-start"
         : align === "left" ? "flex-end" : "center";
@@ -478,13 +507,13 @@
 
 
       // Transition window: first 0.48s of beat (seamless continuity, never a harsh cut/swipe)
-      const trans = beat.transition || "morph";
+      const trans = ad.transition === "match_cut" ? "match_cut" : beat.transition || "morph";
       // A short match cut and a longer reveal have distinct timing.
       const transitionLimit = {match_cut:0.24,slam_in:0.30,morph:0.44,
         draw_on:0.48,zoom_into:0.46,pull_back:0.46,dissolve_glow:0.52};
       const transDur = bi === 0 ? Math.min(0.40,dur*0.5)
         : Math.min(transitionLimit[trans] || 0.44,dur*0.32);
-      const tu = clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
+      const tu = ad.transition === "match_cut" ? 1 : clamp((t - beat.start) / Math.max(0.06, transDur), 0, 1);
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
@@ -529,6 +558,8 @@
           if (!global.RMCollage.paint(slotPrev, prevBeat, prevBeat.end)) {
             const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
             slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+            const steps = prevBeat.art_direction?.["data.map_focus"];
+            if (steps) global.RMSceneComposer.focusMap(slotPrev, steps, prevBeat.end);
           }
         }
         slotPrev.style.display = "block";
@@ -563,6 +594,7 @@
           slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
           lastIllustration = currSvg;
         }
+        if (ad["data.map_focus"]) global.RMSceneComposer.focusMap(slotCurr, ad["data.map_focus"], t);
       }
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {
@@ -587,6 +619,8 @@
       if (prevBeat) inOp = prevBeat.scene_design ? 1 : crossfade;
       slotCurr.style.opacity = inOp.toFixed(3);
       slotCurr.style.transform = `translate3d(${composition.x}px, ${(inY + composition.y).toFixed(1)}px, 0) scale(${(inScale * composition.scale).toFixed(4)})`;
+
+      global.RMCollage.transition(stage, slotPrev, slotCurr, beat, prevBeat ? tu : 1);
 
       // 3. Integrated Kinetic Headline with Corner-Dot Tracking Box
       const hWords = String(beat.headline || "").trim().split(/\s+/).filter(Boolean);

@@ -46,12 +46,12 @@ def compute_cache_hash(cfg, tmpl_name):
     """Hash visual config fields + template + shared brand files to detect stale cached renders."""
     visual_cfg = {
         k: v for k, v in cfg.items()
-        if k not in ("music", "sfx", "pack", "question", "hashtags", "emoji", "summary", "grain", "crf")
+        if k not in ("_render_cues", "music", "sfx", "pack", "question", "hashtags", "emoji", "summary", "grain", "crf")
     }
     h = hashlib.sha256()
     h.update(json.dumps(visual_cfg, sort_keys=True, ensure_ascii=False).encode("utf-8"))
     for rel in (
-        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/collage.js", "assets/collage/motion/zoomIn.css", "assets/collage/motion/rotateInDownLeft.css", "collage.py", "assets/collage/catalog.json", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
+        f"templates/{tmpl_name}.html", "templates/brand.js", "templates/brand.css", "templates/anim_engine.js", "templates/v4_metaphors.js", "templates/v4_world.js", "templates/v4_world.css", "director.py", "templates/tabler_assets.js", "templates/scene_composer.js", "templates/collage.js", "assets/collage/motion/zoomIn.css", "assets/collage/motion/rotateInDownLeft.css", "collage.py", "assets/collage/catalog.json", "templates/geo_assets.js", "visual_preflight.py", "creative_brain.py", "smart_director.py", "timeline_audit.py", "assets/natural-earth/source.json", "creative_skills.py", "creative_skills.json", "assets/tabler/pack.json",
         "editorial_scene.py", "templates/editorial_scene.js", "templates/editorial_illustrations.js", "templates/editorial_scene.css",
         "lib/readersmix-logo.svg", "templates/mascot.js", "scene_engine.py", "styles.py", "tts.py", "gemini_tts.py", "media.py",
         "voxcpm_say.py", "clone_tts.py", "voxcpm_local.py",
@@ -112,7 +112,7 @@ def prepare_config(cfg_path, run_voice=True):
     if cfg.get("template") == "pro":
         scene_engine.sync_scene_timings(cfg)
         cfg.setdefault("fps", 30)
-        cfg.setdefault("crf", 21)
+        cfg.setdefault("crf", 23)
         if cfg.get("voice") and not cfg.get("_voice_env"):
             cfg["_voice_env"] = audio.compute_voice_envelope(cfg["voice"], fps=int(cfg.get("fps") or 30))
     else:
@@ -121,18 +121,23 @@ def prepare_config(cfg_path, run_voice=True):
     cfg.setdefault("pack", "mind")
     cfg.setdefault("sfx", "soft")
     cfg.setdefault("grain", 0)
-    cfg.setdefault("crf", 22)
+    cfg.setdefault("crf", 23)
     return cfg
 
 
-def _open_page(p, cfg):
+def _open_page(p, cfg, *, streaming=False):
     b = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
     pg = b.new_page(viewport={"width": 1080, "height": 1920})
     console_errors = []
     pg.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
     pg.on("pageerror", lambda err: console_errors.append(str(err)))
     import collage
-    view = {**cfg, "_pieces": collage.payload(cfg)} if cfg["template"] == "pro" else cfg
+    view = cfg
+    if cfg["template"] == "pro":
+        if streaming:
+            # Names from the storyboard are resolved only by the verified catalog.
+            pg.expose_function("loadPaperAssets", collage.payload_for_keys)
+        view = {**cfg, "_pieces": {} if streaming else collage.payload(cfg)}
     pg.add_init_script("window.CFG=" + json.dumps(view, ensure_ascii=False))
     pg.goto((ROOT / "templates" / f"{cfg['template']}.html").as_uri())
     pg.wait_for_function("window.READY===true", timeout=20000)
@@ -145,14 +150,18 @@ def _open_page(p, cfg):
 def _probe_timing_and_events(cfg):
     """Quickly load template once to read exact window.TIMING and window.EVENTS before parallel split."""
     with sync_playwright() as p:
-        b, pg, console_errors = _open_page(p, cfg)
+        b, pg, console_errors = _open_page(p, cfg, streaming=True)
         events = pg.evaluate("window.EVENTS || []")
         dur, end_t = float(cfg["dur"]), float(cfg["endT"])
         b.close()
     return dur, end_t, events, console_errors
 
 
-def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
+# Bound pending 1080p frames per worker, including the final encode in post().
+X264_LIMITS = ("-threads", "2", "-x264-params", "rc-lookahead=10:aq-strength=0.28:psy=0:qcomp=0.39")
+
+
+def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=23):
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(cap_fps), "-i", "-",
@@ -164,8 +173,8 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", str(int(round(crf))), "-maxrate", "8M", "-bufsize", "16M",
-            "-preset", "faster",
+            "-crf", str(int(round(crf))), "-maxrate", "6M", "-bufsize", "12M",
+            "-preset", "medium", *X264_LIMITS,
             "-g", str(cap_fps * 2),
         ])
     else:
@@ -180,7 +189,7 @@ def _ffmpeg_chunk_cmd(cap_fps, out_path, final_encode=False, crf=21):
 def _capture_frame(pg, cdp, ff, t, profile):
     """Measure serial wall times without changing the rendering or codec."""
     a = time.perf_counter()
-    pg.evaluate(f"setT({t:.6f})")
+    pg.evaluate("t => window.seekForCapture ? seekForCapture(t) : setT(t)", round(t, 6))
     b = time.perf_counter()
     shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92})
     c = time.perf_counter()
@@ -217,7 +226,7 @@ def _render_chunk_worker(task):
     profile = _new_capture_profile()
     try:
         with sync_playwright() as p:
-            b, pg, console_errors = _open_page(p, cfg)
+            b, pg, console_errors = _open_page(p, cfg, streaming=True)
             cdp = pg.context.new_cdp_session(pg)
             for i in range(start_f, end_f):
                 t = i / cap_fps
@@ -257,7 +266,7 @@ def render(cfg, out, workers=None):
     cap_fps = int(cfg.get("fps", 30)) if cfg.get("template") == "pro" else FPS
     raw = out / "render60.mp4"
     direct_final = _can_direct_final_encode(cfg)
-    crf = int(round(cfg.get("crf", 21)))
+    crf = int(round(cfg.get("crf", 23)))
     n_workers = max(1, int(workers if workers is not None else default_render_workers()))
     profile = _new_capture_profile()
     capture_started = time.perf_counter()
@@ -271,14 +280,14 @@ def render(cfg, out, workers=None):
             stdin=subprocess.PIPE,
         )
         with sync_playwright() as p:
-            b, pg, console_errors = _open_page(p, cfg)
+            b, pg, console_errors = _open_page(p, cfg, streaming=True)
             cdp = pg.context.new_cdp_session(pg)
             total_frames = int(round(cfg["dur"] * cap_fps))
             sample_frames = {0, min(total_frames - 1, int(round((cfg["endT"] + 0.6) * cap_fps)))}
             step = max(1, int(round(0.5 * cap_fps)))
             for fi in range(0, int(round(cfg["endT"] * cap_fps)), step):
                 sample_frames.add(fi)
-            if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+            if cfg.get("template") == "pro":
                 # Include the closing CTA and the final frame in the v3 safe-area checks.
                 sample_frames.update(range(0, total_frames, step))
                 sample_frames.add(total_frames - 1)
@@ -308,7 +317,7 @@ def render(cfg, out, workers=None):
         step = max(1, int(round(0.5 * cap_fps)))
         for fi in range(0, int(round(end_t * cap_fps)), step):
             sample_frames.add(fi)
-        if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+        if cfg.get("template") == "pro":
             # Include the closing CTA and the final frame in the v3 safe-area checks.
             sample_frames.update(range(0, total_frames, step))
             sample_frames.add(total_frames - 1)
@@ -381,10 +390,12 @@ def render(cfg, out, workers=None):
         "template": cfg["template"],
         "final_encoded": bool(direct_final),
         "final_crf": crf,
+        "final_vbv": "6M/12M",
         "final_fps": cap_fps,
         "final_grain": 0.0 if direct_final else float(cfg.get("grain", 0) or 0),
     }
     (out / "render_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    cfg["_render_cues"] = events
     return raw, events, cfg, layout_qc
 
 
@@ -458,11 +469,12 @@ def _two_pass_loudnorm_filter(wav):
 def post(raw, wav, final, cfg):
     grain_cfg = cfg.get("grain", 0)
     grain = 2 if grain_cfg is True else (0 if grain_cfg is False else float(grain_cfg))
-    crf_int = int(round(cfg.get("crf", 22)))
+    crf_int = int(round(cfg.get("crf", 23)))
     crf = str(crf_int)
     out_fps = int(cfg.get("fps", 30))
 
-    af = _two_pass_loudnorm_filter(wav)
+    # Leave headroom for intersample peaks introduced by the final AAC encode.
+    af = _two_pass_loudnorm_filter(wav) + ",alimiter=limit=0.807:level=false:latency=true"
 
     # Fast path: skip video re-encode when render() already produced final BT.709 H.264 stream
     meta_path = Path(raw).parent / "render_meta.json"
@@ -472,6 +484,7 @@ def post(raw, wav, final, cfg):
             rmeta = json.loads(meta_path.read_text(encoding="utf-8"))
             can_copy_video = (
                 bool(rmeta.get("final_encoded"))
+                and rmeta.get("final_vbv") == "6M/12M"
                 and int(rmeta.get("final_crf", -1)) == crf_int
                 and int(rmeta.get("final_fps", -1)) == out_fps
             )
@@ -519,7 +532,7 @@ def post(raw, wav, final, cfg):
             "-pix_fmt", "yuv420p",
             "-color_range", "tv",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-crf", crf, "-maxrate", "8M", "-bufsize", "16M", "-preset", "faster",
+            "-crf", crf, "-maxrate", "6M", "-bufsize", "12M", "-preset", "medium", *X264_LIMITS,
             "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
             str(final),
@@ -552,7 +565,7 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
     Layout, content, duration and codec failures need different repair strategies.
     """
     report = {"attempted": False, "accepted": False, "reason": "not_applicable"}
-    targets = {"loudness -15.5..-12.5 LUFS", "true peak <= -1.0 dBTP"}
+    targets = {"loudness -15.5..-12.5 LUFS", "true peak <= -1.0 dBTP", "true peak <= -1.5 dBTP"}
     failed = {name for name, status, _ in baseline if status == "FAIL"}
     if not failed.intersection(targets) or not Path(wav).is_file():
         return baseline, report
@@ -601,6 +614,25 @@ def repair_audio_qc(final, wav, cfg, layout_qc, baseline):
             candidate.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def export_timeline(cfg, out):
+    """Publish the final planning decisions without embedding source media paths."""
+    import production_model
+    public = dict(cfg)
+    public["voice"] = (cfg.get("_tts") or {}).get("voice_engine") or (
+        "local" if cfg.get("voice") else "")
+    if isinstance(cfg.get("music"), str) and cfg["music"].lower() not in validate.MUSIC_MODES:
+        public["music"] = "local"
+    project = production_model.from_reel_config(public)
+    errors = production_model.validate_project(project)
+    if errors:
+        raise ValueError("Invalid timeline: " + errors[0])
+    path = project.save(out / "timeline_v2.json")
+    # render.yml creates dist_out with exist_ok and uploads its entire contents.
+    if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("JOB_ID") and os.getenv("REEL_NAME") == cfg.get("name"):
+        project.save(ROOT / "dist_out" / path.name)
+    return path
 
 
 def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, strict_qc=True, fps_override=None, workers=None):
@@ -674,6 +706,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
             )
         print("1/5 reuse verified render60.mp4...")
         events = json.loads(ev_path.read_text(encoding="utf-8"))
+        cfg["_render_cues"] = events
         cfg["dur"] = float(meta["dur"])
         cfg["endT"] = float(meta["endT"])
         layout_qc = json.loads(layout_path.read_text(encoding="utf-8")) if layout_path.exists() else None
@@ -683,6 +716,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         raw, events, cfg, layout_qc = render(cfg, out, workers=eff_w)
         ev_path.write_text(json.dumps(events), encoding="utf-8")
 
+    export_timeline(cfg, out)
     timings["render"] = round(time.monotonic() - phase, 3)
     phase = time.monotonic()
     print("2/5 sound...")
@@ -736,6 +770,7 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
                           expected_hash + ":" + cfg["name"], fit_report)
     except Exception as exc:
         print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
+    blockers = qc.release_blockers(res)
     result = {
         "visual_fit_report": fit_report,
         "name": cfg["name"],
@@ -744,10 +779,15 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
         "voice_engine": voice_engine,
         "voice_style": tts_meta.get("voice_style") or cfg.get("voice_style") or "",
         "qc_warnings": qc.warnings_from_results(res),
-        "qc_advisory": True,
+        "qc_advisory": not blockers,
+        "visual_blockers": blockers,
         "qc_repair": repair_report,
     }
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if blockers:
+        # Retain the MP4 and evidence for inspection. Do not loop or upload it.
+        raise RuntimeError("Visual release checks failed: " + ", ".join(blockers))
 
     if not keep_temp and not audio_only:
         for tmp_f in (raw, wav):

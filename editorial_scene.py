@@ -149,8 +149,7 @@ def illustration_for(design, text):
     return None
 
 def attach_editorial(cfg,beats):
-    # Explicit manual styles and special renderers retain their existing contract.
-    if cfg.get("requested_style",cfg.get("style"))!="auto":
+    if cfg.get("template") != "pro":
         return
     scenes=cfg.get("scenes") or []
     for i,b in enumerate(beats):

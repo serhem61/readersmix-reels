@@ -28,7 +28,7 @@ class EditorialSceneTests(unittest.TestCase):
         self.assertEqual(beats[3]["scene_design"]["illustration"],"focus_convergence")
         self.assertEqual(beats[4]["scene_design"]["illustration"],"priority_choice")
         self.assertEqual(beats[0]["teaching_intent"]["renderer"],"editorial")
-        self.assertTrue(all("scene_design" not in b for b in director.plan_storyboard(fixture("cinematic_dark"))["beats"]))
+        self.assertEqual(director.plan_storyboard(fixture("cinematic_dark"))["beats"], beats)
 
     def test_no_graph_from_ratio_shorthand_or_fabricated_label(self):
         beat={"dur":3,"text_span":"قاعدة 80/20","metaphor":"trophy","scene_design_hint":{"kind":"proportions","phrases":["20% من الوقت","80% من الأرباح"]}}
@@ -67,6 +67,25 @@ class EditorialSceneTests(unittest.TestCase):
         self.assertIsNone(illustration_for({"kind":"sequence"},"تشتت الانتباه ثم تزداد المهام"))
         self.assertEqual(illustration_for({"kind":"sequence"},"اقرأ الفكرة ثم اشرحها بكلماتك"),"read_explain")
         self.assertEqual(illustration_for({"kind":"contrast"},"التشفير لا يحذف البيانات بل يجعل قراءتها أصعب"),"encrypted_records")
+
+    def test_short_statement_fills_stage_without_assets_or_duplicate_text(self):
+        import engine
+        from playwright.sync_api import sync_playwright
+        cfg = fixture("animated_characters")
+        cfg.pop("storyboard")
+        cfg["scenes"][0]["narr"] = "توقف لحظة"
+        director.plan_storyboard(cfg)
+        with sync_playwright() as pw:
+            browser, page, errors = engine._open_page(pw, cfg)
+            try:
+                for t in (0, 1.5, 2.9, 0):
+                    page.evaluate("t => setT(t)", t)
+                    self.assertEqual(page.locator("#rm-editorial").inner_text(), "توقف لحظة")
+                    self.assertGreaterEqual(page.evaluate("getStageCoverage()"), .35)
+                    self.assertFalse(page.evaluate("getTextSafetyBoxes().boxes.some(b => b.clipped)"))
+                self.assertFalse(errors)
+            finally:
+                browser.close()
 
     def test_browser_structural_layout_safe_and_seekable(self):
         from playwright.sync_api import sync_playwright

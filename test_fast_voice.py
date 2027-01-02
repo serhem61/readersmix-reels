@@ -212,7 +212,12 @@ class TestGeminiTTS(unittest.TestCase):
         self.assertFalse(engine._can_direct_final_encode({"template": "explainer", "grain": 0}))
         cmd = engine._ffmpeg_chunk_cmd(30, Path("/tmp/c.mp4"), final_encode=True, crf=21)
         self.assertIn("bt709", cmd)
-        self.assertIn("faster", cmd)
+        self.assertIn("medium", cmd)
+        self.assertEqual(cmd[cmd.index("-crf")+1], "21")  # explicit override
+        default = engine._ffmpeg_chunk_cmd(30, Path("out.mp4"), final_encode=True)
+        for flag, value in (("-crf", "23"), ("-maxrate", "6M"), ("-bufsize", "12M"),
+                            ("-pix_fmt", "yuv420p"), ("-vcodec", "mjpeg")):
+            self.assertEqual(default[default.index(flag)+1], value)
 
 
 if __name__ == "__main__":

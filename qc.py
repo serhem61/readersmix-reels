@@ -260,6 +260,52 @@ def warnings_from_results(res):
     return [{"check": n, "status": s, "detail": d} for n, s, d in res if s in ("FAIL", "WARN")]
 
 
+def production_checks(frames_gray, cfg, layout_data=None, fps=5):
+    """Concrete release blockers. Low detail alone is still advisory."""
+    from director import quantities_supported
+    from itertools import pairwise
+    beats = (cfg.get("_v4_storyboard") or {}).get("beats", [])
+    body = frames_gray[:max(1, int(cfg.get("endT", len(frames_gray)/fps)*fps))]
+    blank, frozen = [], []
+    still = 0
+    for i, frame in enumerate(body):
+        if frame.std() < 3:
+            blank.append(i)
+        if i:
+            delta = np.abs(frame.astype(np.int16) - body[i-1].astype(np.int16)).mean()
+            still = still + 1 if delta < .08 else 0
+            if still == fps:
+                frozen.append(i-fps)
+    repeated = []
+    for i, (a, b) in enumerate(pairwise(beats)):
+        left, right = a.get("art_direction") or {}, b.get("art_direction") or {}
+        for key in ("polarity", "layout", "transition", "camera_move"):
+            if left.get(key) and left[key] == right.get(key):
+                repeated.append((i, key))
+
+    unsupported = []
+    narration = " ".join(str(s.get("narr", "")) for s in cfg.get("scenes", []))
+    if narration.strip():
+        texts = [b.get("headline") for b in beats]
+        texts.extend(c.get("text") for c in cfg.get("captions") or [])
+        for sample in (layout_data or {}).get("samples", []):
+            texts.extend(box.get("text") for box in sample.get("boxes", []))
+        unsupported = [i for i, text in enumerate(texts)
+                       if text and not quantities_supported(text, narration)]
+
+    return [(name, "FAIL" if problems else "PASS", str(problems[:5]) if problems else "clear")
+            for name, problems in (("blank frame samples", blank), ("frozen intervals", frozen),
+                                   ("adjacent direction repeats", repeated),
+                                   ("unsupported on-screen quantities", unsupported))]
+
+
+def release_blockers(results):
+    checks = {"blank frame samples", "frozen intervals", "adjacent direction repeats",
+              "unsupported on-screen quantities", "all text inside safe area",
+              "text inside 1080x1920 canvas", "captions inside safe area"}
+    return [name for name, status, _ in results if status == "FAIL" and name in checks]
+
+
 def check(p, cfg, layout_data=None):
     info = probe(p)
     lufs, tp = loudness(p)
@@ -286,7 +332,7 @@ def check(p, cfg, layout_data=None):
         f'{info["dur"]:.1f}s (limit {max_dur:.1f}s)',
     )
     ok("loudness -15.5..-12.5 LUFS", -15.5 <= lufs <= -12.5, f"{lufs} LUFS")
-    ok("true peak <= -1.0 dBTP", tp <= -1.0, f"{tp} dBTP")
+    ok("true peak <= -1.5 dBTP", tp <= -1.5, f"{tp} dBTP")
 
     f0 = fr[0]
     ok("first frame has content", f0.std() > 8, f"frame0 std {f0.std():.1f}")
@@ -306,6 +352,9 @@ def check(p, cfg, layout_data=None):
 
     if layout_data is not None:
         res.extend(evaluate_layout_qc(layout_data))
+
+    if cfg.get("template") == "pro":
+        res.extend(production_checks(fr, cfg, layout_data))
 
     # Pixel-based advice supplements geometric browser checks, never blocks export.
     from visual_critic import inspect_visual_frames, advisory_checks

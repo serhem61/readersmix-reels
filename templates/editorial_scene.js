@@ -8,6 +8,24 @@
     if(text!==undefined)e.textContent=text;
     return e;
   }
+  // Fit the actual glyphs to the safe stage, once per mount. No invented
+  // subtitle, duplicate words, blank spacer or change to the coverage metric.
+  function fitStatement(inner, texts) {
+    const base = texts.map(e => parseFloat(getComputedStyle(e).fontSize));
+    function size(scale) {
+      texts.forEach((e,i) => { e.style.fontSize = Math.round(base[i]*scale)+"px"; });
+    }
+    let low = 1, high = 3.5;
+    for (let n=0; n<7; n++) {
+      const mid = (low+high)/2;
+      size(mid);
+      if (inner.scrollHeight > inner.clientHeight+1 ||
+          texts.some(e => e.scrollWidth > e.clientWidth+1)) high = mid;
+      else low = mid;
+    }
+    size(low);
+  }
+
   function create(root){
     let key="",active=false;
     function render(beat,p){
@@ -49,6 +67,10 @@
         root.append(inner);
         // Fit actual Arabic layout, never truncate or replace the words.
         const texts=Array.from(root.querySelectorAll(".rm-text"));
+        if (design.kind==="statement" && !art) {
+          inner.classList.add("rm-type-led");
+          fitStatement(inner, texts);
+        }
         for(let step=0;step<24 && (inner.scrollHeight>root.clientHeight+1 ||
           texts.some(e=>e.scrollWidth>e.clientWidth+2));step++){
           for(const e of texts)e.style.fontSize=Math.max(48,parseFloat(getComputedStyle(e).fontSize)-3)+"px";

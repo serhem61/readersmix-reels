@@ -4,287 +4,369 @@
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "كتاب كتب قراءه قراءتك اقرا تقرا نقرا يقرا مطالعه book books reading قرات تقرأ يقرؤون",
-    "sha256": "c6b7de9724d8ca47f900238d8cb34c2ac7346a12c8cea91c176b30f8a39d628d"
+    "sha256": "c6b7de9724d8ca47f900238d8cb34c2ac7346a12c8cea91c176b30f8a39d628d",
+    "width": 256,
+    "height": 256
   },
   "cutouts/mobile-phone.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Mobile%20phone/3D/mobile_phone_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "هاتف جوال موبايل هاتفك phone smartphone",
-    "sha256": "c72cf9f888cb74cb8852679184e0dac945ed0340839c98a86c653f51e1e3504d"
+    "sha256": "c72cf9f888cb74cb8852679184e0dac945ed0340839c98a86c653f51e1e3504d",
+    "width": 256,
+    "height": 256
   },
   "cutouts/hourglass-not-done.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Hourglass%20not%20done/3D/hourglass_not_done_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "وقت زمن hourglass time",
-    "sha256": "ab4183328a0ec7a0440a6fb48113fdb9145f51235e960c7f17097ebb9f13af97"
+    "sha256": "ab4183328a0ec7a0440a6fb48113fdb9145f51235e960c7f17097ebb9f13af97",
+    "width": 256,
+    "height": 256
   },
   "cutouts/brain.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Brain/3D/brain_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "دماغ عقل ذاكره تركيز عقلنا brain memory",
-    "sha256": "37906c3f0b0495215df114d72565a389496dc4c5b2af02398abf9dc7dc5a2a43"
+    "sha256": "37906c3f0b0495215df114d72565a389496dc4c5b2af02398abf9dc7dc5a2a43",
+    "width": 256,
+    "height": 256
   },
   "cutouts/light-bulb.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Light%20bulb/3D/light_bulb_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "فكره افكار ابداع ابتكار idea ideas",
-    "sha256": "df7b09aa18301507e6fb8c279df66d9afa465b6fed3e63d2efa84dacebdbbf79"
+    "sha256": "df7b09aa18301507e6fb8c279df66d9afa465b6fed3e63d2efa84dacebdbbf79",
+    "width": 256,
+    "height": 256
   },
   "cutouts/pencil.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Pencil/3D/pencil_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "قلم اكتب كتابه تكتب pencil writing",
-    "sha256": "c33b52acc157fe010851709a6ba06ee7b9e107f9e421436c97fd4404c25dec3f"
+    "sha256": "c33b52acc157fe010851709a6ba06ee7b9e107f9e421436c97fd4404c25dec3f",
+    "width": 256,
+    "height": 256
   },
   "cutouts/envelope.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Envelope/3D/envelope_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "ظرف رساله بريد email letter",
-    "sha256": "9671859aa64b65b6977b7ab6adc2e64220e75edf531a8e67c4b76e01ace04230"
+    "sha256": "9671859aa64b65b6977b7ab6adc2e64220e75edf531a8e67c4b76e01ace04230",
+    "width": 256,
+    "height": 256
   },
   "cutouts/telescope.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Telescope/3D/telescope_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "تلسكوب منظار telescope",
-    "sha256": "b4b243dae2a73f8b3da3d6b5089494baa5ee93709497241373443dddbb490551"
+    "sha256": "b4b243dae2a73f8b3da3d6b5089494baa5ee93709497241373443dddbb490551",
+    "width": 256,
+    "height": 256
   },
   "cutouts/satellite.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Satellite/3D/satellite_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "اقمار satellite",
-    "sha256": "65e048cebea29abbac22e1b378184364ef59c3a345bd02c62e31bc0300d34769"
+    "sha256": "65e048cebea29abbac22e1b378184364ef59c3a345bd02c62e31bc0300d34769",
+    "width": 256,
+    "height": 256
   },
   "cutouts/globe-showing-europe-africa.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Globe%20showing%20europe-africa/3D/globe_showing_europe-africa_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "ارض كوكب globe earth",
-    "sha256": "a69baec3cc48ed5206d171f5f494e3ab06665277ec4a3acc7e6bf3962ee460ad"
+    "sha256": "a69baec3cc48ed5206d171f5f494e3ab06665277ec4a3acc7e6bf3962ee460ad",
+    "width": 256,
+    "height": 256
   },
   "cutouts/school.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/School/3D/school_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مدرسه مدارس school",
-    "sha256": "fdbd89cc0e4e7a80b776fd12275bb1c7867e364b3017aee7e5a0b736e332ec24"
+    "sha256": "fdbd89cc0e4e7a80b776fd12275bb1c7867e364b3017aee7e5a0b736e332ec24",
+    "width": 256,
+    "height": 256
   },
   "cutouts/graduation-cap.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Graduation%20cap/3D/graduation_cap_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "تخرج جامعه تعليم دراسه طالب graduation education",
-    "sha256": "af7b4d07c067b9cdb4fa7b717c1c2bcb716a893e6b134c0f33ddeefd86f0be55"
+    "sha256": "af7b4d07c067b9cdb4fa7b717c1c2bcb716a893e6b134c0f33ddeefd86f0be55",
+    "width": 256,
+    "height": 256
   },
   "cutouts/cityscape.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Cityscape/3D/cityscape_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مدينه مدن مباني city cities",
-    "sha256": "7b47d6331e8ed149495dd78d403c7066eec22c05d835ef87a6148bd2ce5aec68"
+    "sha256": "7b47d6331e8ed149495dd78d403c7066eec22c05d835ef87a6148bd2ce5aec68",
+    "width": 256,
+    "height": 256
   },
   "cutouts/mountain.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Mountain/3D/mountain_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "جبل جبال قمه mountain mountains",
-    "sha256": "1ad6bb64d9596690fa8074d5abd9175c8e3d6111d44344101bf03f7f763c536a"
+    "sha256": "1ad6bb64d9596690fa8074d5abd9175c8e3d6111d44344101bf03f7f763c536a",
+    "width": 256,
+    "height": 256
   },
   "cutouts/cloud.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Cloud/3D/cloud_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "غيوم غيمه سحاب سحابه cloud clouds",
-    "sha256": "a4d4629711661a80f6b6b0081c0f84e65352518b2bf23f4c1bec55e297a9fafc"
+    "sha256": "a4d4629711661a80f6b6b0081c0f84e65352518b2bf23f4c1bec55e297a9fafc",
+    "width": 256,
+    "height": 256
   },
   "cutouts/seedling.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Seedling/3D/seedling_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "نمو نبته نبات بذره زراعه seed plant",
-    "sha256": "b16c51b1b36c68b87bc05b92841d3cbd25d93919911057bb0eb3648717615cc1"
+    "sha256": "b16c51b1b36c68b87bc05b92841d3cbd25d93919911057bb0eb3648717615cc1",
+    "width": 256,
+    "height": 256
   },
   "cutouts/money-bag.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Money%20bag/3D/money_bag_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مال اموال نقود ميزانيه ادخار money savings",
-    "sha256": "cec19b9cf0beac5bbd27a07dcbe1e68c54b04112b4641165705ccb920f230292"
+    "sha256": "cec19b9cf0beac5bbd27a07dcbe1e68c54b04112b4641165705ccb920f230292",
+    "width": 256,
+    "height": 256
   },
   "cutouts/headphone.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Headphone/3D/headphone_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "سماعات سماعه headphones",
-    "sha256": "e7c26d433340b1706f20c733558da412cbf70b1a95048d51a80eb0ed2c0a02c9"
+    "sha256": "e7c26d433340b1706f20c733558da412cbf70b1a95048d51a80eb0ed2c0a02c9",
+    "width": 256,
+    "height": 256
   },
   "cutouts/compass.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Compass/3D/compass_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "بوصله اتجاه compass",
-    "sha256": "146e39368bbeb95049ca200ba6fca3ded48f0883bc042230d9fa1939b6aec2e7"
+    "sha256": "146e39368bbeb95049ca200ba6fca3ded48f0883bc042230d9fa1939b6aec2e7",
+    "width": 256,
+    "height": 256
   },
   "cutouts/magnifying-glass-tilted-left.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Magnifying%20glass%20tilted%20left/3D/magnifying_glass_tilted_left_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "عدسه بحث ابحث استكشاف search",
-    "sha256": "e8fea91e4652a36486aa9392a67873c987a13389afdae06bbcdae78ab30b4f4f"
+    "sha256": "e8fea91e4652a36486aa9392a67873c987a13389afdae06bbcdae78ab30b4f4f",
+    "width": 256,
+    "height": 256
   },
   "cutouts/camera.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Camera/3D/camera_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "كاميرا تصوير camera",
-    "sha256": "1b16f78a3feb212e66c0263b81d651347d702383e4a23f6e0211f83c79d3c7e3"
+    "sha256": "1b16f78a3feb212e66c0263b81d651347d702383e4a23f6e0211f83c79d3c7e3",
+    "width": 256,
+    "height": 256
   },
   "cutouts/alarm-clock.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Alarm%20clock/3D/alarm_clock_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "منبه استيقظ تستيقظ استيقاظ alarm",
-    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74"
+    "sha256": "1aa6929e1baa440db535fd321868dc76ddd888bf3e4f4333d37800ff2ec41c74",
+    "width": 256,
+    "height": 256
   },
   "cutouts/person-running.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Person%20running/Default/3D/person_running_3d_default.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "عداء ركض يركض جري running",
-    "sha256": "7fb8f896fee354034305c2c202859b1a1bbfdfead8e9ebb63d4675806e75c960"
+    "sha256": "7fb8f896fee354034305c2c202859b1a1bbfdfead8e9ebb63d4675806e75c960",
+    "width": 256,
+    "height": 256
   },
   "cutouts/person-walking.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Person%20walking/Default/3D/person_walking_3d_default.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مشي يمشي تمشي walking",
-    "sha256": "9e5dc4f30210bc45592f31bdccd602865f560e5a0a59b4a738a368b784f63364"
+    "sha256": "9e5dc4f30210bc45592f31bdccd602865f560e5a0a59b4a738a368b784f63364",
+    "width": 256,
+    "height": 256
   },
   "cutouts/laptop.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Laptop/3D/laptop_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "حاسوب كمبيوتر حاسوبك laptop computer",
-    "sha256": "3b8a267f6c3d2721af925782bdbc11c4e1bc9ae806c5c875557b100393665aab"
+    "sha256": "3b8a267f6c3d2721af925782bdbc11c4e1bc9ae806c5c875557b100393665aab",
+    "width": 256,
+    "height": 256
   },
   "cutouts/shield.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Shield/3D/shield_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "حمايه درع protect shield",
-    "sha256": "3c1cc1b14f8dd43e8532f9fb751769cd68382a9f25c012b0549e352a8d953a94"
+    "sha256": "3c1cc1b14f8dd43e8532f9fb751769cd68382a9f25c012b0549e352a8d953a94",
+    "width": 256,
+    "height": 256
   },
   "cutouts/locked.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Locked/3D/locked_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "قفل تشفير lock encryption",
-    "sha256": "8c8e9209b8420ac7caf8c94fde6586044d9b91e85728aaaf4b98c2482761ea16"
+    "sha256": "8c8e9209b8420ac7caf8c94fde6586044d9b91e85728aaaf4b98c2482761ea16",
+    "width": 256,
+    "height": 256
   },
   "cutouts/rocket.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Rocket/3D/rocket_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "صاروخ rocket",
-    "sha256": "4636925a1dfc76a45dc83c08b983699d39143a0978f794a4e2dfb6cbffdcd7ab"
+    "sha256": "4636925a1dfc76a45dc83c08b983699d39143a0978f794a4e2dfb6cbffdcd7ab",
+    "width": 256,
+    "height": 256
   },
   "cutouts/milky-way.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Milky%20way/3D/milky_way_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مجره فضاء galaxy space",
-    "sha256": "f15827e7e2ddc06e679fe5373072f7f62341e0b28e22e1d88ea419f4b3442cde"
+    "sha256": "f15827e7e2ddc06e679fe5373072f7f62341e0b28e22e1d88ea419f4b3442cde",
+    "width": 256,
+    "height": 256
   },
   "cutouts/dove.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Dove/3D/dove_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "حمامه dove",
-    "sha256": "67e415990e8286c4f033fceb7e3cde45975a4046208f0fefeb7e76ba5902f367"
+    "sha256": "67e415990e8286c4f033fceb7e3cde45975a4046208f0fefeb7e76ba5902f367",
+    "width": 256,
+    "height": 256
   },
   "photos/camera.png": {
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/camera.png",
     "creator": "Lav Varshney",
     "license": "CC0",
     "tags": "مصور photographer",
-    "sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a"
+    "sha256": "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a",
+    "width": 512,
+    "height": 512
   },
   "photos/rocket.jpg": {
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/rocket.jpg",
     "creator": "SpaceX",
     "license": "Public Domain",
     "tags": "صاروخ صواريخ rocket",
-    "sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c"
+    "sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+    "width": 640,
+    "height": 427
   },
   "photos/coffee.png": {
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/coffee.png",
     "creator": "Rachel Michetti",
     "license": "CC0",
     "tags": "قهوه فنجان coffee",
-    "sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"
+    "sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+    "width": 600,
+    "height": 400
   },
   "photos/brick.png": {
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/brick.png",
     "creator": "CC0Textures",
     "license": "CC0",
     "tags": "",
-    "sha256": "7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf"
+    "sha256": "7966caf324f6ba843118d98f7a07746d22f6a343430add0233eca5f6eaaa8fcf",
+    "width": 512,
+    "height": 512
   },
   "cutouts/scientist.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Scientist/Default/3D/scientist_3d_default.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "باحث باحثه علماء scientist researcher",
-    "sha256": "f485cc9a3492e185b993a05a715fcb929fc4ec9bc64137ae73466a372f6e5604"
+    "sha256": "f485cc9a3492e185b993a05a715fcb929fc4ec9bc64137ae73466a372f6e5604",
+    "width": 256,
+    "height": 256
   },
   "cutouts/cat.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Cat/3D/cat_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "قط قطه قطط cat cats",
-    "sha256": "5d3fcbbfb0be45d9be0ade47fe4eb1b97d33130fe67d46a8db697e434f13289b"
+    "sha256": "5d3fcbbfb0be45d9be0ade47fe4eb1b97d33130fe67d46a8db697e434f13289b",
+    "width": 256,
+    "height": 256
   },
   "cutouts/elephant.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Elephant/3D/elephant_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "فيل افيال elephant",
-    "sha256": "d3046f53f45dc20b818484dec97f53634d5c71b277015fc96aebcdc0d49a8f91"
+    "sha256": "d3046f53f45dc20b818484dec97f53634d5c71b277015fc96aebcdc0d49a8f91",
+    "width": 256,
+    "height": 256
   },
   "cutouts/microscope.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Microscope/3D/microscope_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "مجهر ميكروسكوب microscope",
-    "sha256": "cc4a8810c02f7cadd4687434d651733dded62579d5a9fadfda6163793ffcb913"
+    "sha256": "cc4a8810c02f7cadd4687434d651733dded62579d5a9fadfda6163793ffcb913",
+    "width": 256,
+    "height": 256
   },
   "cutouts/test-tube.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Test%20tube/3D/test_tube_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "انبوبه مختبر مختبرات laboratory",
-    "sha256": "60dc2ba1c1dd275624dc27a1a63548af6264c4288733b838af46e1ee31233668"
+    "sha256": "60dc2ba1c1dd275624dc27a1a63548af6264c4288733b838af46e1ee31233668",
+    "width": 256,
+    "height": 256
   },
   "cutouts/keyboard.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Keyboard/3D/keyboard_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "كيبورد keyboard",
-    "sha256": "448ea066381ca784676b617c9c76a3ea175e93a025d3b1103a685996496521c0"
+    "sha256": "448ea066381ca784676b617c9c76a3ea175e93a025d3b1103a685996496521c0",
+    "width": 256,
+    "height": 256
   },
   "cutouts/satellite-antenna.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Satellite%20antenna/3D/satellite_antenna_3d.png",
     "creator": "Microsoft Corporation",
     "license": "MIT",
     "tags": "هوائي هوايي الهوائي antenna",
-    "sha256": "0d06d85fff90343e09ce91e75baaf3fe83f309d3f7866c4dc235fea6f706084a"
+    "sha256": "0d06d85fff90343e09ce91e75baaf3fe83f309d3f7866c4dc235fea6f706084a",
+    "width": 256,
+    "height": 256
   },
   "cutouts/movie-camera.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Movie%20camera/3D/movie_camera_3d.png",
@@ -292,7 +374,9 @@
     "license": "MIT",
     "tags": "سينما سينمائي سينمائيه cinema filmmaking",
     "sha256": "1a62dfdbca5a6a9e90aeacd9a0b3781ff588f4cb96025155fb55829f4020dd0c",
-    "motion": "dolly"
+    "motion": "dolly",
+    "width": 256,
+    "height": 256
   },
   "cutouts/film-frames.png": {
     "source": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Film%20frames/3D/film_frames_3d.png",
@@ -300,6 +384,119 @@
     "license": "MIT",
     "tags": "فيلم افلام film movies",
     "sha256": "3fa36c09de78704e74c7c02d226b96eca3c152221f513366ff930655970ba9b9",
-    "motion": "dolly"
+    "motion": "dolly",
+    "width": 256,
+    "height": 256
+  },
+  "cutouts/editorial/chelsea.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/chelsea.png",
+    "creator": "Stefan van der Walt",
+    "license": "CC0",
+    "tags": "قط قطه قطط قطتي cat kitten cats",
+    "category": "nature",
+    "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+    "width": 451,
+    "height": 300
+  },
+  "cutouts/editorial/cell.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/cell.png",
+    "creator": "Paul Müller, Mirjam Schürmann, Salvatore Girardo, Gheorghe Cojoc, Jochen Guck",
+    "license": "CC0",
+    "tags": "خليه خلايا خلوى مجهريه cell cells",
+    "category": "science",
+    "sha256": "8d23a7fb81f7cc877cd09f330357fc7f595651306e84e17252f6e0a1b3f61515",
+    "width": 550,
+    "height": 660
+  },
+  "cutouts/editorial/retina.jpg": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/retina.jpg",
+    "creator": "Mikael Häggström",
+    "license": "CC0",
+    "tags": "شبكيه retina retinal",
+    "category": "science",
+    "sha256": "38a07f36f27f095e818aea7b96d34202c05176d30253c66733f2e00379e9e0e6",
+    "width": 1411,
+    "height": 1411
+  },
+  "cutouts/editorial/hubble_deep_field.jpg": {
+    "motion": "panorama",
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/hubble_deep_field.jpg",
+    "creator": "NASA, ESA, G. Illingworth, D. Magee, P. Oesch, R. Bouwens and the HUDF09 Team",
+    "license": "Public Domain",
+    "tags": "هابل مجرات مجره hubble galaxies galaxy",
+    "category": "space",
+    "sha256": "3a19c5dd8a927a9334bb1229a6d63711b1c0c767fb27e2286e7c84a3e2c2f5f4",
+    "width": 1000,
+    "height": 872
+  },
+  "photos/nile.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl15_159.jpg",
+    "creator": "E. Bird",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "نيل النيل nile",
+    "sha256": "97f0345ca80a2ce46f8f92464b658a4d5c31d79c5ff7c0234d149f45af819b95",
+    "width": 600,
+    "height": 460
+  },
+  "photos/edfu.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl00_000.jpg",
+    "creator": "N. Macnaghten",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "ادفو حورس edfu horus",
+    "sha256": "3323fe6e39576426daea207b3491d3cff93141b00d2f9913d364b64732dc76f8",
+    "width": 480,
+    "height": 700
+  },
+  "photos/saqqara.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl04_036.jpg",
+    "creator": "E. Bird",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "سقاره saqqara",
+    "sha256": "42000bcc54b4a061d1bf9f8c4bae1da47533068f7ee5bf8bb1867c5a48afc8d2",
+    "width": 600,
+    "height": 350
+  },
+  "photos/abydos.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl16_166.jpg",
+    "creator": "Arthur E. P. B. Weigall",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "ابيدوس ابيدس abydos",
+    "sha256": "967974dd68c460a55abb7d53bd65d0ffcd5ea334d08126b53c80d48bd732b1db",
+    "width": 600,
+    "height": 412
+  },
+  "photos/jewel-case.jpg": {
+    "source": "https://raw.githubusercontent.com/GITenberg/The-Treasury-of-Ancient-EgyptMiscellaneous-Chapters-on-Ancient-Egyptian-History-and-Archaeolo__16160/82e4454263ea4e73ddcbfbf1b0bb33a81eb2fbbc/16160-h/images/pl02_017.jpg",
+    "creator": "E. Brugsch Pasha",
+    "license": "Public Domain",
+    "category": "archive",
+    "tags": "يويا تويا",
+    "sha256": "c31fb05ba5151eaa1e3fac4d5c183c4aab8128cf8a6c2f40f3180db3b198c2fe",
+    "width": 637,
+    "height": 700
+  },
+  "photos/astronaut.png": {
+    "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/astronaut.png",
+    "creator": "NASA",
+    "license": "Public Domain",
+    "category": "space",
+    "tags": "رائده رائد رواد astronaut astronauts",
+    "sha256": "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+    "width": 512,
+    "height": 512
+  },
+  "photos/bookshelf.png": {
+    "source": "https://raw.githubusercontent.com/GITenberg/Practical-Bookbinding_39318/b912ca5ee58790f94ffdb9b2f3e383039dc6838b/39318-h/images/i_159a.png",
+    "creator": "Paul Adam, Practical Bookbinding (1903), fig. 95, Carlsruhe Technical School",
+    "license": "Public Domain",
+    "category": "engraving",
+    "tags": "كتب مكتبه رفوف قراءه قراءتك تقرا اقرا مطالعه reading books library",
+    "sha256": "8a52820f3edfa1d4ea155ff81a24e726559c7b4701a35406278cd4efdf22d3d0",
+    "width": 450,
+    "height": 243
   }
 }

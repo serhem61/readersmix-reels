@@ -67,7 +67,7 @@ new ResizeObserver(([entry]) => {
 
 window.addEventListener("load", async () => {
   const world = frame.contentWindow;
-  await world.document.fonts.ready;
+  await world.RMReady?.catch(() => {});
   if (!world.READY) {
     nav.textContent = "تعذّر تشغيل المعاينة. أعد إنشاء الملف.";
     return;

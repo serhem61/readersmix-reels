@@ -364,7 +364,7 @@ class TestV4AudioAndBrowser(unittest.TestCase):
         self.assertEqual(anim["characters"][0]["kind"], "stickman")
         cfg = {"template": "pro", "resolved_style": "animated_characters", "dur": 8,
                "scenes": [{"type": "image", "narr": "خطوة نحو المعرفة", "start": 0,
-                           "end": 4, "animation": anim},
+                           "end": 4, "animation": anim, "_use_animation": True},
                           {"type": "image", "narr": "واصل التعلم", "start": 4, "end": 8}]}
         with sync_playwright() as p:
             browser = p.chromium.launch(args=["--allow-file-access-from-files", "--disable-dev-shm-usage", "--disable-gpu"])
@@ -430,6 +430,8 @@ class TestV4AudioAndBrowser(unittest.TestCase):
         director.plan_storyboard(cfg)
         for beat, metaphor in zip(cfg["_v4_storyboard"]["beats"], ("brain", "seed_tree", "road_fork")):
             beat["metaphor"] = metaphor
+            beat.pop("scene_design", None)
+            beat.pop("collage", None)
             beat["params"] = {}
         styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT, download_fonts=False)
         with sync_playwright() as p:
@@ -860,12 +862,12 @@ class SemanticDirectorTests(unittest.TestCase):
         self.assertEqual([s["_use_animation"] for s in cfg["scenes"]], [True, False, False])
         self.assertEqual(cfg["scenes"][0]["animation"]["actions"][0]["action"], "idle")
 
-    def test_manual_semantic_style_does_not_enable_characters(self):
+    def test_legacy_style_preserves_scene_animation(self):
         cfg = {"title": "قصة", "style": "cinematic_dark", "requested_style": "cinematic_dark",
                "scenes": [{"type": "image", "narr": "القطة تمشي",
                            "animation": {"characters": [{"kind": "cat"}]}}]}
         styles.resolve_style_runtime(cfg, download_fonts=False)
-        self.assertFalse(cfg["scenes"][0]["_use_animation"])
+        self.assertTrue(cfg["scenes"][0]["_use_animation"])
 
     def test_hybrid_renderer_switches_in_both_seek_directions(self):
         from pathlib import Path

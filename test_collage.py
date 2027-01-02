@@ -48,8 +48,9 @@ class CollageTests(unittest.TestCase):
             media.write_attribution(cfg["_attributions"], path)
             for phrase in ("Rachel Michetti", "Microsoft Corporation", "Daniel Eden", "zoomIn.css"):
                 self.assertIn(phrase, path.read_text())
-        for case in (sample(style="cinematic_dark"), sample("الهاتف يشتت قراءة الكتاب"),
-                     sample("بدون قهوة"), sample("فكرة", "animated_characters")):
+        self.assertEqual(collage.payload(sample(style="cinematic_dark")), collage.payload(cfg))
+        self.assertIn("cutouts/light-bulb.png", collage.payload(sample("فكرة", "animated_characters")))
+        for case in (sample("الهاتف يشتت قراءة الكتاب"), sample("بدون قهوة")):
             self.assertFalse(collage.payload(case))
         with patch.object(collage, "load", side_effect=OSError):
             self.assertFalse(collage.payload(sample()))
@@ -68,7 +69,7 @@ class CollageTests(unittest.TestCase):
                 self.assertEqual("scene_design" in beat, renderer == "editorial")
 
     def test_extended_assets_and_cinematic_motion(self):
-        for text, asset in (("باحث في المختبر", "scientist"), ("قط صغير", "cat"),
+        for text, asset in (("باحث في المختبر", "scientist"), ("قط صغير", "editorial/chelsea"),
                             ("تحت المجهر", "microscope"), ("الهوائي", "satellite-antenna"),
                             ("السينما فن", "movie-camera")):
             with self.subTest(text=text):

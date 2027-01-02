@@ -32,7 +32,26 @@
     const a=pendulum[i], b=pendulum[Math.min(i+1,pendulum.length-1)];
     return [a[0]+(b[0]-a[0])*(k-i),a[1]+(b[1]-a[1])*(k-i)];
   }
-  function cube(p){
+  // The map paths use Natural Earth's lon/-lat coordinates scaled by 1.55.
+  // Pan only the viewport, leaving the land paths mounted across seeks.
+  function focusMap(slot, steps, t) {
+    const viewport = slot.querySelector("[data-map-window]");
+    if (!viewport) return;
+    let x = 320, y = 320, zoom = 1;
+    for (const step of steps) {
+      if (t <= step.start) break;
+      const u = ease((t-step.start)/Math.min(.65, step.end-step.start));
+      x += (320 + 1.55*step.lon - x)*u;
+      y += (320 - 1.55*step.lat - y)*u;
+      zoom += (1.85-zoom)*u;
+    }
+    const w = 564/zoom, h = 300/zoom;
+    const left = Math.max(38, Math.min(602-w, x-w/2));
+    const top = Math.max(170, Math.min(470-h, y-h/2));
+    viewport.setAttribute("viewBox", [left,top,w,h].map(f).join(" "));
+  }
+
+  function cube(p, steps, t){
     const a=.5+p*Math.PI*2, b=.36;
     const verts=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
     const points=verts.map(([x,y,z])=>{
@@ -43,9 +62,29 @@
     });
     const faces=[[0,1,2,3],[4,5,6,7],[0,4,7,3],[1,5,6,2],[0,1,5,4],[3,2,6,7]];
     const colors=["#15311B","#4BB42A","#5EC93B","#15311B","#7FE35A","#AEB9AE"];
-    return faces.map((ids,i)=>({ids,i,z:ids.reduce((s,j)=>s+points[j][2],0)/4})).sort((a,b)=>a.z-b.z)
+    const solid = faces.map((ids,i)=>({ids,i,z:ids.reduce((s,j)=>s+points[j][2],0)/4})).sort((a,b)=>a.z-b.z)
       .map(({ids,i})=>'<polygon points="'+ids.map(j=>f(points[j][0])+','+f(points[j][1])).join(" ")+'" fill="'+colors[i]+'" stroke="#EAF3E6" stroke-width="3" stroke-linejoin="round"/>').join("");
+    if (!steps?.length) return solid;
+    const progress = part => {
+      const s = steps.find(step => step.part === part);
+      return s ? ease((t-s.start)/Math.min(.5,s.end-s.start)) : 0;
+    };
+    const edges = new Set();
+    for (const face of faces) face.forEach((a,i) => {
+      const b = face[(i+1)%face.length];
+      edges.add(Math.min(a,b)*points.length + Math.max(a,b));
+    });
+    const lines = [...edges].map(key => {
+      const a = points[Math.floor(key/points.length)], b = points[key%points.length];
+      return `<line pathLength="1" x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}"/>`;
+    }).join("");
+    const dots = points.map(([x,y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="9"/>`).join("");
+    return `<g data-build="faces" opacity="${f(.22+.78*progress("faces"))}">${solid}</g>
+      <g fill="none" stroke="#EAF3E6" stroke-width="3" opacity=".55">${lines}</g>
+      <g data-build="edges" stroke="#7FE35A" stroke-width="6" stroke-dasharray="1" stroke-dashoffset="${f(1-progress("edges"))}">${lines}</g>
+      <g data-build="vertices" fill="#EAF3E6" stroke="#15311B" stroke-width="3" opacity="${f(progress("vertices"))}">${dots}</g>`;
   }
+  let focusedWorld;
   const recipes = {
     // A phone interrupts a reading task; use only with explicit distraction language.
     attention_conflict(p, cue) {
@@ -110,16 +149,19 @@
         +'<circle cx="'+f(x)+'" cy="'+f(y)+'" r="49" fill="#7FE35A" stroke="#EAF3E6" stroke-width="4"/>'
         +'</g>';
     },
-    cube_rotation(p) {
+    cube_rotation(p, cue, ad, t) {
       return '<g data-composed-scene="cube_rotation">'
         +'<ellipse cx="320" cy="528" rx="200" ry="35" fill="#15311B"/>'
-        +cube(p)+'</g>';
+        +cube(ad?.["data.geometry_build"] ? p*.22 : p, ad?.["data.geometry_build"], t)+'</g>';
     },
-    world_geography(p, cue) {
+    world_geography(p, cue, ad) {
+      if (global.RMGeo && ad?.["data.map_focus"]) {
+        return focusedWorld ??= '<g data-composed-scene="world_geography"><svg data-map-window="" x="38" y="170" style="width:564px;height:300px;overflow:hidden">'+global.RMGeo.render(1)+'</svg></g>';
+      }
       return global.RMGeo ? '<g data-composed-scene="world_geography">'+global.RMGeo.render(cue ?? ease(p/.8))+'</g>' : "";
     }
   };
-  function render(id,p,t,timing) {
+  function render(id,p,t,timing,ad) {
     if(!global.RMTabler || !Object.prototype.hasOwnProperty.call(recipes,id)) return "";
     // Sampling absolute time keeps parallel chunk boundaries and reverse seeks identical.
     let cue;
@@ -127,7 +169,7 @@
       const span = Math.min(.7, timing.end - timing.start);
       cue = ease((t - timing.start) / span);
     }
-    return recipes[id](clamp(Number(p)||0), cue);
+    return recipes[id](clamp(Number(p)||0), cue, ad, t);
   }
-  global.RMSceneComposer=Object.freeze({render,names:Object.freeze(Object.keys(recipes)),pendulumState});
+  global.RMSceneComposer=Object.freeze({render,focusMap,names:Object.freeze(Object.keys(recipes)),pendulumState});
 })(window);

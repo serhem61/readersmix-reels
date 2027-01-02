@@ -152,17 +152,80 @@ _CUES = {
 
 def composition_cue(beat, words):
     """Return a unique spoken cue inside this beat or keep proportional motion."""
-    from director import tokenize_normalized
-    terms = _CUES.get(beat.get("composition_id"))
+    return spoken_cue(beat, words, _CUES.get(beat.get("composition_id")))
+
+
+def spoken_cue(beat, words, terms):
+    from creative_brain import _art_tokens
     if not terms:
         return None
     matches = [word for word in words
                if beat["start"] <= word["start"] < beat["end"]
-               and terms.intersection(tokenize_normalized(word["text"]))]
+               and terms.intersection(_art_tokens(word["text"]))]
     if len(matches) != 1:
         return None
     word = matches[0]
     return {"start": word["start"], "end": min(word["end"], beat["end"])}
+
+
+_PARTS = {
+    "vertices": {"رووس", "vertices"},
+    "edges": {"حواف", "اضلاع", "edges"},
+    "faces": {"اوجه", "وجوه", "سطوح", "faces"},
+}
+# Approximate framing centres (longitude, latitude), never point markers or borders.
+_REGIONS = {
+    "africa": ({"افريقيا", "africa"}, 18, 2),
+    "asia": ({"اسيا", "asia"}, 93, 40),
+    "europe": ({"اوروبا", "europe"}, 18, 52),
+    "australia": ({"استراليا", "australia"}, 134, -25),
+}
+
+
+def plan_spoken_tools(scenes, windows, beats, words):
+    """Bind only unambiguous terms to the active renderer, in absolute seconds."""
+    from creative_brain import ACTIONS, _art_tokens
+    for beat in beats:
+        ad = beat["art_direction"]
+        renderer = beat["teaching_intent"]["renderer"]
+        if renderer == "canvas":
+            i = beat["scene_index"]
+            sc = scenes[i]
+            if not sc.get("_auto_motion") or len(sc["animation"]["actions"]) != 1:
+                continue
+            anim = sc["animation"]
+            motion = anim["actions"][0]
+            start, end = windows[i]
+            cue = spoken_cue({"start": start, "end": end}, words, ACTIONS.get(motion["action"]))
+            motion["start"] = 0
+            if cue and end - cue["start"] >= .45:
+                motion["start"] = (cue["start"] - start) / (end - start)
+                if "from_x" in motion:
+                    anim["characters"][0]["x"] = motion["from_x"]
+                if beat["start"] <= cue["start"] < beat["end"]:
+                    ad["anim.verb_cue"] = dict(cue, action=motion["action"])
+            continue
+        if renderer != "svg_composer":
+            continue
+        tokens = _art_tokens(beat["text_span"])
+        steps = []
+        if beat["composition_id"] == "cube_rotation":
+            tool = "data.geometry_build"
+            for part, terms in _PARTS.items():
+                cue = spoken_cue(beat, words, terms & tokens)
+                if cue:
+                    steps.append(dict(cue, part=part))
+        elif beat["composition_id"] == "world_geography":
+            tool = "data.map_focus"
+            for region, (terms, lon, lat) in _REGIONS.items():
+                cue = spoken_cue(beat, words, terms & tokens)
+                if cue:
+                    steps.append(dict(cue, region=region, lon=lon, lat=lat))
+        else:
+            continue
+        steps.sort(key=lambda step: step["start"])
+        if steps and all(a["end"] <= b["start"] for a, b in zip(steps, steps[1:])):
+            ad[tool] = steps
 
 
 def select_composition(text: str, role: str, duration: float) -> str | None:
@@ -170,9 +233,10 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     if role not in {"hook", "develop", "hold"} or duration < 1.5:
         return None
     # Local import avoids a circular import during director startup.
-    from director import normalize_ar, tokenize_normalized
+    from director import normalize_ar
+    from creative_brain import _art_tokens
     normalized = normalize_ar(text)
-    tokens = set(tokenize_normalized(text))
+    tokens = _art_tokens(text)
     if tokens.intersection({"لا", "غير", "بدون", "ليس", "ليست", "لن", "لم", "not", "never", "without", "دون"}):
         return None
     phone = tokens & _PHONE
@@ -198,10 +262,14 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "تسرد", "document", "record"})
     if history and documents and evidence:
         return "historical_records"
-    if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","swing","swings","oscillates"}:
+    if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","يتذبذب","حركه","swing","swings","oscillates","motion"}:
         return "pendulum_motion"
-    if tokens & {"مكعب","cube"} and tokens & {"يدور","دوران","rotate","rotates","rotation"}:
+    if tokens & {"مكعب","cube"} and (
+            tokens & {"يدور","دوران","rotate","rotates","rotation"}
+            or any(tokens & terms for terms in _PARTS.values())):
         return "cube_rotation"
+    if tokens & _CUES["world_geography"] and any(tokens & terms for terms, _, _ in _REGIONS.values()):
+        return "world_geography"
     if any(phrase in normalized for phrase in ("خريطه العالم","خريطه الارض","world map")):
         return "world_geography"
     return None
