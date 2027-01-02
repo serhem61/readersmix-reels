@@ -509,7 +509,7 @@ class TestV4AudioAndBrowser(unittest.TestCase):
                 im = Image.open(path).convert("RGBA")
                 m = np.array(im)[:, :, 3] > 128
                 ys, xs = np.where(m)
-                cropped = im.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+                cropped = im.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
                 w, h = cropped.size
                 scale = (size - 16) / max(w, h)
                 nw, nh = int(round(w * scale)), int(round(h * scale))

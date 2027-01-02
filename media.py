@@ -294,7 +294,7 @@ def _cached_license_allowed(meta):
     return license_allowed(lic) or openverse_license_allowed(lic)
 
 
-def _search_wikimedia(query):
+def _search_wikimedia(query, *, nearby=None):
     params = urllib.parse.urlencode({
         "action": "query",
         "generator": "search",
@@ -307,6 +307,13 @@ def _search_wikimedia(query):
         "iiurlwidth": "1280",
         "format": "json",
     })
+    if nearby:
+        params = dict(urllib.parse.parse_qsl(params))
+        for name in ("gsrsearch", "gsrnamespace", "gsrlimit"):
+            del params[name]
+        params.update(generator="geosearch", ggsnamespace="6", ggslimit="50",
+                      ggsradius="8000", ggscoord="%s|%s" % nearby)
+        params = urllib.parse.urlencode(params)
     url = f"https://commons.wikimedia.org/w/api.php?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=7) as resp:
@@ -339,6 +346,9 @@ def _search_wikimedia(query):
             "height": ii.get("height", 960),
             "foreign_landing_url": ii.get("descriptionurl", img_url),
         }
+        if nearby:
+            cand["nearby"] = True
+            cand["tags"].append({"name": query})
         sc, reason = score_candidate(query, cand)
         if sc > 0:
             ranked.append((sc, reason, cand))
@@ -576,7 +586,7 @@ _PHOTO_HOSTS = {"upload.wikimedia.org", "live.staticflickr.com", "images.metmuse
 _REJECT_PHOTO = re.compile(
     r"water[ -]?mark|filigrane|shutterstock|istockphoto|alamy|stockphoto|copyrighted|"
     r"\b(?:logo|collage|diagram|painting|drawing|illustration|gravure|map|atlas|poster|"
-    r"museum object|musée|painting|paintings|oil on canvas|lithograph|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
+    r"museum object|book scan|book page|p[0-9]{2,5}|musée|painting|paintings|oil on canvas|lithograph|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
 
 
 def _photo_url(url):
@@ -645,6 +655,27 @@ def _get_photo(url):
     return img, hashlib.sha256(raw).hexdigest()
 
 
+def _nearby_commons(place, region, country):
+    """Resolve only a country-confirmed article. Nearby photos are regional evidence."""
+    params = urllib.parse.urlencode(dict(action="query", titles=place, redirects=1,
+        prop="coordinates|extracts", exintro=1, explaintext=1, format="json"))
+    req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + params,
+                                 headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        pages = json.loads(resp.read(500_000))["query"]["pages"]
+    for page in pages.values():
+        intro = _terms(page.get("extract", "")[:600])
+        if (not _terms(country) or not _terms(country) <= intro
+                or not _terms(place) <= _terms(page.get("title"))
+                or (region and not _terms(region) <= intro)):
+            continue
+        for coords in page.get("coordinates", []):
+            if coords.get("globe", "earth") == "earth":
+                return [c for _, _, c in _search_wikimedia(
+                    place, nearby=(float(coords["lat"]), float(coords["lon"]))) if _photo_credit(c)]
+    return []
+
+
 def _photo_search(query):
     ranked = []
     for provider in (_search_wikimedia, _search_openverse):
@@ -702,20 +733,26 @@ def _photo_choices(queries, results, place, region, country=""):
             tags = " ".join(str(t.get("name", "")) for t in (c.get("tags") or []) if isinstance(t, dict))
             text = f"{c['title']} {c.get('alt_text') or ''} {tags}"
             words = _terms(text)
-            local = bool(_terms(place) and _terms(place) <= words)
-            regional = bool(_terms(region) and _terms(region) <= words)
+            local = bool(_terms(place) and _terms(place) <= words and not c.get("nearby"))
+            regional = bool(c.get("nearby") or _terms(region) and _terms(region) <= words)
             national = bool(_terms(country) and _terms(country) <= words)
             depicted = _subjects(text)
             overlap = concepts & depicted
             scope = ""
             if place:
-                if concepts and not overlap:
+                # When no specific landmark is available, use geographically
+                # verified scenery as context, never a substitute foreign landmark.
+                landscape = depicted & {"mountains", "canyon", "oasis", "river", "desert"}
+                context = bool((regional or national) and landscape and "bridge" not in depicted)
+                if concepts and not overlap and not context:
                     continue
                 if not concepts and not (local or (regional and depicted)):
                     continue
                 if re.search(r"\b(caravan|caravane|vehicle|mercedes|portrait|museum|musée|railway|railroad|postcards)\b", text, re.I):
                     continue
-                if "bridge" in concepts and "bridge" not in depicted:
+                if "bridge" in concepts and "bridge" not in depicted and not context:
+                    continue
+                if "bridge" in depicted and country and not (regional or (local and national)):
                     continue
                 if not (local and regional) and "bridge" in overlap:
                     # Different named bridges in the same country can be misleading.
@@ -727,13 +764,15 @@ def _photo_choices(queries, results, place, region, country=""):
                     scope = "region"
                 elif national:
                     scope = "illustration"
-                elif overlap and q in _DETAILS.values():
+                elif not country and overlap and q in _DETAILS.values():
                     scope = "detail"
                 else:
                     continue
             score = max(score_candidate(term, c)[0] for term in queries)
             if score <= 0:
                 continue
+            if place and concepts and not overlap:
+                score -= 250
             score += 65*len(overlap) + 100*("bridge" in overlap) + 55*("oasis" in overlap)
             key = c["foreign_landing_url"]
             priority = {"": 1200, "region": 800, "illustration": 400, "detail": 0}
@@ -785,7 +824,8 @@ def plan_photographs(cfg, directory):
                 for concept in sorted(_subjects(queries[0])):
                     if country:
                         queries.append(f"{country} {concept}")
-                    queries.append(_DETAILS[concept])
+                    if not country:
+                        queries.append(_DETAILS[concept])
             requests.append((beat, queries))
     cfg["_job_photos"] = {}
     if not requests:
@@ -818,8 +858,16 @@ def plan_photographs(cfg, directory):
                     c for _,_,c in matches if _photo_credit(c))
             except (OSError, ValueError, TypeError, KeyError):
                 pass
+    if place and country:
+        try:
+            results.setdefault(place, []).extend(_nearby_commons(place, region, country))
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        # Share verified regional landscape candidates between scenes.
+        for _, qs in requests:
+            qs.extend(q for q in terms if q.startswith(country + " ") and q not in qs)
     directory.mkdir(parents=True, exist_ok=True)
-    used, seen, attempted, sources = {}, set(), set(), set()
+    used, seen, attempted, sources, titles = {}, set(), set(), set(), set()
     deadline = time.monotonic()+45
     # Allocate scarce landmark images to the most specific matching lines first.
     def relevance(request):
@@ -840,7 +888,8 @@ def plan_photographs(cfg, directory):
             url = c["url"]
             if len(attempted) >= 22 or time.monotonic() >= deadline:
                 break
-            if url in attempted or c["foreign_landing_url"] in sources:
+            identity = (c["creator"].casefold(), c["title"].casefold())
+            if url in attempted or c["foreign_landing_url"] in sources or identity in titles:
                 continue
             attempted.add(url)
             try:
@@ -850,6 +899,7 @@ def plan_photographs(cfg, directory):
             if digest in seen:
                 continue
             seen.add(digest)
+            titles.add(identity)
             sources.add(c["foreign_landing_url"])
             credit = dict(_photo_credit(c), query=qs[0], sha256=digest,
                           width=img.width, height=img.height, changes="Crop, paper texture and color grade")

@@ -82,6 +82,25 @@ class RealMedia(unittest.TestCase):
         beat=director.plan_storyboard(cfg)["beats"][0]
         self.assertNotIn("collage",beat)
 
+    def test_verified_location_context(self):
+        qs = ["Avignon bridge", "stone arch bridge", "France mountains"]
+        foreign = dict(candidate(), title="Stone arch bridge in Minneapolis")
+        scenery = dict(candidate(1), title="Mountains of France")
+        page = dict(candidate(2), title="File:France-p667.jpg")
+        self.assertIsNone(media._photo_credit(page))
+        choices = media._photo_choices(qs, {qs[1]:[foreign], qs[2]:[scenery]},
+                                        "Avignon", "Provence", "France")
+        self.assertEqual([(c["title"], scope) for _,c,scope in choices],
+                         [(scenery["title"], "illustration")])
+        with patch("media.urllib.request.urlopen") as http, patch("media._search_wikimedia") as commons:
+            http.return_value.__enter__.return_value.read.return_value = (
+                b'{"query":{"pages":{"1":{"title":"Avignon","extract":"Provence France",'
+                b'"coordinates":[{"lat":43.95,"lon":4.81}]}}}}')
+            media._nearby_commons("Avignon","Provence","Canada")
+            commons.assert_not_called()
+            media._nearby_commons("Avignon","Provence","France")
+            commons.assert_called_once_with("Avignon", nearby=(43.95,4.81))
+
     def test_no_character_or_repeated_walls_offline(self):
         cfg = plan()
         self.assertFalse(cfg["scenes"][0]["_use_animation"])
