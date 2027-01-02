@@ -68,6 +68,14 @@ class RealMedia(unittest.TestCase):
         queries = ["Avignon roman bridge", "Provence"]
         choices = media._photo_choices(queries, {"Provence": [unrelated,bridge]}, "Avignon","Provence")
         self.assertEqual([(c["title"], scope) for _,c,scope in choices], [(bridge["title"],"region")])
+        # A matching town name alone cannot stand in for a specific subject.
+        unrelated = dict(candidate(2), title="Avignon town hall")
+        wrong_bridge = dict(candidate(3), title="Bridge in Paris France")
+        self.assertEqual(media._photo_choices(queries, {"Provence":[unrelated,wrong_bridge]},
+                                              "Avignon", "Provence","France"), [])
+        detail = dict(candidate(4),title="Stone arch bridge")
+        qs = queries+["stone arch bridge"]
+        self.assertEqual(media._photo_choices(qs, {qs[-1]:[detail]}, "Avignon","Provence")[0][2],"detail")
         cfg=plan()
         cfg["place_query"]="Avignon"
         cfg["scenes"][0]["narr"]="جبال شاهقة"

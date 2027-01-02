@@ -473,6 +473,7 @@ html, body {
 #v4-stage[data-polarity="deep"] .photo-window {inset:0 0 22%;clip-path:polygon(0 0,100% 0,100% 93%,0 100%)}
 #v4-stage[data-detail="1"] #v4-photo .photo-window {inset:0}
 #v4-stage[data-polarity="chalk"][data-detail="1"] #v4-photo::after {background:linear-gradient(var(--brand-ink),var(--sheet) 16% 27%,transparent 39%,transparent 60%,var(--brand-ink) 88%)}
+#v4-photo[data-scope="detail"] .photo-window::after {content:"صورة توضيحية"}
 #v4-photo[data-scope="region"] .photo-window::after {content:"صورة من المنطقة"}
 #v4-photo[data-scope="illustration"] .photo-window::after {content:"صورة توضيحية من البلد"}
 #v4-photo .photo-window::after {

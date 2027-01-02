@@ -678,6 +678,21 @@ def _subjects(text):
     return {k for k,v in _SUBJECTS.items() if words.intersection(v.split())}
 
 
+# A fallback may illustrate a material or landscape. It must never be presented
+# as an identified landmark, even if a different city shares the same name.
+_DETAILS = {
+    "bridge": "stone arch bridge",
+    "canyon": "desert canyon cliffs",
+    "mountains": "rocky desert mountains",
+    "oasis": "date palm grove",
+    "river": "river water",
+    "desert": "desert sand dunes",
+    "ruins": "ancient stone ruins",
+    "forest": "forest trees",
+    "coast": "coast waves",
+}
+
+
 def _photo_choices(queries, results, place, region, country=""):
     """Keep the actual landmark first. Regional context must be identified as such."""
     options = {}
@@ -692,20 +707,37 @@ def _photo_choices(queries, results, place, region, country=""):
             national = bool(_terms(country) and _terms(country) <= words)
             depicted = _subjects(text)
             overlap = concepts & depicted
+            scope = ""
             if place:
-                if not (local or regional or (national and overlap)):
+                if concepts and not overlap:
                     continue
-                if not local and not overlap and not (regional and depicted and not concepts):
+                if not concepts and not (local or (regional and depicted)):
                     continue
-                if not local and re.search(r"\b(caravan|caravane|vehicle|mercedes|portrait|museum)\b", text, re.I):
+                if re.search(r"\b(caravan|caravane|vehicle|mercedes|portrait|museum|musée|railway|railroad|postcards)\b", text, re.I):
+                    continue
+                if "bridge" in concepts and "bridge" not in depicted:
+                    continue
+                if not (local and regional) and "bridge" in overlap:
+                    # Different named bridges in the same country can be misleading.
+                    if not (words & {"arch", "arches", "stone", "masonry", "roman", "pierre"}):
+                        continue
+                if local and (regional or (not region and national)):
+                    scope = ""
+                elif regional:
+                    scope = "region"
+                elif national:
+                    scope = "illustration"
+                elif overlap and q in _DETAILS.values():
+                    scope = "detail"
+                else:
                     continue
             score = max(score_candidate(term, c)[0] for term in queries)
             if score <= 0:
                 continue
             score += 65*len(overlap) + 100*("bridge" in overlap) + 55*("oasis" in overlap)
             key = c["foreign_landing_url"]
-            scope = "illustration" if not regional else "region"
-            options[key] = (score + 175*local + 60*regional, c, scope if place and not local else "")
+            priority = {"": 1200, "region": 800, "illustration": 400, "detail": 0}
+            options[key] = (score + priority[scope], c, scope)
     return sorted(options.values(), key=lambda item: -item[0])
 
 
@@ -742,15 +774,24 @@ def plan_photographs(cfg, directory):
         queries = list(dict.fromkeys(q.strip()[:96] for q in [*queries[:2], place, region]
                                      if isinstance(q, str) and _terms(q)))
         if queries:
-            if place and country:
+            if place:
+                if not _subjects(queries[0]):
+                    # Recover omitted subjects from the spoken Arabic, never the other way around.
+                    from creative_brain import _art_tokens
+                    tokens = _art_tokens(beat["text_span"])
+                    subjects = [key for key, aliases in _SUBJECTS.items() if tokens.intersection(aliases.split())]
+                    if subjects:
+                        queries[0] += " " + " ".join(subjects[:2])
                 for concept in sorted(_subjects(queries[0])):
-                    queries.append(f"{country} {concept}")
+                    if country:
+                        queries.append(f"{country} {concept}")
+                    queries.append(_DETAILS[concept])
             requests.append((beat, queries))
     cfg["_job_photos"] = {}
     if not requests:
         return
     # Prioritize shared location queries, and bound search and download attempts.
-    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:18]
+    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:20]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(terms, pool.map(_photo_search, terms)))
     # Multiword locations are often indexed only in file titles or local categories.
@@ -761,6 +802,20 @@ def plan_photographs(cfg, directory):
             try:
                 results.setdefault(place, []).extend(c for _, _, c in _search_wikimedia(expr)
                                                     if _photo_credit(c))
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+    # Commons groups many landscape photographs under plural category names,
+    # whose filenames alone do not include the country.
+    if country and place and re.fullmatch(r"[a-zA-Z -]{3,64}", country):
+        categories = {"oasis":"Oases", "canyon":"Gorges", "mountains":"Mountains",
+                      "bridge":"Roman bridges", "river":"Rivers", "desert":"Deserts"}
+        concepts = sorted({v for _, qs in requests for v in _subjects(qs[0])})
+        for concept in [c for c in concepts if c in categories][:4]:
+            try:
+                title = f"{categories[concept]} of {country}"
+                matches = _search_wikimedia(f'incategory:"{title}"')
+                results.setdefault(f"{country} {concept}", []).extend(
+                    c for _,_,c in matches if _photo_credit(c))
             except (OSError, ValueError, TypeError, KeyError):
                 pass
     directory.mkdir(parents=True, exist_ok=True)
