@@ -94,7 +94,13 @@ jobs:
         run: python -m py_compile *.py
 
       - name: Run unit tests
-        run: python -m unittest discover -s . -p "test_*.py" -v
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/reel-tests.log"
+          status=0
+          python -m unittest discover -s . -p "test_*.py" -v 2>&1 | tee "$log" || status=$?
+          awk '/^(FAIL|ERROR): test_|^Ran [0-9]+ tests|^FAILED [(]|^OK/ {print "::notice::" $0}' "$log"
+          exit "$status"
         # Tests that need ffmpeg skip themselves when it is absent, so a missing
         # binary does not turn into FileNotFoundError failures. This workflow
         # still installs ffmpeg above so those tests run on the required gate.
