@@ -88,7 +88,9 @@ class RealMedia(unittest.TestCase):
         scenery = dict(candidate(1), title="Mountains of France")
         page = dict(candidate(2), title="File:France-p667.jpg")
         self.assertIsNone(media._photo_credit(page))
-        choices = media._photo_choices(qs, {qs[1]:[foreign], qs[2]:[scenery]},
+        wildlife = dict(candidate(2), title="animals_mammal_001", tags=[{"name":"France rocky mountains"}])
+        unrelated = dict(candidate(3), title="Park exhibit", tags=wildlife["tags"])
+        choices = media._photo_choices(qs, {qs[1]:[foreign], qs[2]:[scenery,wildlife,unrelated]},
                                         "Avignon", "Provence", "France")
         self.assertEqual([(c["title"], scope) for _,c,scope in choices],
                          [(scenery["title"], "illustration")])

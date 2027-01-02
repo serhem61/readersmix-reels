@@ -737,6 +737,16 @@ def _photo_choices(queries, results, place, region, country=""):
             regional = bool(c.get("nearby") or _terms(region) and _terms(region) <= words)
             national = bool(_terms(country) and _terms(country) <= words)
             depicted = _subjects(text)
+            # Provider tags may describe habitat or origin, not the subject
+            # of the photograph (e.g. a zoo animal tagged with a country).
+            if place and (concepts or not local):
+                title = c["title"].replace("_", " ")
+                if re.search(r"\b(animals?|mammals?|zoo|wildlife|specimen|fauna|sheep|birds?|insects?)\b", title, re.I):
+                    continue
+                if not (local or regional):
+                    depicted = _subjects(title)
+                    if not depicted:
+                        continue
             overlap = concepts & depicted
             scope = ""
             if place:
@@ -832,6 +842,16 @@ def plan_photographs(cfg, directory):
         return
     # Prioritize shared location queries, and bound search and download attempts.
     terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:20]
+    if country and place:
+        # Use additional scenery mentioned in the narration as context only.
+        from creative_brain import _art_tokens
+        spoken = _art_tokens(" ".join(beat["text_span"] for beat,_ in requests))
+        for concept in ("mountains", "desert", "oasis", "canyon", "river"):
+            if spoken.intersection(_SUBJECTS[concept].split()):
+                terms.append(f"{country} {concept}")
+        if any(_subjects(qs[0]) & {"mountains","desert","oasis","canyon"} for _,qs in requests):
+            terms.extend([f"{country} mountains", f"{country} landscape"])
+        terms = list(dict.fromkeys(terms))[:24]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(terms, pool.map(_photo_search, terms)))
     # Multiword locations are often indexed only in file titles or local categories.
@@ -849,13 +869,13 @@ def plan_photographs(cfg, directory):
     if country and place and re.fullmatch(r"[a-zA-Z -]{3,64}", country):
         categories = {"oasis":"Oases", "canyon":"Gorges", "mountains":"Mountains",
                       "bridge":"Roman bridges", "river":"Rivers", "desert":"Deserts"}
-        concepts = sorted({v for _, qs in requests for v in _subjects(qs[0])})
+        concepts = sorted({v for q in terms for v in _subjects(q)})
         for concept in [c for c in concepts if c in categories][:4]:
             try:
                 title = f"{categories[concept]} of {country}"
                 matches = _search_wikimedia(f'incategory:"{title}"')
                 results.setdefault(f"{country} {concept}", []).extend(
-                    c for _,_,c in matches if _photo_credit(c))
+                    dict(c, tags=c["tags"] + [{"name": title}]) for _,_,c in matches if _photo_credit(c))
             except (OSError, ValueError, TypeError, KeyError):
                 pass
     if place and country:
@@ -888,7 +908,10 @@ def plan_photographs(cfg, directory):
             url = c["url"]
             if len(attempted) >= 22 or time.monotonic() >= deadline:
                 break
-            identity = (c["creator"].casefold(), c["title"].casefold())
+            title = c["title"].casefold()
+            if place:
+                title = re.sub(r"[ _-]*[0-9]+$", "", title).strip()
+            identity = (c["creator"].casefold(), title)
             if url in attempted or c["foreign_landing_url"] in sources or identity in titles:
                 continue
             attempted.add(url)
