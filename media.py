@@ -586,6 +586,8 @@ def write_attribution(attributions, out_path):
 _PHOTO_HOSTS = {"upload.wikimedia.org", "live.staticflickr.com", "images.metmuseum.org",
                 "images.rawpixel.com", "www.loc.gov", "tile.loc.gov"}
 _REJECT_PHOTO = re.compile(
+    r"\b(?:ai[ _-]?(?:generated|art|image|created)|generated (?:by|with) ai|generative ai|"
+    r"midjourney|dall[ -]?e|stable diffusion|artificial intelligence|3d render|computer generated)\b|"
     r"water[ -]?mark|filigrane|shutterstock|istockphoto|alamy|stockphoto|copyrighted|"
     r"\b(?:logo|collage|diagram|painting|drawing|illustration|gravure|map|atlas|poster|"
     r"museum object|book scan|book page|p[0-9]{2,5}|musée|painting|paintings|oil on canvas|lithograph|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
@@ -729,13 +731,26 @@ _DETAILS = {
 # Non-identifying close-ups only. Never substitute another landmark.
 _CLOSEUPS = {
     "oasis": ("palm leaves", "palm fronds"),
-    "bridge": ("stone masonry", "stone arch detail"),
+    "bridge": ("stone masonry", "stone arch detail", "stone wall texture"),
     "mountains": ("rock texture", "sandstone texture"),
     "canyon": ("sandstone texture", "rock strata"),
     "desert": ("sand ripples", "sand texture"),
     "river": ("water ripples",),
     "ruins": ("stone masonry",),
 }
+
+
+def _detail_matches(query, candidate):
+    """Require a close-up subject in the title, not incidental background text."""
+    title = re.sub(r"^File:|\.jpe?g$", "", candidate["title"], flags=re.I).replace("_", " ")
+    words = _tokenize(title)
+    if len(words) > 10 or set(words).intersection({
+            "troops", "soldiers", "war", "army", "people", "portrait", "gun", "battle",
+            "bridge", "city", "tower", "church", "castle", "temple", "museum", "statue",
+            "vehicle", "shadow", "shadows", "bird", "house", "building", "train", "fence",
+            "painting", "abstract", "graphic", "digital", "render", "artwork", "illustration"}):
+        return False
+    return all(_stem_match(word, words[:6]) for word in _terms(query))
 
 
 def _scene_queries(beat, sc, place, region, country):
@@ -772,6 +787,8 @@ def _photo_choices(queries, results, place, region, country=""):
             depicted = _subjects(text)
             # Provider tags may describe habitat or origin, not the subject
             # of the photograph (e.g. a zoo animal tagged with a country).
+            if place and re.search(r"\b[2-9] phot[.]|\b(?:triptych|diptych|contact sheet)\b", c["title"], re.I):
+                continue
             if place and (concepts or not local):
                 title = c["title"].replace("_", " ")
                 if re.search(r"\b(animals?|mammals?|zoo|wildlife|specimen|fauna|sheep|birds?|insects?)\b", title, re.I):
@@ -970,12 +987,11 @@ def plan_photographs(cfg, directory):
         choices = [] if supporting else _photo_choices(qs, results, place, region, country)
         detail_queries = context if supporting else details.get(beat["beat_index"], [])
         if not alternate:
-            for query in detail_queries:
-                for c in results.get(query, []):
-                    title = _terms(c["title"])
-                    if (all(_stem_match(word, title) for word in _terms(query)) and not title.intersection(
-                            {"bridge", "city", "tower", "church", "castle", "temple", "museum", "statue"})):
-                        choices.append((0, c, "detail"))
+            closeups = [(0, c, "detail") for query in detail_queries
+                        for c in results.get(query, []) if _detail_matches(query, c)]
+            closeups.sort(key=lambda item: (item[1].get("license") == "pdm",
+                                             len(_tokenize(item[1]["title"]))))
+            choices.extend(closeups)
         if not alternate:
             counts.append(len(choices))
         pick = None

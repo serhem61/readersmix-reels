@@ -48,6 +48,9 @@ class RealMedia(unittest.TestCase):
 
     def test_untrusted_and_watermarked(self):
         self.assertIsNotNone(media._photo_credit(candidate()))
+        self.assertIsNone(media._photo_credit(dict(candidate(),title="Palm leaves, AI generated")))
+        self.assertFalse(media._detail_matches("stone masonry", dict(candidate(),title="Troops behind stone masonry")))
+        self.assertTrue(media._detail_matches("stone masonry",dict(candidate(),title="Stone masonry closeup")))
         for override in [dict(license="CC BY-SA 4.0"), dict(license="by-nc"), dict(creator=""),
                          dict(license="CC BY"), dict(url="https://localhost/img.jpg"),
                          dict(title="Coastal Fortress watermarked"), dict(license_url="https://example.org")]:
