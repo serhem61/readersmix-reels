@@ -54,7 +54,22 @@
       }
     }
     // A repeated phrase is ambiguous; retain deterministic proportional tracking.
-    return matches.length === 1 ? matches[0] : null;
+    if (matches.length) return matches.length === 1 ? matches[0] : null;
+    // Condensed headlines may omit connecting words. Earliest and latest
+    // ordered alignments must agree, otherwise do not guess the emphasis.
+    const aligned = [];
+    let i = 0;
+    for (const word of headline) {
+      while (i < spoken.length && spoken[i].token !== word) i++;
+      if (i === spoken.length) return null;
+      aligned.push(spoken[i++]);
+    }
+    i = spoken.length - 1;
+    for (let j = headline.length - 1; j >= 0; j--) {
+      while (i >= 0 && spoken[i].token !== headline[j]) i--;
+      if (spoken[i--] !== aligned[j]) return null;
+    }
+    return aligned;
   }
 
   function wordTimeline(cfg) {
@@ -270,7 +285,7 @@
 
   function renderBeat(beat, p, t) {
     const composed = global.RMSceneComposer && !beat.is_cta && beat.metaphor !== "cta_arcs" && beat.metaphor !== "stat_callout"
-      ? global.RMSceneComposer.render(beat.composition_id, p, t, beat.composition_cue) : "";
+      ? global.RMSceneComposer.render(beat.composition_id, p, t, beat.composition_cue, beat.art_direction) : "";
     return composed || M.renderMetaphor(beat.metaphor, p, t, beat.params);
   }
 
@@ -424,7 +439,9 @@
     function computeCamera(beat, p, t) {
       const keys = beat.art_direction?.camera_keys;
       if (keys && global.RMCollage.available(beat)) {
-        const [a,b] = keys;
+        let i = 1;
+        while (i < keys.length - 1 && t > keys[i][0]) i++;
+        const a = keys[i-1], b = keys[i];
         const u = easeInOutCubic(clamp((t-a[0]) / Math.max(.001,b[0]-a[0]),0,1));
         return {x:lerp(a[1],b[1],u), y:0, zoom:lerp(a[2],b[2],u), rot:0};
       }
@@ -541,6 +558,8 @@
           if (!global.RMCollage.paint(slotPrev, prevBeat, prevBeat.end)) {
             const outSvg = `<svg viewBox="0 0 640 640">${M.sharedDefs()}${renderBeat(prevBeat, 1.0, prevBeat.end)}</svg>`;
             slotPrev.innerHTML = scopedSvg(outSvg, "v4-prev-");
+            const steps = prevBeat.art_direction?.["data.map_focus"];
+            if (steps) global.RMSceneComposer.focusMap(slotPrev, steps, prevBeat.end);
           }
         }
         slotPrev.style.display = "block";
@@ -575,6 +594,7 @@
           slotCurr.innerHTML = scopedSvg(currSvg, "v4-curr-");
           lastIllustration = currSvg;
         }
+        if (ad["data.map_focus"]) global.RMSceneComposer.focusMap(slotCurr, ad["data.map_focus"], t);
       }
       let inScale = 1, inOp = 1, inY = 0;
       if (bi === 0) {

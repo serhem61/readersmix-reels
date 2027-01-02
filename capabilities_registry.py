@@ -40,6 +40,12 @@ class Capability:
 
 
 _CAPABILITIES: tuple[Capability, ...] = (
+    Capability("cam.detail_focus", "camera", "Follow a foreground cutout on entry",
+               ("layers", "camera_keys"), ("transform",), "templates/v4_world.js"),
+    Capability("data.geometry_build", "data_explainers", "Expose named solid components",
+               ("part", "start", "end"), ("svg",), "templates/scene_composer.js"),
+    Capability("anim.verb_cue", "animation", "Start automatic motion on the spoken verb",
+               ("action", "start"), ("animation.actions",), "templates/anim_engine.js"),
     Capability(
         id="comp.art_direction", domain="compositing",
         summary="Plan semantic stage surfaces, masks and absolute layer keys.",
@@ -237,9 +243,9 @@ _CAPABILITIES: tuple[Capability, ...] = (
         id="data.map_focus",
         domain="data_explainers",
         summary="Offline Natural Earth vector map highlight with camera push.",
-        inputs=("region", "geojson"),
+        inputs=("region", "lon", "lat", "start", "end"),
         outputs=("map_layer",),
-        renderer_binding="templates/geo_assets.js",
+        renderer_binding="templates/scene_composer.js",
         fallback="fx.editorial_card",
         requires_asset=True,
         cost_tier="medium",

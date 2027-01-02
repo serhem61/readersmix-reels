@@ -1607,6 +1607,8 @@ def plan_storyboard(cfg: dict[str, Any]) -> dict[str, Any]:
     video_style = route_art(cfg, beats)
     from smart_director import direct_beats
     art_direction_audit = direct_beats(beats)
+    from creative_skills import plan_spoken_tools
+    plan_spoken_tools(scenes, scene_windows, beats, tts_words_all)
     source = "llm" if (valid_llm_count > 0 and all(b["source"] == "llm" for b in beats)) else (
         "hybrid" if any(b["source"] in {"llm", "corrected"} for b in beats) else "fallback"
     )

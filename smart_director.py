@@ -135,6 +135,15 @@ def _frame_plan(beat, ad, entries):
     zoom = (1, 1) if panorama else {"pull_out": (1.055, 1), "push_in": (1, 1.055)}.get(move, (1, 1))
     pan = 0 if panorama else {"pan_rtl": 32, "parallax_drift": 18}.get(move, 0)
     ad["camera_keys"] = [[start, -pan, zoom[0]], [end, pan, zoom[1]]]
+    # Transfer focus towards the entering foreground cutout, then settle.
+    if not panorama and len(beat["collage"]) > 1:
+        at = beat["collage"][1]["at"]
+        if start + .25 < at < end - .65:
+            u = (at - start) / (end - start)
+            z = zoom[0] + u * (zoom[1] - zoom[0])
+            x = pan * (2 * u - 1)
+            ad["camera_keys"][1:1] = [[at, x, z], [round(at + .38, 3), x + 38, z + .035]]
+            ad["cam.detail_focus"] = {"layer": 1, "at": at}
     ad["heading"] = {"align": "center" if centered else "right",
                      "top": 316 if centered else 338}
     ad["layers"] = []

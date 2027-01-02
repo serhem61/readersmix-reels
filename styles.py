@@ -74,6 +74,7 @@ def resolve_style_runtime(
             animation = offline_animation(sc)
             if not animation:
                 continue
+            sc["_auto_motion"] = True
             sc["animation"] = animation
         sc["animation"] = normalize_scene_animation(sc, idx)
         sc["_use_animation"] = True

@@ -19,6 +19,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from capabilities_registry import REGISTRY
+
 SCHEMA_VERSION = "2.0"
 DEFAULT_WIDTH = 1080
 DEFAULT_HEIGHT = 1920
@@ -277,6 +279,10 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             b_end = b_start + max(0.2, b_dur)
         t_cursor = b_end
         ad = beat.get("art_direction") or {}
+        tools = {key: value for key, value in ad.items() if key in REGISTRY}
+        intent = beat.get("teaching_intent") or {}
+        primary = next((key for key in ("data.map_focus", "data.geometry_build", "anim.verb_cue")
+                        if key in tools), "fx.editorial_card")
         plan = ad.get("layers", [])
         role = str(beat.get("editorial_role") or beat.get("role") or ("hook" if idx == 0 else "develop"))
         narration = str(beat.get("text_span") or beat.get("narr") or beat.get("text") or beat.get("narration") or beat.get("line") or "").strip()
@@ -340,7 +346,9 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                     start=round(b_start, 3),
                     end=round(b_end, 3),
                     role=role,
-                    capability_id="data.collage_cutout" if asset_refs else "fx.editorial_card",
+                    capability_id="data.collage_cutout" if asset_refs else primary,
+                    params={"renderer": intent.get("renderer"), "skills": intent.get("skills", [])}
+                           if tools else {},
                     label=visual_goal,
                     layers=vis_layers,
                     transition_in=(beat.get("art_direction") or {}).get("transition", "cut"),
@@ -384,6 +392,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             },
             tracks=tracks,
             capabilities=[c.capability_id for tr in tracks for c in tr.clips]
+                         + [key for key in tools if key != primary]
                          + (["comp.art_direction", "cam.zoom_drift", "comp.mask_clip"] if plan else []),
         ))
 
