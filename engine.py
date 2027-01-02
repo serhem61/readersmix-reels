@@ -70,6 +70,8 @@ def prepare_config(cfg_path, run_voice=True):
     cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
     validate.assert_valid_config(cfg, cfg_path=cfg_file, root_dir=ROOT)
     if cfg.get("template") == "pro":
+        from writer import review_language
+        review_language(cfg)
         st = styles.resolve_style_runtime(cfg, cache_root=ROOT / ".cache", root_dir=ROOT)
         if isinstance(cfg.get("music"), str) and cfg["music"].strip().lower() == "auto":
             cfg["music"] = st.get("suggested_music", "cinematic")
@@ -645,6 +647,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     out = ROOT / "out" / cfg["name"]
     out.mkdir(parents=True, exist_ok=True)
 
+    if cfg["template"] == "pro":
+        media.plan_photographs(cfg, out / ".photos")
     if preview_mode:
         print(f"=== [PREVIEW] {cfg['name']} ({cfg['template']}) ===")
         from visual_preflight import preflight
@@ -770,7 +774,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
                           expected_hash + ":" + cfg["name"], fit_report)
     except Exception as exc:
         print(f"[WARN] Creative experience ledger unavailable: {type(exc).__name__}")
-    blockers = qc.release_blockers(res)
+    from creative_brain import factual_topic
+    blockers = qc.release_blockers(res, factual=factual_topic(cfg))
     result = {
         "visual_fit_report": fit_report,
         "name": cfg["name"],

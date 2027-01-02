@@ -408,6 +408,9 @@
     const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");
+    const plate = document.getElementById("v4-photo");
+    const photoNodes = new Map(Array.from(plate.querySelectorAll("img"), el=>[el.dataset.asset,el]));
+    let visiblePhoto = null;
     const bgLayer = document.getElementById("v4-bg-layer");
     const fgLayer = document.getElementById("v4-fg-layer");
     const bgParticles = document.getElementById("v4-bg-particles");
@@ -491,6 +494,28 @@
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
       stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
       const ad = beat.art_direction || {};
+      const cuts = ad.shot_starts || [beat.start];
+      const shot = Math.max(0, cuts.filter(at=>at<=t).length-1);
+      const progress = clamp((t-cuts[shot])/Math.max(.01,(cuts[shot+1] ?? beat.end)-cuts[shot]),0,1);
+      stage.dataset.polarity = ad.polarity || "ink";
+      stage.dataset.detail = String(shot%2);
+      const photo = photoNodes.get(beat.photo?.id);
+      stage.dataset.photo = photo ? "on" : "off";
+      plate.hidden = !photo;
+      if (photo !== visiblePhoto) {
+        if (visiblePhoto) visiblePhoto.style.display = "none";
+        visiblePhoto = photo;
+      }
+      if (photo) {
+        const reverse = (bi+shot)%2;
+        const pan = (reverse ? 1-progress : progress);
+        photo.style.display = "block";
+        photo.style.objectPosition = (36+28*pan)+"% 47%";
+        const scale = (shot%2 ? 1.24 : 1.01)+.085*pan;
+        photo.style.transform = "scale("+scale.toFixed(4)+")";
+        plate.dataset.regional = String(beat.photo.regional);
+        plate.dataset.fit = beat.visual_fit || "";
+      }
       const art = global.RMCollage.available(beat) && ad.layers ? ad.style : "";
       stage.dataset.art = art;
       kineticWrap.style.top = (art ? ad.heading.top : composition.headlineTop) + "px";
@@ -517,6 +542,10 @@
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
+      if (shot%2 && !photo) {
+        targetCam.zoom *= 1.10;
+        targetCam.x += 28;
+      }
       const previousCam = prevBeat ? computeCamera(prevBeat, 1, t) : targetCam;
       const cameraMix = prevBeat ? easeInOutCubic(tu) : 1;
       const cam = {
@@ -581,7 +610,7 @@
       }
 
       // Incoming / active metaphor
-      if (editorialActive) {
+      if (editorialActive || photo) {
         slotCurr.replaceChildren();
         lastIllustration = "";
       } else if (global.RMCollage.paint(slotCurr, beat, t)) {
@@ -647,7 +676,9 @@
       kineticEl.style.transform = `translate3d(0, ${kY.toFixed(1)}px, 0)`;
 
       // 4. Clean Word-Synced Bottom Captions
-      const activeCap = captions[spokenIndex(captions, t, 0.04)];
+      const word = photo && ttsWords[spokenIndex(ttsWords, t, 0)];
+      const activeCap = word ? {text:word.text || word.word, words:[word]} :
+        photo && ttsWords.length ? null : captions[spokenIndex(captions, t, 0.04)];
       // Do not display a stale caption during genuine gaps in speech.
       if (activeCap && activeCap.text) {
         captionPill.style.visibility = "visible";
@@ -716,6 +747,12 @@
     function getStageCoverage() {
       // Combined visual presence of active/transitioning metaphors + kinetic headline + caption pill
       const safeArea = 960 * 1240;
+      if (visiblePhoto) {
+        const r = visiblePhoto.parentElement.getBoundingClientRect();
+        const width = Math.max(0, Math.min(1020,r.right)-Math.max(60,r.left));
+        const height = Math.max(0, Math.min(1552,r.bottom)-Math.max(312,r.top));
+        return visiblePhoto.naturalWidth ? Number((width*height/safeArea).toFixed(3)) : 0;
+      }
       if (editorial.isActive()) {
         const cr=captionPill.style.visibility!=="hidden"?captionPill.getBoundingClientRect():{width:0,height:0};
         return Number(Math.min(1,editorial.coverage()+cr.width*cr.height/safeArea).toFixed(3));

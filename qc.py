@@ -75,6 +75,7 @@ def evaluate_layout_qc(layout_data):
     empty_frames = []
     has_font_metrics = False
     has_coverage_metrics = False
+    coverage_samples = []
     MAIN_TEXT_IDS = {"title", "headline", "hero_text", "stat", "cta"}
 
     for sample in layout_data.get("samples", []):
@@ -84,10 +85,11 @@ def evaluate_layout_qc(layout_data):
         if cov is not None:
             has_coverage_metrics = True
             try:
+                coverage_samples.append((t, float(cov)))
                 if float(cov) < 0.35:
                     empty_frames.append(f"t={t:.1f}s coverage={float(cov)*100:.1f}%")
             except (TypeError, ValueError):
-                pass
+                empty_frames.append(f"t={t:.1f}s invalid coverage")
         sample_has_main = False
         for b in boxes:
             txt = b.get("text", "")
@@ -204,7 +206,10 @@ def evaluate_layout_qc(layout_data):
         res.append((
             "frame visually filled",
             "PASS" if not empty_frames else "FAIL",
-            "stage coverage >= 35%" if not empty_frames else "; ".join(empty_frames[:3]),
+            ("stage coverage >= 35%; minimum %.1f%%; first second %.1f%%" % (
+                100*min((v for _,v in coverage_samples), default=0),
+                100*min((v for t,v in coverage_samples if t<=1), default=0)))
+            if not empty_frames else "; ".join(empty_frames[:3]),
         ))
     return res
 
@@ -283,6 +288,7 @@ def production_checks(frames_gray, cfg, layout_data=None, fps=5):
             if left.get(key) and left[key] == right.get(key):
                 repeated.append((i, key))
 
+    statements = [i for i,b in enumerate(beats) if (b.get("scene_design") or {}).get("kind") == "statement"]
     unsupported = []
     narration = " ".join(str(s.get("narr", "")) for s in cfg.get("scenes", []))
     if narration.strip():
@@ -296,13 +302,18 @@ def production_checks(frames_gray, cfg, layout_data=None, fps=5):
     return [(name, "FAIL" if problems else "PASS", str(problems[:5]) if problems else "clear")
             for name, problems in (("blank frame samples", blank), ("frozen intervals", frozen),
                                    ("adjacent direction repeats", repeated),
+                                   ("repeated statement walls", statements[1:]),
                                    ("unsupported on-screen quantities", unsupported))]
 
 
-def release_blockers(results):
-    checks = {"blank frame samples", "frozen intervals", "adjacent direction repeats",
+def release_blockers(results, factual=False):
+    checks = {"repeated statement walls", "blank frame samples", "frozen intervals", "adjacent direction repeats",
               "unsupported on-screen quantities", "all text inside safe area",
               "text inside 1080x1920 canvas", "captions inside safe area"}
+    if factual:
+        if not any(name == "frame visually filled" for name, _, _ in results):
+            return ["missing frame coverage"]
+        checks.add("frame visually filled")
     return [name for name, status, _ in results if status == "FAIL" and name in checks]
 
 

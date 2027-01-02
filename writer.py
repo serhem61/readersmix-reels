@@ -133,9 +133,9 @@ SYSTEM_PROMPT = """أنت كاتب ومخرج ريلز تعليمي فيروسي
 5. الأمانة العلمية والتاريخية (قاعدة لا تُكسر):
    - يُمنع تمامًا اختراع إحصاءات أو نسب مئوية أو دراسات وهمية أو أرقام غير مؤكدة.
    - يُمنع تمامًا اختراع اقتباسات ونسبتها لشخصيات حقيقية. في مشهد "quote" استخدم فقط حكمة أصلية وانسبها لـ "Readers Mix" أو حكمة مشهورة ومؤكدة فعلًا.
-6. "image_query" (دقيق جدًا ومرتبط مباشرة بالمشهد):
-   - لكل مشهد من الأنواع (hook, image, stat, quote, icon) ضع 3 إلى 5 كلمات مفتاحية بالإنجليزية فقط تصف صورة فوتوغرافية حقيقية داكنة/درامية تطابق فكرة المشهد بالضبط.
-   - أضف صفة مزاجية مثل "dark portrait" أو "moody lighting" أو "dramatic shadow" وتجنّب الكلمات المجردة التي تجلب خرائط أو رسومًا أو صورًا عشوائية (مثال جيد للفراسة: "serious man face dark shadow portrait" أو "human eye closeup dark dramatic").
+6. لكل مشهد أرسل image_query وimage_query_alt بالإنجليزية. الأول اسم المكان أو الموضوع الحقيقي ومعلم المشهد، والثاني اسم مختصر يصلح لبحث الصور. لا تضف أوصاف الإضاءة أو شخصيات مجازية.
+   - أرسل في الجذر factual=true للموضوع الواقعي أو التاريخي أو السياحي وplace_query بالاسم الإنجليزي الدقيق للموقع وحده دون البلد، وregion_query باسم الإقليم أو المحافظة المحيطة. اتركهما فارغين إن لم يكن الموضوع جغرافيا.
+   - استخدم نوع image للمناظر، ولا تستعمل stat بلا كمية. لا تضف شخصية في animation ما لم يذكرها السرد صراحة. راجع قبل الإرسال أسماء الأماكن والأودية والمعالم والكلمات التي لا تلائم سياقها.
 7. "transition": اختر لكل مشهد (عدا الأول) انتقالًا من: "cut", "zoom_blur", "whip_left", "whip_right", "flash", "light_leak".
 8. أضف أيضًا في الجذر:
    - "title": عنوان الريلز النهائي القصير بالعربية.
@@ -193,6 +193,7 @@ def build_user_prompt(topic: str, goal: str, duration: str, style: str = "auto")
         f"عدد المشاهد: من {spec['scenes_min']} إلى {spec['scenes_max']} مشاهد "
         f"(المشهد الأول hook والمشهد الأخير cta)، ومجموع كلمات التعليق الصوتي (narr) يجب أن يبقى بين "
         f"{spec['words_min']} و {spec['words_max']} كلمة عربية حتى لا يتجاوز الفيديو المدة المطلوبة.\n"
+        "للأمكنة حدد place_query وregion_query على مستوى الجذر. اجعل استعلام المكان باسم البلدة، واستعلام المنطقة باسم أقرب إقليم دون كلمة Province. لكل لقطة اكتب image_query وimage_query_alt.\n"
         f"لا تطل التعليق الصوتي. كل مشهد جملة قصيرة واحدة غالبًا.\n"
         f"يمكنك اختياريًا إضافة الحقول scene_role (hook/story/comparison_explanation/impact_ending) و emphasis (قائمة كلمات مفتاحية من نص المشهد) لكل مشهد.\n"
         f"أعد كائن JSON كاملًا مطابقًا للمواصفات."
@@ -232,6 +233,20 @@ def _ensure_ascii_query(q: str, fallback: str = "minimal dark workspace") -> str
     ascii_only = re.sub(r"[^A-Za-z0-9 ,\-]", " ", q)
     ascii_only = re.sub(r"\s+", " ", ascii_only).strip()
     return ascii_only if len(ascii_only) >= 3 else fallback
+
+
+def review_language(cfg):
+    """Correct only high-confidence contextual slips, before script export and TTS."""
+    scenes = cfg.get("scenes", [])
+    context = " ".join(str(v) for v in [cfg.get("title", ""), cfg.get("inferred_goal", ""),
+                                        *(sc.get("narr", "") for sc in scenes)])
+    geographic = bool(re.search(r"وادي|الواد|صحرا|جبال|نخيل|واحة|سياح|تضاريس|أودية|الأنهار", context))
+    if geographic and not re.search(r"رياضي|مسبح|سباحة|كرة القدم|النادي الصحي", context):
+        for record in [cfg, *scenes, *(cfg.get("storyboard") or [])]:
+            for key in ("narr", "title", "subtitle", "headline", "text_span", "summary", "highlight"):
+                if isinstance(record.get(key), str):
+                    record[key] = re.sub(r"مياه\s+النادي\b", "مياه الوادي", record[key])
+    return cfg
 
 
 def normalize_config(
@@ -320,8 +335,16 @@ def normalize_config(
                     tr = VALID_TRANSITIONS[idx % len(VALID_TRANSITIONS)]
                 out_sc["transition"] = tr
 
-            if st in ("hook", "image", "stat", "quote", "icon"):
-                out_sc["image_query"] = _ensure_ascii_query(sc.get("image_query", ""))
+            queries = [_ensure_ascii_query(sc.get(k, ""), "")[:96]
+                       for k in ("image_query", "image_query_alt")]
+            queries = list(dict.fromkeys(q for q in queries if q))
+            if not queries:
+                fallback = _ensure_ascii_query(raw.get("place_query", ""), "")
+                if fallback:
+                    queries = [fallback]
+            if queries:
+                out_sc["image_query"] = queries[0]
+                out_sc["image_queries"] = queries
 
             if st == "stat":
                 val = sc.get("value", 3)
@@ -381,8 +404,12 @@ def normalize_config(
             out_sc["narr"] = _clean_str(sc.get("narr"))
             scenes.append(out_sc)
 
-    return {
+    return review_language({
         "name": safe_name,
+        "topic": topic,
+        "factual": raw.get("factual") is True,
+        "place_query": _ensure_ascii_query(raw.get("place_query", ""), "")[:64],
+        "region_query": _ensure_ascii_query(raw.get("region_query", ""), "")[:64],
         "title": title,
         "inferred_goal": inferred_goal,
         "template": "pro",
@@ -407,7 +434,7 @@ def normalize_config(
             and any(director.validate_storyboard_entry(e) is not None for e in raw.get("storyboard", []))
             else {}
         ),
-    }
+    })
 
 
 def strict_validate_generated(cfg: dict[str, Any], duration: str = "medium") -> list[str]:

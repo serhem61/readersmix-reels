@@ -49,3 +49,5 @@
 #rm-editorial .rm-type-led .rm-text {
   flex:none; text-wrap:balance; overflow-wrap:normal;
 }
+#v4-stage[data-editorial="on"][data-polarity] {background:var(--sheet)}
+#v4-stage[data-polarity="chalk"] #rm-editorial .rm-statement .rm-text {color:var(--brand-ink)}

@@ -446,3 +446,34 @@ html, body {
 .paper-world[data-art="editorial_light"]:has([data-mask="print"]) .paper-sun {
   border-radius:50%; width:694px; height:694px;
 }
+
+/* Full-stage printed photograph, independently seekable inside every shot. */
+#v4-stage[data-polarity] { --sheet:var(--brand-ink); background:var(--sheet); }
+#v4-stage[data-polarity="deep"] { --sheet:var(--brand-bg-deep); }
+#v4-stage[data-polarity="chalk"] { --sheet:var(--brand-chalk); }
+#v4-stage[data-polarity="chalk"] :is(#v4-kinetic-text,#v4-watermark span,.v4-kword.tracked) {
+  color:var(--brand-ink); text-shadow:none;
+}
+#v4-stage[data-polarity="chalk"] .v4-kword.emph {color:var(--brand-bg-top)}
+#v4-stage[data-polarity="chalk"] .v4-vignette {opacity:.12}
+#v4-photo { position:absolute; inset:0; overflow:hidden; background:var(--sheet); }
+#v4-photo .photo-window { position:absolute; inset:0; overflow:hidden; }
+#v4-photo img {display:none;width:100%;height:100%;object-fit:cover;}
+#v4-photo[data-fit="cover"] img {min-height:1240px}
+#v4-photo::before, #v4-photo::after {content:""; position:absolute; inset:0; pointer-events:none;z-index:1}
+#v4-photo::before {background:url("../assets/collage/photos/brick.png") repeat; mix-blend-mode:soft-light; opacity:.16;}
+#v4-photo::after {background:linear-gradient(var(--sheet) 0%,rgba(7,20,10,.87) 19%,transparent 41%,transparent 60%,var(--sheet) 89%),
+ linear-gradient(to left,rgba(7,20,10,.5),transparent 16%)}
+#v4-stage[data-photo="on"] :is(#v4-camera,#v4-bg-layer,#v4-fg-layer) {visibility:hidden}
+#v4-stage[data-photo="on"] #v4-kinetic-text {max-width:870px}
+#v4-stage[data-photo="on"][data-polarity="chalk"] .photo-window {
+  inset:29% 0 17%;clip-path:polygon(0 4%,18% 2%,23% 3%,67% 0,79% 1%,100% 0,100% 96%,74% 98%,64% 97%,23% 100%,0 97%);
+}
+#v4-stage[data-polarity="chalk"] #v4-photo::after {background:linear-gradient(var(--brand-ink),transparent 15%,transparent 68%,var(--brand-ink) 89%)}
+#v4-stage[data-polarity="deep"] .photo-window {inset:0 0 22%;clip-path:polygon(0 0,100% 0,100% 93%,0 100%)}
+#v4-stage[data-detail="1"] #v4-photo .photo-window {inset:0}
+#v4-stage[data-polarity="chalk"][data-detail="1"] #v4-photo::after {background:linear-gradient(var(--brand-ink),var(--sheet) 16% 27%,transparent 39%,transparent 60%,var(--brand-ink) 88%)}
+#v4-photo[data-regional="true"] .photo-window::after {content:"صورة من المنطقة";position:absolute;right:120px;bottom:17%;background:var(--brand-ink);color:var(--brand-chalk);padding:4px 18px;font:700 32px Cairo}
+#v4-stage[data-photo="on"] #v4-caption-text {font-size:54px}
+#v4-stage[data-detail="1"] #rm-editorial {transform:translateY(36px) scale(.94)}
+#v4-stage[data-detail="1"] #anim-canvas {transform:scale(1.08);transform-origin:50% 60%}

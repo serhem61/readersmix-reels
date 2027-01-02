@@ -31,14 +31,14 @@
     function render(beat,p){
       const design=beat.scene_design;
       active=!!(design&&Array.isArray(design.phrases)&&design.phrases.length&&
-        ["statement","contrast","sequence","proportions"].includes(design.kind));
+        ["statement","illustrated","contrast","sequence","proportions"].includes(design.kind));
       root.hidden=!active;
       if(!active){key="";root.replaceChildren();return false;}
       const id=String(beat.id)+"|"+JSON.stringify(design);
       if(id!==key){
         key=id;root.replaceChildren();root.dataset.kind=design.kind;
         let inner;
-        if(design.kind==="statement"){
+        if(design.kind==="statement" || design.kind==="illustrated"){
           inner=node("div","rm-statement "+(design.treatment==="editorial"?"editorial":"poster"));
           design.phrases.forEach(s=>inner.append(node("div","rm-text",s)));
         }else if(design.kind==="proportions"){

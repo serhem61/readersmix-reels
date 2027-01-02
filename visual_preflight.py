@@ -50,7 +50,7 @@ def eligible_canvas(scene):
     a=scene.get("animation") or {}
     chars=a.get("characters") or []
     return (scene.get("_use_animation") is True and scene.get("type")!="cta"
-            and len(chars)==1 and chars[0].get("kind")=="bird" and not chars[0].get("label"))
+            and bool(chars))
 
 
 def accept_canvas_fit(before, after):
@@ -97,9 +97,15 @@ def preflight(cfg, open_page, playwright, experience=None):
     if cfg.get("template")!="pro":
         return []
     scenes=cfg.get("scenes") or []
+    # Size image windows from their decoded aspect ratio before the first seek.
+    for beat in beats:
+        if beat.get("photo"):
+            image = beat["photo"]["credit"]
+            if 1080 * image["height"] / image["width"] < 1240:
+                beat["visual_fit"] = "cover"
     canvas_targets=[(i,s) for i,s in enumerate(scenes) if eligible_canvas(s)]
     targets=[(i,b) for i,b in enumerate(beats)
-             if not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS
+             if not b.get("photo") and not b.get("is_cta") and (b.get("composition_id") or b.get("metaphor")) in TARGETS
              and float(b.get("dur",0))>=1.5
              and not (0<=b.get("scene_index",-1)<len(scenes) and scenes[b["scene_index"]].get("_use_animation"))]
     # Shared budget of eight repairs; at most four character scenes, one candidate each.
@@ -160,7 +166,7 @@ def preflight(cfg, open_page, playwright, experience=None):
                 after=measure_canvas()
                 ok=accept_canvas_fit(before,after)
                 page.evaluate("(i)=>delete window.CFG.scenes[i]._canvas_fit",i)
-                report.append({"scene":i,"visual":"canvas.bird","variant":"focus","accepted":ok,"before":before,"after":after})
+                report.append({"scene":i,"visual":"canvas."+scene["animation"]["characters"][0]["kind"],"variant":"focus","accepted":ok,"before":before,"after":after})
                 if ok:
                     accepted_canvas.append(i)
             if errors:

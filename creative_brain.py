@@ -31,6 +31,20 @@ ANIMAL_ACTIONS = {
 PROTECTED_TYPES = frozenset({"stat","compare","quote","checklist","cta"})
 
 
+def factual_topic(cfg):
+    import re
+    brief = " ".join(str(cfg.get(k) or "") for k in ("title", "topic", "inferred_goal"))
+    return bool(cfg.get("factual") or cfg.get("place_query") or re.search(
+        r"سياح|تاريخ|حضار|وثائق|جغراف|ولاية|مدينة|بلدان|معالم|طبيعة|آثار|أثري|travel|history|tourism", brief, re.I))
+
+
+def explicit_actor(scene):
+    words = _art_tokens(str(scene.get("narr", "")))
+    return bool(words & {"مسافر", "سايح", "سياح", "شخص", "رجل", "امراه", "طفل", "سكان",
+                         "فتاه", "مرشد", "عامل", "انسان", "زائر", "زاير"} or
+                any(words & names for names in SUBJECTS.values()))
+
+
 def offline_animation(scene):
     """A narrow fallback for a single explicit physical action, not free-form illustration."""
     from director import normalize_ar, tokenize_normalized

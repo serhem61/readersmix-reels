@@ -1,0 +1,104 @@
+import hashlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+import director
+import engine
+import media
+import production_model
+import qc
+import styles
+import visual_preflight
+import writer
+
+
+def candidate(i=0):
+    return dict(title=f"Coastal fortress {i}", creator="Photographer", license="CC BY 4.0",
+                foreign_landing_url=f"https://commons.wikimedia.org/wiki/File:{i}.jpg",
+                url=f"https://upload.wikimedia.org/{i}.jpg", width=1500, height=1100)
+
+
+def plan():
+    cfg = dict(template="pro", title="رحلة سياحية", duration="short", dur=15,
+               scenes=[dict(type="image", title="قلاع الساحل", narr="هنا تظهر قلاع عريقة على شاطئ البحر",
+                            image_query="coastal fortress", start=i*5, end=i*5+5)
+                       for i in range(3)], _tts={"words":[dict(text="هنا", start=0, end=.5)]})
+    cfg["scenes"][0]["animation"] = {"characters":[dict(kind="man", label="مسافر")]}
+    styles.resolve_style_runtime(cfg, download_fonts=False)
+    director.plan_storyboard(cfg)
+    return cfg
+
+
+class RealMedia(unittest.TestCase):
+    def test_context_and_queries(self):
+        raw = dict(title="رحلة الجبال", scenes=[dict(type="hook", title="طبيعة ساحرة",
+                   narr="تنتشر أشجار النخيل حول مياه النادي الصافية",
+                   image_query="palm oasis", image_query_alt="mountain stream")])
+        sc = writer.normalize_config(raw, topic=raw["title"], job_id="demo", voice="pro",
+                                     music="none")["scenes"][0]
+        self.assertIn("مياه الوادي", sc["narr"])
+        self.assertEqual(sc["image_queries"], ["palm oasis","mountain stream"])
+        raw["title"] = "السباحة في النادي الرياضي"
+        self.assertIn("مياه النادي", writer.review_language(raw)["scenes"][0]["narr"])
+
+    def test_untrusted_and_watermarked(self):
+        self.assertIsNotNone(media._photo_credit(candidate()))
+        for override in [dict(license="CC BY-SA 4.0"), dict(license="by-nc"), dict(creator=""),
+                         dict(license="CC BY"), dict(url="https://localhost/img.jpg"),
+                         dict(title="Coastal Fortress watermarked"), dict(license_url="https://example.org")]:
+            self.assertIsNone(media._photo_credit(dict(candidate(), **override)))
+        with patch("media.urllib.request.build_opener") as opener:
+            buf = io.BytesIO()
+            Image.new("RGB", (640,480)).save(buf, "JPEG")
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = buf.getvalue()
+            with self.assertRaises(ValueError):
+                media._get_photo(candidate()["url"])
+
+    def test_no_character_or_repeated_walls_offline(self):
+        cfg = plan()
+        self.assertFalse(cfg["scenes"][0]["_use_animation"])
+        with tempfile.TemporaryDirectory() as folder, patch("media._photo_search", return_value=[]):
+            media.plan_photographs(cfg, Path(folder))
+        self.assertLessEqual(sum(b.get("scene_design",{}).get("kind") == "statement"
+                                 for b in cfg["_v4_storyboard"]["beats"]),1)
+        self.assertFalse(cfg.get("_job_photos"))
+        failed = [("frame visually filled","FAIL","23.8%")]
+        self.assertTrue(qc.release_blockers(failed, factual=True))
+        self.assertFalse(qc.release_blockers(failed, factual=False))
+        self.assertTrue(visual_preflight.eligible_canvas(
+            dict(_use_animation=True, animation=dict(characters=[dict(kind="man",label="مسافر")]))))
+
+    def test_licensed_images_on_pro_stage(self):
+        cfg = plan()
+        def fetch(url):
+            return Image.new("RGB",(1500,1100),"olive"), hashlib.sha256(url.encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as folder, patch("media._get_photo",side_effect=fetch), \
+                patch("media._photo_search", return_value=[candidate(i) for i in range(3)]) as search:
+            media.plan_photographs(cfg, Path(folder))
+            search.assert_called_once_with("coastal fortress")
+            self.assertEqual(len(cfg["_job_photos"]),3)
+            timeline = production_model.from_reel_config(cfg)
+            self.assertEqual(len(timeline.assets), 3)
+            self.assertNotIn(folder, str(timeline.to_dict()))
+            self.assertTrue(all(len(s.art_direction["shot_starts"])==2 for s in timeline.scenes))
+            media.write_attribution(cfg["_attributions"], Path(folder)/"credits")
+            self.assertEqual((Path(folder)/"credits").read_text().count("Photographer"),3)
+            with sync_playwright() as pw:
+                b, pg, errors = engine._open_page(pw,cfg)
+                try:
+                    for t, polarity in [(0,"ink"),(5.5,"chalk"),(10.5,"deep"),(2.8,"ink")]:
+                        pg.evaluate("t=>setT(t)",t)
+                        self.assertGreaterEqual(pg.evaluate("getStageCoverage()"),.35)
+                        self.assertEqual(pg.locator("#v4-stage").get_attribute("data-polarity"),polarity)
+                        self.assertEqual(pg.locator("#v4-photo img:visible").count(),1)
+                        if t==0:
+                            self.assertEqual(pg.locator(".v4-cword.active").text_content(),"هنا")
+                    self.assertEqual(pg.locator("#v4-stage").get_attribute("data-detail"),"1")
+                    self.assertFalse(errors)
+                finally:
+                    b.close()

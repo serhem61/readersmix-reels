@@ -66,7 +66,7 @@ def score_candidate(query, cand):
 
     # Reject obvious junk / off-topic imagery unless explicitly requested in the query
     for bad in NEGATIVE_KEYWORDS:
-        if bad in meta_text and bad not in raw_q_lower:
+        if re.search(r"\b"+re.escape(bad)+r"\b", meta_text) and bad not in raw_q_lower:
             return -100.0, f"rejected_keyword:{bad}"
 
     # Check token relevance
@@ -242,14 +242,14 @@ def _download_image(url):
 def _search_openverse(query):
     params = urllib.parse.urlencode({
         "q": query,
-        "license": "cc0,by",
+        "license": "cc0,by,pdm",
         "category": "photograph",
         "page_size": 20,
     })
     url = f"https://api.openverse.org/v1/images/?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        d = json.loads(resp.read(4_000_000).decode("utf-8"))
     results = d.get("results") or []
     ranked = []
     for r in results:
@@ -299,8 +299,9 @@ def _search_wikimedia(query):
         "action": "query",
         "generator": "search",
         "gsrnamespace": "6",
-        "gsrsearch": f"{query} filetype:bitmap",
-        "gsrlimit": "12",
+        "gsrsearch": query,
+        "gsrlimit": "50",
+        "iiextmetadatafilter": "LicenseShortName|LicenseUrl|ImageDescription|Artist|Categories",
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|mime|size",
         "iiurlwidth": "1280",
@@ -308,8 +309,8 @@ def _search_wikimedia(query):
     })
     url = f"https://commons.wikimedia.org/w/api.php?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=7) as resp:
+        d = json.loads(resp.read(4_000_000).decode("utf-8"))
     pages = list((d.get("query") or {}).get("pages", {}).values())
     ranked = []
     for p in pages:
@@ -331,6 +332,8 @@ def _search_wikimedia(query):
             "alt_text": re.sub(r"<[^>]+>", " ", desc)[:240],
             "creator": re.sub(r"<[^>]+>", " ", artist).strip()[:80] or "Wikimedia Commons",
             "license": lic,
+            "license_url": (meta.get("LicenseUrl") or {}).get("value", ""),
+            "tags": [{"name": (meta.get("Categories") or {}).get("value", "")[:500]}],
             "url": img_url,
             "width": ii.get("width", 1280),
             "height": ii.get("height", 960),
@@ -551,6 +554,10 @@ def write_attribution(attributions, out_path):
         lines.append(f"  Title:   {a.get('title', '')}")
         lines.append(f"  Creator: {a.get('creator', 'Unknown')}")
         lines.append(f"  License: {a.get('license', 'CC')}")
+        if a.get("changes"):
+            lines.append(f"  Changes: {a['changes']}")
+        if a.get("license_url"):
+            lines.append(f"  Terms:   {a['license_url']}")
         lines.append(f"  Source:  {a.get('source_url', '')}")
         if a.get("sha256"):
             lines.append(f"  SHA256:  {a['sha256']}")
@@ -562,3 +569,212 @@ def write_attribution(attributions, out_path):
         for notice in ("LICENSE-MIT.txt", "motion/LICENSE"):
             lines.append((root / notice).read_text(encoding="utf-8"))
     Path(out_path).write_text("\n".join(lines), encoding="utf-8")
+
+# The pro route keeps provider downloads out of the shared Actions cache.
+_PHOTO_HOSTS = {"upload.wikimedia.org", "live.staticflickr.com", "images.metmuseum.org",
+                "images.rawpixel.com", "www.loc.gov", "tile.loc.gov"}
+_REJECT_PHOTO = re.compile(
+    r"water[ -]?mark|filigrane|shutterstock|istockphoto|alamy|stockphoto|copyrighted|"
+    r"\b(?:logo|collage|diagram|painting|drawing|illustration|gravure|map|atlas|poster|"
+    r"museum object|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
+
+
+def _photo_url(url):
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or ""
+    return (parsed.scheme == "https" and not parsed.username and
+            (host in _PHOTO_HOSTS or host.endswith(".staticflickr.com")))
+
+
+class _SafePhotoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _photo_url(newurl):
+            raise ValueError("Untrusted photo redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _photo_credit(cand):
+    title = str(cand.get("title") or "")
+    author = str(cand.get("creator") or "").strip()
+    license_id = str(cand.get("license") or "").strip()
+    source = str(cand.get("foreign_landing_url") or "")
+    desc = " ".join(str(cand.get(k) or "") for k in ("title", "alt_text", "tags", "url"))
+    if (not title or not author or author.lower() in {"unknown", "wikimedia commons", "anonymous"}
+            or _REJECT_PHOTO.search(desc) or not source.startswith(("https://", "http://"))
+            or not _photo_url(cand.get("url", ""))):
+        return None
+    if license_id.lower() == "by":
+        license_id = "CC BY " + str(cand.get("license_version") or "")
+    if not license_allowed(license_id):
+        return None
+    link = str(cand.get("license_url") or "")
+    if link and re.search(r"(?:-nc|-nd|-sa|/by-sa/)", link, re.I):
+        return None
+    if "by" in license_id.lower():
+        version = re.search(r"\d\.\d", license_id)
+        if not version:
+            return None
+        link = link or "https://creativecommons.org/licenses/by/" + version.group() + "/"
+        if not re.match(r"^https?://creativecommons.org/licenses/by/\d\.\d/", link):
+            return None
+    return dict(title=title, creator=author, license=license_id, license_url=link, source_url=source)
+
+
+def _get_photo(url):
+    from PIL import ImageOps
+    if not _photo_url(url):
+        raise ValueError("Untrusted host")
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.build_opener(_SafePhotoRedirect()).open(req, timeout=7) as resp:
+        raw = resp.read(14_000_001)
+    if len(raw) > 14_000_000:
+        raise ValueError("Oversize photo")
+    with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as img:
+        if (min(img.size) < 680 or max(img.size) < 1024 or img.width*img.height > 32_000_000
+                or getattr(img, "is_animated", False)):
+            raise ValueError("Invalid image geometry")
+        if re.search(r"watermark|shutterstock|alamy|istockphoto", str(img.info.get("comment", "")), re.I):
+            raise ValueError("Watermark metadata")
+        img = ImageOps.exif_transpose(img).convert("RGB")
+    small = np.asarray(img.convert("L").resize((96, 96)))
+    if small.std() < 16:
+        raise ValueError("Low detail")
+    return img, hashlib.sha256(raw).hexdigest()
+
+
+def _photo_search(query):
+    ranked = []
+    for provider in (_search_wikimedia, _search_openverse):
+        try:
+            ranked.extend(provider(query))
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            print(f"[media] {provider.__name__}: {type(err).__name__}")
+    return [c for _, _, c in sorted(ranked, key=lambda r: -r[0]) if _photo_credit(c)]
+
+
+def _terms(text):
+    return set(_tokenize(str(text or "")))
+
+
+def _photo_choices(queries, results, place, region):
+    """Keep the actual landmark first. Regional context must be identified as such."""
+    options = {}
+    for q in queries:
+        for c in results.get(q, []):
+            tags = " ".join(str(t.get("name", "")) for t in (c.get("tags") or []) if isinstance(t, dict))
+            words = _terms(c.get("title")) | _terms(c.get("alt_text")) | _terms(tags)
+            local = bool(place and _terms(place) and _terms(place) <= words)
+            regional = bool(region and _terms(region) and _terms(region) <= words)
+            if place and not (local or regional):
+                continue
+            score = max(score_candidate(term, c)[0] for term in queries)
+            score += 28 * len((_terms(queries[0]) - _terms(place) - _terms(region)) & words)
+            if score <= 0:
+                continue
+            key = c["foreign_landing_url"]
+            options[key] = (score + 200*local, c, bool(place and not local))
+    return sorted(options.values(), key=lambda item: -item[0])
+
+
+def plan_photographs(cfg, directory):
+    """Resolve uncovered beats once per job, then render offline in all workers."""
+    from concurrent.futures import ThreadPoolExecutor
+    from creative_brain import factual_topic
+    from director import quantities_supported
+    import time
+    beats = cfg["_v4_storyboard"]["beats"]
+    factual = factual_topic(cfg)
+    place = str(cfg.get("place_query") or "").strip()
+    region = str(cfg.get("region_query") or "").strip()
+    requests = []
+    for i, beat in enumerate(beats):
+        sc = cfg["scenes"][beat["scene_index"]]
+        ad = beat["art_direction"]
+        if factual:
+            from smart_director import POLARITY_TOKENS
+            ad["polarity"] = ("ink", "chalk", "deep")[i % 3]
+            ad["tokens"] = POLARITY_TOKENS[ad["polarity"]]
+        count = max(1, math.ceil(beat["dur"]/3.6))
+        ad["shot_starts"] = [round(beat["start"]+n*beat["dur"]/count, 4) for n in range(count)]
+        if (beat.get("is_cta") or beat.get("composition_id") or sc.get("_use_animation")
+                or beat.get("collage") or beat.get("metaphor") in {"stat_callout", "cta_arcs"}
+                or beat.get("scene_design", {}).get("kind") in {"proportions", "contrast", "illustrated"}):
+            continue
+        queries = sc.get("image_queries") or [sc.get("image_query")]
+        if not any(queries) and sc.get("type") != "cta":
+            queries = [cfg.get("topic") or cfg.get("title")]
+        if not isinstance(queries, list):
+            queries = []
+        queries = list(dict.fromkeys(q.strip()[:96] for q in [*queries[:2], place, region]
+                                     if isinstance(q, str) and _terms(q)))
+        if queries:
+            requests.append((beat, queries))
+    cfg["_job_photos"] = {}
+    if not requests:
+        return
+    # Prioritize shared location queries, and bound search and download attempts.
+    terms = list(dict.fromkeys(q for _, qs in requests for q in qs))[:16]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = dict(zip(terms, pool.map(_photo_search, terms)))
+    # Multiword locations are often indexed only in file titles or local categories.
+    if place and len(results.get(place, [])) < 10 and re.fullmatch(r"[a-zA-Z -]{3,64}", place):
+        for expr in (f'intitle:"{place}"', f'incategory:"{place}"', f'"{place}"'):
+            if len(results.get(place, [])) >= 15:
+                break
+            try:
+                results.setdefault(place, []).extend(c for _, _, c in _search_wikimedia(expr)
+                                                    if _photo_credit(c))
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+    directory.mkdir(parents=True, exist_ok=True)
+    used, seen, attempted = {}, set(), set()
+    deadline = time.monotonic()+45
+    # Allocate scarce landmark images to the most specific matching lines first.
+    def relevance(request):
+        specific = _terms(request[1][0]) - _terms(place) - _terms(region)
+        return max((len(specific & _terms(c["title"])) for q in request[1]
+                    for c in results.get(q, [])), default=0)
+
+    for beat, qs in sorted(requests, key=relevance, reverse=True):
+        choices = _photo_choices(qs, results, place, region)
+        pick = None
+        for score, c, regional in choices:
+            url = c["url"]
+            if url in attempted or c["foreign_landing_url"] in {x["credit"]["source_url"] for x in used.values()} or len(attempted) >= 22 or time.monotonic() >= deadline:
+                continue
+            attempted.add(url)
+            try:
+                img, digest = _get_photo(url)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                continue
+            if digest in seen:
+                continue
+            seen.add(digest)
+            credit = dict(_photo_credit(c), query=qs[0], sha256=digest,
+                          width=img.width, height=img.height, changes="Crop, paper texture and color grade")
+            img.thumbnail((2100, 1920), Image.Resampling.LANCZOS)
+            img = ImageEnhance.Color(img).enhance(.81)
+            img = ImageEnhance.Contrast(img).enhance(1.14)
+            path = directory / (digest + ".jpg")
+            _atomic_save_jpeg(img, path)
+            cfg["_job_photos"][digest] = path.resolve().as_uri()
+            cfg.setdefault("_attributions", []).append(credit)
+            pick = used[url] = dict(id=digest, credit=credit, regional=regional)
+            break
+        if not pick:
+            pick = next((used[c["url"]] for _, c, _ in choices if c["url"] in used), None)
+        if not pick:
+            continue
+        beat.pop("scene_design", None)
+        beat["photo"] = pick
+        beat["teaching_intent"].update(renderer="photo", skills=["comp.photo"])
+        sc = cfg["scenes"][beat["scene_index"]]
+        headline = sc.get("title") or beat["headline"]
+        if not quantities_supported(headline, sc["narr"]):
+            headline = beat["headline"]
+        beat["headline"] = " ".join(headline.split()[:4])
+    if seen:
+        import collage
+        texture = collage.catalog()[collage.TEXTURE]
+        cfg["_attributions"].append(dict(texture, title="Paper texture", source_url=texture["source"]))
+    print("[media] distinct photographs:", len(seen), "of", len(requests), "requested beats")
