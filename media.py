@@ -777,4 +777,5 @@ def plan_photographs(cfg, directory):
         import collage
         texture = collage.catalog()[collage.TEXTURE]
         cfg["_attributions"].append(dict(texture, title="Paper texture", source_url=texture["source"]))
-    print("[media] distinct photographs:", len(seen), "of", len(requests), "requested beats")
+    prefix = "::notice::" if os.getenv("GITHUB_ACTIONS") == "true" else ""
+    print(prefix + "[media] distinct photographs:", len(seen), "of", len(requests), "requested beats")

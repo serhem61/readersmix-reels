@@ -70,6 +70,10 @@ class RealMedia(unittest.TestCase):
         failed = [("frame visually filled","FAIL","23.8%")]
         self.assertTrue(qc.release_blockers(failed, factual=True))
         self.assertFalse(qc.release_blockers(failed, factual=False))
+        results = qc.evaluate_layout_qc({"samples": [{"t":0, "stage_coverage":.35}]})
+        coverage = next(check for check in results if check[0]=="frame visually filled")
+        self.assertEqual(coverage[1], "PASS")
+        self.assertIn("35.0%", coverage[2])
         self.assertTrue(visual_preflight.eligible_canvas(
             dict(_use_animation=True, animation=dict(characters=[dict(kind="man",label="مسافر")]))))
 
@@ -84,6 +88,11 @@ class RealMedia(unittest.TestCase):
             self.assertEqual(len(cfg["_job_photos"]),3)
             timeline = production_model.from_reel_config(cfg)
             self.assertEqual(len(timeline.assets), 3)
+            import visual_critic
+            import numpy as np
+            report = visual_critic.inspect_visual_frames(np.zeros((75,100,80), dtype=np.uint8),
+                                                         cfg["_v4_storyboard"]["beats"])
+            self.assertEqual(report["layout_families"], {"photo":3})
             self.assertNotIn(folder, str(timeline.to_dict()))
             self.assertTrue(all(len(s.art_direction["shot_starts"])==2 for s in timeline.scenes))
             media.write_attribution(cfg["_attributions"], Path(folder)/"credits")

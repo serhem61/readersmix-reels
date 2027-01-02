@@ -206,7 +206,7 @@ def evaluate_layout_qc(layout_data):
         res.append((
             "frame visually filled",
             "PASS" if not empty_frames else "FAIL",
-            ("stage coverage >= 35%; minimum %.1f%%; first second %.1f%%" % (
+            ("stage coverage >= 35%%; minimum %.1f%%; first second %.1f%%" % (
                 100*min((v for _,v in coverage_samples), default=0),
                 100*min((v for t,v in coverage_samples if t<=1), default=0)))
             if not empty_frames else "; ".join(empty_frames[:3]),

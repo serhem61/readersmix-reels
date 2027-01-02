@@ -791,6 +791,8 @@ def run_one(cfg_path, audio_only=False, keep_temp=False, preview_mode=False, str
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if blockers:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print("::error title=Visual release checks::" + ", ".join(blockers))
         # Retain the MP4 and evidence for inspection. Do not loop or upload it.
         raise RuntimeError("Visual release checks failed: " + ", ".join(blockers))
 
