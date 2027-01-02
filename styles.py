@@ -57,7 +57,7 @@ def resolve_style_runtime(
     root_dir: Path | str | None = None, download_fonts: bool = True,
 ) -> dict[str, Any]:
     """Use bundled brand fonts and the semantic planner for every production request."""
-    from creative_brain import PROTECTED_TYPES, offline_animation
+    from creative_brain import PROTECTED_TYPES, offline_animation, factual_topic, explicit_actor
 
     cfg["style"] = cfg["requested_style"] = cfg["resolved_style"] = "auto"
     cfg.pop("_style_pack", None)
@@ -67,6 +67,8 @@ def resolve_style_runtime(
             continue
         sc["_use_animation"] = False
         if sc.get("type") in PROTECTED_TYPES:
+            continue
+        if factual_topic(cfg) and not explicit_actor(sc):
             continue
         animation = sc.get("animation")
         characters = animation.get("characters") if isinstance(animation, dict) else None

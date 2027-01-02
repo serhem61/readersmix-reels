@@ -90,6 +90,19 @@
     return nearby;
   }
 
+  // Keep the phrase stable as the highlight advances. Split a final four
+  // into two pairs so that a reel never ends with an orphaned word.
+  function phraseCaptions(words) {
+    const chunks = [];
+    for (let i = 0; i < words.length;) {
+      const slice = words.slice(i, i + (words.length - i === 4 ? 2 : 3));
+      chunks.push({start: slice[0].start, end: slice[slice.length-1].end,
+        text: slice.map(w => w.text || w.word).join(" "), words: slice});
+      i += slice.length;
+    }
+    return chunks;
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -104,21 +117,6 @@
           words: wList,
         };
       }).filter((c) => c.text && c.end > c.start);
-    }
-    // Synthesize captions from TTS words or scene narration
-    const ttsWords = wordTimeline(cfg);
-    if (ttsWords.length) {
-      const chunks = [];
-      for (let i = 0; i < ttsWords.length; i += 4) {
-        const slice = ttsWords.slice(i, i + 4);
-        chunks.push({
-          start: Number(slice[0].start || 0),
-          end: Number(slice[slice.length - 1].end || 0),
-          text: slice.map((w) => w.word || w.text || "").join(" ").trim(),
-          words: slice,
-        });
-      }
-      return chunks.filter((c) => c.text);
     }
     const beats = (cfg._v4_storyboard && cfg._v4_storyboard.beats) || [];
     return beats.map((b) => ({
@@ -403,11 +401,14 @@
       beats.length ? Number(beats[beats.length - 1].end || 0) : 0
     );
     const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
-    const captions = buildCaptionsFromConfig(cfg, totalDur);
     const ttsWords = wordTimeline(cfg);
+    const captions = ttsWords.length ? phraseCaptions(ttsWords) : buildCaptionsFromConfig(cfg, totalDur);
     const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");
+    const plate = document.getElementById("v4-photo");
+    const photoNodes = new Map(Array.from(plate.querySelectorAll("img"), el=>[el.dataset.asset,el]));
+    let visiblePhoto = null;
     const bgLayer = document.getElementById("v4-bg-layer");
     const fgLayer = document.getElementById("v4-fg-layer");
     const bgParticles = document.getElementById("v4-bg-particles");
@@ -491,6 +492,29 @@
       stage.dataset.composition = editorialActive ? "editorial:"+beat.scene_design.kind : composition.name;
       stage.classList.toggle("paper-shot", global.RMCollage.available(beat));
       const ad = beat.art_direction || {};
+      const cuts = ad.shot_starts || [beat.start];
+      const shot = Math.max(0, cuts.filter(at=>at<=t).length-1);
+      const progress = clamp((t-cuts[shot])/Math.max(.01,(cuts[shot+1] ?? beat.end)-cuts[shot]),0,1);
+      stage.dataset.polarity = ad.polarity || "ink";
+      stage.dataset.detail = String(shot%2);
+      const selected = (shot%2 && beat.alternate_photo) || beat.photo;
+      const photo = photoNodes.get(ad.shot_assets?.[shot] || selected?.id);
+      stage.dataset.photo = photo ? "on" : "off";
+      plate.hidden = !photo;
+      if (photo !== visiblePhoto) {
+        if (visiblePhoto) visiblePhoto.style.display = "none";
+        visiblePhoto = photo;
+      }
+      if (photo) {
+        const reverse = (bi+shot)%2;
+        const pan = (reverse ? 1-progress : progress);
+        photo.style.display = "block";
+        photo.style.objectPosition = (36+28*pan)+"% 47%";
+        const scale = (shot%2 && !beat.alternate_photo ? 1.24 : 1.01)+.085*pan;
+        photo.style.transform = "scale("+scale.toFixed(4)+")";
+        plate.dataset.scope = selected.scope || "";
+        plate.dataset.fit = beat.visual_fit || "";
+      }
       const art = global.RMCollage.available(beat) && ad.layers ? ad.style : "";
       stage.dataset.art = art;
       kineticWrap.style.top = (art ? ad.heading.top : composition.headlineTop) + "px";
@@ -517,6 +541,10 @@
 
       // 1. Virtual 2.5D camera + 3-layer parallax
       const targetCam = computeCamera(beat, p, t);
+      if (shot%2 && !photo) {
+        targetCam.zoom *= 1.10;
+        targetCam.x += 28;
+      }
       const previousCam = prevBeat ? computeCamera(prevBeat, 1, t) : targetCam;
       const cameraMix = prevBeat ? easeInOutCubic(tu) : 1;
       const cam = {
@@ -581,7 +609,7 @@
       }
 
       // Incoming / active metaphor
-      if (editorialActive) {
+      if (editorialActive || photo) {
         slotCurr.replaceChildren();
         lastIllustration = "";
       } else if (global.RMCollage.paint(slotCurr, beat, t)) {
@@ -716,6 +744,12 @@
     function getStageCoverage() {
       // Combined visual presence of active/transitioning metaphors + kinetic headline + caption pill
       const safeArea = 960 * 1240;
+      if (visiblePhoto) {
+        const r = visiblePhoto.parentElement.getBoundingClientRect();
+        const width = Math.max(0, Math.min(1020,r.right)-Math.max(60,r.left));
+        const height = Math.max(0, Math.min(1552,r.bottom)-Math.max(312,r.top));
+        return visiblePhoto.naturalWidth ? Number((width*height/safeArea).toFixed(3)) : 0;
+      }
       if (editorial.isActive()) {
         const cr=captionPill.style.visibility!=="hidden"?captionPill.getBoundingClientRect():{width:0,height:0};
         return Number(Math.min(1,editorial.coverage()+cr.width*cr.height/safeArea).toFixed(3));

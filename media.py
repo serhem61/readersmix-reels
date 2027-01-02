@@ -66,7 +66,7 @@ def score_candidate(query, cand):
 
     # Reject obvious junk / off-topic imagery unless explicitly requested in the query
     for bad in NEGATIVE_KEYWORDS:
-        if bad in meta_text and bad not in raw_q_lower:
+        if re.search(r"\b"+re.escape(bad)+r"\b", meta_text) and bad not in raw_q_lower:
             return -100.0, f"rejected_keyword:{bad}"
 
     # Check token relevance
@@ -239,17 +239,18 @@ def _download_image(url):
     return im
 
 
-def _search_openverse(query):
+def _search_openverse(query, *, page=1):
     params = urllib.parse.urlencode({
         "q": query,
-        "license": "cc0,by",
+        "license": "cc0,by,pdm",
         "category": "photograph",
         "page_size": 20,
+        "page": page,
     })
     url = f"https://api.openverse.org/v1/images/?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        d = json.loads(resp.read(4_000_000).decode("utf-8"))
     results = d.get("results") or []
     ranked = []
     for r in results:
@@ -294,22 +295,30 @@ def _cached_license_allowed(meta):
     return license_allowed(lic) or openverse_license_allowed(lic)
 
 
-def _search_wikimedia(query):
+def _search_wikimedia(query, *, nearby=None):
     params = urllib.parse.urlencode({
         "action": "query",
         "generator": "search",
         "gsrnamespace": "6",
-        "gsrsearch": f"{query} filetype:bitmap",
-        "gsrlimit": "12",
+        "gsrsearch": query,
+        "gsrlimit": "50",
+        "iiextmetadatafilter": "LicenseShortName|LicenseUrl|ImageDescription|Artist|Categories",
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|mime|size",
         "iiurlwidth": "1280",
         "format": "json",
     })
+    if nearby:
+        params = dict(urllib.parse.parse_qsl(params))
+        for name in ("gsrsearch", "gsrnamespace", "gsrlimit"):
+            del params[name]
+        params.update(generator="geosearch", ggsnamespace="6", ggslimit="50",
+                      ggsradius="8000", ggscoord="%s|%s" % nearby)
+        params = urllib.parse.urlencode(params)
     url = f"https://commons.wikimedia.org/w/api.php?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=12) as resp:
-        d = json.loads(resp.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=7) as resp:
+        d = json.loads(resp.read(4_000_000).decode("utf-8"))
     pages = list((d.get("query") or {}).get("pages", {}).values())
     ranked = []
     for p in pages:
@@ -331,11 +340,17 @@ def _search_wikimedia(query):
             "alt_text": re.sub(r"<[^>]+>", " ", desc)[:240],
             "creator": re.sub(r"<[^>]+>", " ", artist).strip()[:80] or "Wikimedia Commons",
             "license": lic,
+            "license_url": (meta.get("LicenseUrl") or {}).get("value", ""),
+            "tags": [{"name": (meta.get("Categories") or {}).get("value", "")[:500]}],
             "url": img_url,
+            "original_url": ii.get("url") or img_url,
             "width": ii.get("width", 1280),
             "height": ii.get("height", 960),
             "foreign_landing_url": ii.get("descriptionurl", img_url),
         }
+        if nearby:
+            cand["nearby"] = True
+            cand["tags"].append({"name": query})
         sc, reason = score_candidate(query, cand)
         if sc > 0:
             ranked.append((sc, reason, cand))
@@ -551,6 +566,10 @@ def write_attribution(attributions, out_path):
         lines.append(f"  Title:   {a.get('title', '')}")
         lines.append(f"  Creator: {a.get('creator', 'Unknown')}")
         lines.append(f"  License: {a.get('license', 'CC')}")
+        if a.get("changes"):
+            lines.append(f"  Changes: {a['changes']}")
+        if a.get("license_url"):
+            lines.append(f"  Terms:   {a['license_url']}")
         lines.append(f"  Source:  {a.get('source_url', '')}")
         if a.get("sha256"):
             lines.append(f"  SHA256:  {a['sha256']}")
@@ -562,3 +581,485 @@ def write_attribution(attributions, out_path):
         for notice in ("LICENSE-MIT.txt", "motion/LICENSE"):
             lines.append((root / notice).read_text(encoding="utf-8"))
     Path(out_path).write_text("\n".join(lines), encoding="utf-8")
+
+# The pro route keeps provider downloads out of the shared Actions cache.
+_PHOTO_HOSTS = {"upload.wikimedia.org", "live.staticflickr.com", "images.metmuseum.org",
+                "images.rawpixel.com", "www.loc.gov", "tile.loc.gov"}
+_REJECT_PHOTO = re.compile(
+    r"\b(?:ai[ _-]?(?:generated|art|image|created)|generated (?:by|with) ai|generative ai|"
+    r"midjourney|dall[ -]?e|stable diffusion|artificial intelligence|3d render|computer generated)\b|"
+    r"water[ -]?mark|filigrane|shutterstock|istockphoto|alamy|stockphoto|copyrighted|"
+    r"\b(?:logo|collage|diagram|painting|drawing|illustration|gravure|map|atlas|poster|"
+    r"museum object|book scan|book page|p[0-9]{2,5}|musée|painting|paintings|oil on canvas|lithograph|aquarelle|postcard|screenshot|engraving|pdf|plan|banner)\b", re.I)
+
+
+def _photo_url(url):
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or ""
+    return (parsed.scheme == "https" and not parsed.username and
+            (host in _PHOTO_HOSTS or host.endswith(".staticflickr.com")))
+
+
+class _SafePhotoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _photo_url(newurl):
+            raise ValueError("Untrusted photo redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _photo_credit(cand):
+    title = str(cand.get("title") or "")
+    author = str(cand.get("creator") or "").strip()
+    license_id = str(cand.get("license") or "").strip()
+    source = str(cand.get("foreign_landing_url") or "")
+    desc = " ".join(str(cand.get(k) or "") for k in ("title", "alt_text", "tags", "url"))
+    if (not title or not author or author.lower() in {"unknown", "wikimedia commons", "anonymous"}
+            or _REJECT_PHOTO.search(desc) or not source.startswith(("https://", "http://"))
+            or not _photo_url(cand.get("url", ""))):
+        return None
+    if license_id.lower() == "by":
+        license_id = "CC BY " + str(cand.get("license_version") or "")
+    if not license_allowed(license_id):
+        return None
+    link = str(cand.get("license_url") or "")
+    if link.startswith("//creativecommons.org/"):
+        link = "https:" + link
+    if link and re.search(r"(?:-nc|-nd|-sa|/by-sa/)", link, re.I):
+        return None
+    if "by" in license_id.lower():
+        version = re.search(r"\d\.\d", license_id)
+        if not version:
+            return None
+        link = link or "https://creativecommons.org/licenses/by/" + version.group() + "/"
+        if not re.fullmatch(r"https?://creativecommons\.org/licenses/by/" +
+                            re.escape(version.group()) + r"(?:/[^?#]*)?", link):
+            return None
+    return dict(title=title, creator=author, license=license_id, license_url=link, source_url=source)
+
+
+def _get_photo(url):
+    from PIL import ImageOps
+    if not _photo_url(url):
+        raise ValueError("Untrusted host")
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.build_opener(_SafePhotoRedirect()).open(req, timeout=7) as resp:
+        raw = resp.read(14_000_001)
+    if len(raw) > 14_000_000:
+        raise ValueError("Oversize photo")
+    with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as img:
+        if (min(img.size) < 680 or max(img.size) < 1024 or img.width*img.height > 32_000_000
+                or getattr(img, "is_animated", False)):
+            raise ValueError("Invalid image geometry")
+        if re.search(r"watermark|shutterstock|alamy|istockphoto", str(img.info.get("comment", "")), re.I):
+            raise ValueError("Watermark metadata")
+        img = ImageOps.exif_transpose(img).convert("RGB")
+    small = np.asarray(img.convert("L").resize((96, 96)))
+    if small.std() < 16:
+        raise ValueError("Low detail")
+    return img, hashlib.sha256(raw).hexdigest()
+
+
+def _nearby_commons(place, region, country):
+    """Resolve only a country-confirmed article. Nearby photos are regional evidence."""
+    params = urllib.parse.urlencode(dict(action="query", titles=place, redirects=1,
+        prop="coordinates|extracts", exintro=1, explaintext=1, format="json"))
+    req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + params,
+                                 headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        pages = json.loads(resp.read(500_000))["query"]["pages"]
+    for page in pages.values():
+        intro = _terms(page.get("extract", "")[:600])
+        if (not _terms(country) or not _terms(country) <= intro
+                or not _terms(place) <= _terms(page.get("title"))
+                or (region and not _terms(region) <= intro)):
+            continue
+        for coords in page.get("coordinates", []):
+            if coords.get("globe", "earth") == "earth":
+                return [c for _, _, c in _search_wikimedia(
+                    place, nearby=(float(coords["lat"]), float(coords["lon"]))) if _photo_credit(c)]
+    return []
+
+
+def _photo_search(query):
+    ranked = []
+    for provider in (_search_wikimedia, _search_openverse):
+        try:
+            ranked.extend(provider(query))
+        except (OSError, ValueError, TypeError, KeyError) as err:
+            print(f"[media] {provider.__name__}: {type(err).__name__}")
+    return [c for _, _, c in sorted(ranked, key=lambda r: -r[0]) if _photo_credit(c)]
+
+
+def _terms(text):
+    return set(_tokenize(str(text or "")))
+
+
+# Short, cross-language visual concepts keep regional matches tied to the scene.
+_SUBJECTS = {
+    "bridge": "bridge bridges pont viaduct viaduc جسر جسور",
+    "canyon": "gorge gorges canyon ravine valley cliff cliffs vallée vallee وادي مضيق",
+    "mountains": "mountain mountains montagne montagnes massif rock rocky rocks rochers mountainrange peaks cliffs hills mont monts جبل جبال",
+    "oasis": "oasis oases palm palms palmier palmiers palmeraie نخيل واحة",
+    "river": "river stream oued wadi rivière riviere نهر",
+    "desert": "desert désert sahara saharan dunes dune erg sand صحراء",
+    "ruins": "ruins ruines archaeological archaeology آثار",
+    "coast": "coast coastal beach shore plage ساحل",
+    "forest": "forest woods forêt غابة",
+}
+
+
+def _subjects(text):
+    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    return {k for k,v in _SUBJECTS.items() if words.intersection(v.split())}
+
+
+# A fallback may illustrate a material or landscape. It must never be presented
+# as an identified landmark, even if a different city shares the same name.
+_DETAILS = {
+    "bridge": "stone arch bridge",
+    "canyon": "desert canyon cliffs",
+    "mountains": "rocky desert mountains",
+    "oasis": "date palm grove",
+    "river": "river water",
+    "desert": "desert sand dunes",
+    "ruins": "ancient stone ruins",
+    "forest": "forest trees",
+    "coast": "coast waves",
+}
+
+
+# Non-identifying close-ups only. Never substitute another landmark.
+_CLOSEUPS = {
+    "oasis": ("palm leaves", "palm fronds"),
+    "bridge": ("stone masonry", "stone arch detail", "stone wall texture"),
+    "mountains": ("rock texture", "sandstone texture"),
+    "canyon": ("sandstone texture", "rock strata"),
+    "desert": ("sand ripples", "sand texture"),
+    "river": ("water ripples",),
+    "ruins": ("stone masonry",),
+}
+
+
+def _detail_matches(query, candidate):
+    """Require a close-up subject in the title, not incidental background text."""
+    title = re.sub(r"^File:|\.jpe?g$", "", candidate["title"], flags=re.I).replace("_", " ")
+    words = _tokenize(title)
+    if len(words) > 10 or set(words).intersection({
+            "troops", "soldiers", "war", "army", "people", "portrait", "gun", "battle",
+            "bridge", "city", "tower", "church", "castle", "temple", "museum", "statue",
+            "vehicle", "shadow", "shadows", "bird", "house", "building", "train", "fence",
+            "painting", "abstract", "graphic", "digital", "render", "artwork", "illustration"}):
+        return False
+    return all(_stem_match(word, words[:6]) for word in _terms(query))
+
+
+def _scene_queries(beat, sc, place, region, country):
+    from creative_brain import _art_tokens
+    raw = sc.get("image_queries") or [sc.get("image_query")]
+    queries = [q.strip()[:96] for q in raw[:2] if isinstance(q, str) and _terms(q)] if isinstance(raw, list) else []
+    tokens = _art_tokens(beat["text_span"])
+    subjects = [k for k, v in _SUBJECTS.items() if tokens.intersection(v.split())]
+    if subjects:
+        if not queries or not (_subjects(queries[0]) & set(subjects)):
+            queries.insert(0, " ".join([place, *subjects[:2], country]).strip())
+        for subject in subjects[:2]:
+            if place:
+                queries.append(f"{place} {subject}")
+    if not queries:
+        queries = [place or sc.get("title") or beat["text_span"]]
+    return list(dict.fromkeys(q for q in [*queries, place, region] if q))
+
+
+def _photo_choices(queries, results, place, region, country=""):
+    """Keep the actual landmark first. Regional context must be identified as such."""
+    options = {}
+    concepts = _subjects(queries[0])
+    for q in queries:
+        for c in results.get(q, []):
+            tags = " ".join(str(t.get("name", "")) for t in (c.get("tags") or []) if isinstance(t, dict))
+            text = f"{c['title']} {c.get('alt_text') or ''} {tags}"
+            words = _terms(text)
+            local = bool(_terms(place) and _terms(place) <= words and not c.get("nearby"))
+            regional = bool(c.get("nearby") or _terms(region) and _terms(region) <= words)
+            national = bool(_terms(country) and _terms(country) <= words)
+            if country.endswith("a") and not national:
+                national = country.casefold()+"n" in words
+            depicted = _subjects(text)
+            # Provider tags may describe habitat or origin, not the subject
+            # of the photograph (e.g. a zoo animal tagged with a country).
+            if place and re.search(r"\b[2-9] phot[.]|\b(?:triptych|diptych|contact sheet)\b", c["title"], re.I):
+                continue
+            if place and (concepts or not local):
+                title = c["title"].replace("_", " ")
+                if re.search(r"\b(animals?|mammals?|zoo|wildlife|specimen|fauna|sheep|birds?|insects?)\b", title, re.I):
+                    continue
+                if not (local or regional):
+                    depicted = _subjects(title)
+                    if not depicted:
+                        continue
+            overlap = concepts & depicted
+            scope = ""
+            if place:
+                # When no specific landmark is available, use geographically
+                # verified scenery as context, never a substitute foreign landmark.
+                landscape = depicted & {"mountains", "canyon", "oasis", "river", "desert"}
+                context = bool((regional or national) and landscape and "bridge" not in depicted)
+                if concepts and not overlap and not context:
+                    continue
+                if not concepts and not (local or (regional and depicted)):
+                    continue
+                if re.search(r"\b(caravan|caravane|vehicle|mercedes|portrait|museum|musée|railway|railroad|postcards)\b", text, re.I):
+                    continue
+                if "bridge" in concepts and "bridge" not in depicted and not context:
+                    continue
+                if "bridge" in depicted and country and not (regional or (local and national)):
+                    continue
+                if not (local and regional) and "bridge" in overlap:
+                    # Different named bridges in the same country can be misleading.
+                    if not (words & {"arch", "arches", "stone", "masonry", "roman", "pierre"}):
+                        continue
+                if local and (regional or (not region and national)):
+                    scope = ""
+                elif regional:
+                    scope = "region"
+                elif national:
+                    scope = "illustration"
+                elif not country and overlap and q in _DETAILS.values():
+                    scope = "detail"
+                else:
+                    continue
+            score = max(score_candidate(term, c)[0] for term in queries)
+            if score <= 0:
+                continue
+            if place and concepts and not overlap:
+                score -= 250
+            score += 65*len(overlap) + 100*("bridge" in overlap) + 55*("oasis" in overlap)
+            key = c["foreign_landing_url"]
+            priority = {"": 1200, "region": 800, "illustration": 400, "detail": 0}
+            options[key] = (score + priority[scope], c, scope)
+    return sorted(options.values(), key=lambda item: -item[0])
+
+
+def plan_photographs(cfg, directory):
+    """Resolve uncovered beats once per job, then render offline in all workers."""
+    from concurrent.futures import ThreadPoolExecutor
+    from creative_brain import factual_topic
+    from director import quantities_supported
+    import time
+    beats = cfg["_v4_storyboard"]["beats"]
+    factual = factual_topic(cfg)
+    place = str(cfg.get("place_query") or "").strip()
+    region = str(cfg.get("region_query") or "").strip()
+    country = str(cfg.get("country_query") or "").strip()
+    requests = []
+    for i, beat in enumerate(beats):
+        sc = cfg["scenes"][beat["scene_index"]]
+        ad = beat["art_direction"]
+        if factual:
+            from smart_director import POLARITY_TOKENS
+            ad["polarity"] = ("ink", "chalk", "deep")[i % 3]
+            ad["tokens"] = POLARITY_TOKENS[ad["polarity"]]
+        count = max(1, math.ceil(beat["dur"]/3.6))
+        ad["shot_starts"] = [round(beat["start"]+n*beat["dur"]/count, 4) for n in range(count)]
+        if (beat.get("is_cta") or beat.get("composition_id") or sc.get("_use_animation")
+                or beat.get("collage") or beat.get("metaphor") in {"stat_callout", "cta_arcs"}
+                or beat.get("scene_design", {}).get("kind") in {"proportions", "contrast", "illustrated"}):
+            continue
+        queries = _scene_queries(beat, sc, place, region, country)
+        if queries:
+            if place:
+                for concept in sorted(_subjects(queries[0])):
+                    if country:
+                        queries.append(f"{country} {concept}")
+                    if not country:
+                        queries.append(_DETAILS[concept])
+            requests.append((beat, queries))
+    cfg["_job_photos"] = {}
+    cfg["_photo_requests"] = len(requests)
+    if not requests:
+        return
+    # Spend the first provider requests on scene subjects before broader
+    # geography. Reserve neutral close-ups only for missing exact matches.
+    details = {}
+    if place:
+        for beat, qs in requests:
+            subjects = _subjects(qs[0]) | _subjects(" ".join(qs[1:3]))
+            details[beat["beat_index"]] = [q for key in sorted(subjects)
+                                          for q in _CLOSEUPS.get(key, ())][:4]
+    first = [qs[0] for _, qs in requests]
+    backup = list(dict.fromkeys(q for group in details.values() for q in group))[:10]
+    terms = list(dict.fromkeys(first + [q for _, qs in requests for q in qs]))[:20]
+    if country and place:
+        # Use additional scenery mentioned in the narration as context only.
+        from creative_brain import _art_tokens
+        spoken = _art_tokens(" ".join(beat["text_span"] for beat,_ in requests))
+        for concept in ("mountains", "desert", "oasis", "canyon", "river"):
+            if spoken.intersection(_SUBJECTS[concept].split()):
+                terms.append(f"{country} {concept}")
+        if any(_subjects(qs[0]) & {"mountains","desert","oasis","canyon"} for _,qs in requests):
+            terms.extend([f"{country} mountains", f"{country} landscape"])
+        if any(_subjects(q) & {"desert","oasis"} for q in terms):
+            terms.extend([f"{country} desert", f"{country} dunes", f"{country} palm trees"])
+        terms = list(dict.fromkeys(terms))[:24]
+    search_order = list(dict.fromkeys(first[:4] + backup + terms))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = dict(zip(search_order, pool.map(_photo_search, search_order)))
+    # Multiword locations are often indexed only in file titles or local categories.
+    if place and len(results.get(place, [])) < 10 and re.fullmatch(r"[a-zA-Z -]{3,64}", place):
+        for expr in (f'intitle:"{place}"', f'incategory:"{place}"', f'"{place}"'):
+            if len(results.get(place, [])) >= 15:
+                break
+            try:
+                results.setdefault(place, []).extend(c for _, _, c in _search_wikimedia(expr)
+                                                    if _photo_credit(c))
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+    # Commons groups many landscape photographs under plural category names,
+    # whose filenames alone do not include the country.
+    if country and place and re.fullmatch(r"[a-zA-Z -]{3,64}", country):
+        categories = {"oasis":"Oases", "canyon":"Gorges", "mountains":"Mountains",
+                      "bridge":"Roman bridges", "river":"Rivers", "desert":"Deserts"}
+        concepts = sorted({v for q in terms for v in _subjects(q)})
+        for concept in [c for c in concepts if c in categories][:4]:
+            try:
+                title = f"{categories[concept]} of {country}"
+                matches = _search_wikimedia(f'deepcat:"{title}"')
+                results.setdefault(f"{country} {concept}", []).extend(
+                    dict(c, tags=c["tags"] + [{"name": title}]) for _,_,c in matches if _photo_credit(c))
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+    if place and country:
+        try:
+            results.setdefault(place, []).extend(_nearby_commons(place, region, country))
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        # Share verified regional landscape candidates between scenes.
+        for _, qs in requests:
+            qs.extend(q for q in terms if q.startswith(country + " ") and q not in qs)
+        # Narrow license eligibility at search time as well as verifying the
+        # individual record. Otherwise ShareAlike files can fill the first page.
+        landscape_terms = [q for q in terms if q.startswith(country + " ") and
+                           _subjects(q) & {"mountains","desert","oasis","canyon","river"}]
+        if landscape_terms and len({c["url"] for _, qs in requests for _, c, _ in
+                                    _photo_choices(qs, results, place, region, country)}) < 6:
+            def expand(term):
+                found = []
+                for provider in (lambda: _search_wikimedia(term+" filelicense:cc-by"),
+                                 lambda: _search_openverse(term, page=2)):
+                    try:
+                        found.extend(c for _,_,c in provider() if _photo_credit(c))
+                    except (OSError, ValueError, TypeError, KeyError):
+                        continue
+                return found
+            extra = list(dict.fromkeys([place, region or place] + landscape_terms[:4]))
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                for term, hits in zip(extra, pool.map(expand, extra)):
+                    results.setdefault(term, []).extend(hits)
+    directory.mkdir(parents=True, exist_ok=True)
+    used_sha256, used_urls, attempted, titles = set(), set(), set(), set()
+    deadline = time.monotonic()+45
+    failures = {}
+    counts = []
+    # Allocate scarce landmark images to the most specific matching lines first.
+    def relevance(request):
+        specific = _terms(request[1][0]) - _terms(place) - _terms(region)
+        return max((len(specific & _terms(c["title"])) for q in request[1]
+                    for c in results.get(q, [])), default=0)
+
+    # Secure one photo per beat before spending the remaining budget on alternate angles.
+    def best_match(request):
+        choices = _photo_choices(request[1], results, place, region, country)
+        return (choices[0][0] if choices else 0, relevance(request))
+
+    ordered = sorted(requests, key=best_match, reverse=True)
+    extras = [(beat, qs) for beat,qs in ordered if place and len(beat["art_direction"]["shot_starts"]) > 1]
+    # Give every scene first refusal on its own subject. Only then let an
+    # uncovered scene use a different, labelled detail from the same story.
+    context = list(dict.fromkeys(q for group in details.values() for q in group))
+    missing = ordered if context and len(ordered) > 1 else []
+    for rank, (beat, qs) in enumerate(ordered + missing + extras):
+        alternate = rank >= len(ordered) + len(missing)
+        supporting = not alternate and rank >= len(ordered)
+        if supporting and "photo" in beat:
+            continue
+        if alternate and ("photo" not in beat or len(used_sha256) >= 10):
+            continue
+        choices = [] if supporting else _photo_choices(qs, results, place, region, country)
+        detail_queries = context if supporting else details.get(beat["beat_index"], [])
+        if not alternate:
+            closeups = [(0, c, "detail") for query in detail_queries
+                        for c in results.get(query, []) if _detail_matches(query, c)]
+            closeups.sort(key=lambda item: (item[1].get("license") == "pdm",
+                                             len(_tokenize(item[1]["title"]))))
+            choices.extend(closeups)
+        if not alternate:
+            counts.append(len(choices))
+        pick = None
+        for score, c, regional in choices:
+            url = c["url"]
+            if len(attempted) >= 22 or time.monotonic() >= deadline:
+                break
+            title = c["title"].casefold()
+            if place:
+                title = re.sub(r"[ _-]*[0-9]+$", "", title).strip()
+            identity = (c["creator"].casefold(), title)
+            urls = list(dict.fromkeys((url, c.get("original_url") or url)))
+            if used_urls.intersection(urls + [c["foreign_landing_url"]]) or identity in titles:
+                continue
+            for candidate_url in urls:
+                if candidate_url in attempted or len(attempted) >= 22 or time.monotonic() >= deadline:
+                    continue
+                attempted.add(candidate_url)
+                try:
+                    img, digest = _get_photo(candidate_url)
+                    break
+                except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                    code = str(getattr(exc, "code", type(exc).__name__))
+                    failures[code] = failures.get(code, 0) + 1
+            else:
+                continue
+            if digest in used_sha256:
+                continue
+            used_sha256.add(digest)
+            titles.add(identity)
+            used_urls.update(urls + [c["foreign_landing_url"]])
+            query = next((q for q in detail_queries
+                          if c in results.get(q, [])), qs[0]) if regional == "detail" else qs[0]
+            credit = dict(_photo_credit(c), query=query, sha256=digest,
+                          width=img.width, height=img.height, changes="Crop, paper texture and color grade")
+            img.thumbnail((2100, 1920), Image.Resampling.LANCZOS)
+            img = ImageEnhance.Color(img).enhance(.81)
+            img = ImageEnhance.Contrast(img).enhance(1.14)
+            path = directory / (digest + ".jpg")
+            _atomic_save_jpeg(img, path)
+            cfg["_job_photos"][digest] = path.resolve().as_uri()
+            cfg.setdefault("_attributions", []).append(credit)
+            pick = dict(id=digest, credit=credit, regional=bool(regional), scope=regional)
+            break
+        if alternate:
+            if pick:
+                beat["alternate_photo"] = pick
+            continue
+        if not pick:
+            continue
+        beat.pop("scene_design", None)
+        beat["photo"] = pick
+        beat["teaching_intent"].update(renderer="photo", skills=["comp.photo"])
+        sc = cfg["scenes"][beat["scene_index"]]
+        headline = sc.get("title") or beat["headline"]
+        if not quantities_supported(headline, sc["narr"]):
+            headline = beat["headline"]
+        beat["headline"] = " ".join(headline.split()[:4])
+    for beat, _ in requests:
+        if "photo" in beat:
+            first = beat["photo"]["id"]
+            second = beat.get("alternate_photo", beat["photo"])["id"]
+            ad = beat["art_direction"]
+            ad["shot_assets"] = [second if i % 2 else first for i in range(len(ad["shot_starts"]))]
+    if used_sha256:
+        import collage
+        texture = collage.catalog()[collage.TEXTURE]
+        cfg["_attributions"].append(dict(texture, title="Paper texture", source_url=texture["source"]))
+    prefix = "::notice::" if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("JOB_ID") else ""
+    print(prefix + "[media] distinct photographs:", len(used_sha256), "of", len(requests), "requested beats",
+          "choices", counts, "download errors", failures)

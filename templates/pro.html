@@ -19,6 +19,7 @@
     <svg id="v4-bg-particles" viewBox="0 0 1080 1920"></svg>
   </div>
 
+  <div id="v4-photo" hidden><div class="photo-window"></div></div>
   <!-- Layer 1: Continuous Virtual Camera World (1.0x parallax) -->
   <div id="v4-camera">
     <svg id="v4-continuity-svg" viewBox="0 0 1080 1920"></svg>
@@ -143,7 +144,15 @@
     document.fonts.load('900 88px Cairo', 'عنوان'),
     document.fonts.load('900 88px Montserrat', 'ABC')
   ]) : Promise.resolve();
-  window.RMReady = Promise.all([faces, window.RMCollage.preload(CFG._pieces)]).then(boot);
+  const photos = Object.entries(CFG._job_photos || {}).map(async ([key,url]) => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    img.alt = "";
+    img.dataset.asset = key;
+    document.querySelector(".photo-window").append(img);
+  });
+  window.RMReady = Promise.all([faces, ...photos, window.RMCollage.preload(CFG._pieces)]).then(boot);
 })();
 </script>
 </body>

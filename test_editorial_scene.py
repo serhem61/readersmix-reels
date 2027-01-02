@@ -22,7 +22,7 @@ class EditorialSceneTests(unittest.TestCase):
         cfg=fixture()
         beats=director.plan_storyboard(cfg)["beats"]
         self.assertEqual([b.get("scene_design",{}).get("kind") for b in beats],
-                         ["statement","contrast","proportions","sequence","statement",None])
+                         ["illustrated","contrast","proportions","sequence","illustrated",None])
         self.assertEqual(beats[2]["scene_design"]["values"],[20,80])
         self.assertEqual(beats[0]["scene_design"]["illustration"],"workload_question")
         self.assertEqual(beats[3]["scene_design"]["illustration"],"focus_convergence")
@@ -98,7 +98,7 @@ class EditorialSceneTests(unittest.TestCase):
                 page.add_init_script("window.CFG="+json.dumps(cfg,ensure_ascii=False))
                 page.goto((Path(__file__).resolve().parent/"templates/pro.html").as_uri())
                 page.wait_for_function("window.READY===true")
-                for i,kind in enumerate(("statement","contrast","proportions","sequence","statement")):
+                for i,kind in enumerate(("illustrated","contrast","proportions","sequence","illustrated")):
                     page.evaluate("(t)=>setT(t)",i*3+1.5)
                     self.assertEqual(page.locator("#rm-editorial").get_attribute("data-kind"),kind)
                     self.assertEqual(page.locator("#v4-camera").evaluate("e=>getComputedStyle(e).visibility"),"hidden")

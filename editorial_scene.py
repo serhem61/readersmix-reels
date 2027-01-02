@@ -152,11 +152,19 @@ def attach_editorial(cfg,beats):
     if cfg.get("template") != "pro":
         return
     scenes=cfg.get("scenes") or []
+    used_statement = False
     for i,b in enumerate(beats):
         design=plan_editorial(b,scenes[b["scene_index"]],i)
         if design:
             illustration=illustration_for(design,b["text_span"])
             if illustration:
                 design["illustration"]=illustration
+            if design["kind"] == "statement":
+                if illustration:
+                    design["kind"] = "illustrated"
+                elif used_statement or len(b["text_span"].split()) > 6:
+                    continue
+                else:
+                    used_statement = True
             b["scene_design"]=design
             b["sfx"]=b.get("sfx",[])[:1]

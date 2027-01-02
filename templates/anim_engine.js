@@ -1357,9 +1357,19 @@
       if (activeAct && activeAct.expr) pose.expr = activeAct.expr;
       const charSpeaking = isSpeaking && (actName === "talk" || ch.speaks === true || (chars.length === 1 && actName === "idle"));
 
+      const focus = item.sc._canvas_fit === "focus";
+      const boost = focus && (ch.kind !== "bird" || ch.label || chars.length > 1);
+      ctx.save();
+      if (boost) {
+        const scale = chars.length > 1 ? 1.16 : 1.42;
+        ctx.translate(cx, GROUND_Y);
+        ctx.scale(scale,scale);
+        ctx.translate(-cx,-GROUND_Y);
+      }
       drawCharacter(ctx, Object.assign({}, ch, { cx: cx, facing: facing, actorCount: chars.length,
         visualFit:item.sc._canvas_fit,
         actionFromX:activeAct && Number(activeAct.from_x),actionToX:activeAct && Number(activeAct.to_x) }), pose, localT, charSpeaking);
+      ctx.restore();
     }
 
     // 3. Props

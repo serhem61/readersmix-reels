@@ -292,6 +292,15 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
             Layer(id=f"s{idx}_bg", kind="background", z_index=0, x=0.5, y=0.5, scale=1.0),
         ]
         asset_refs: list[str] = []
+        for field in ("photo", "alternate_photo"):
+            photo = beat.get(field)
+            if not photo:
+                continue
+            aid = photo["id"]
+            asset_refs.append(aid)
+            assets[aid] = dict(photo["credit"], id=aid, source_library="job")
+            vis_layers.append(Layer(id=f"s{idx}_{field}", kind="photo", asset_id=aid,
+                                    params={"regional": photo["regional"], "scope": photo.get("scope",""), "fit": "cover"}))
         for p_idx, piece in enumerate(beat.get("collage") or []):
             if not isinstance(piece, dict) or not piece.get("id"):
                 continue
@@ -346,7 +355,7 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                     start=round(b_start, 3),
                     end=round(b_end, 3),
                     role=role,
-                    capability_id="data.collage_cutout" if asset_refs else primary,
+                    capability_id="comp.photo" if beat.get("photo") else "data.collage_cutout" if asset_refs else primary,
                     params={"renderer": intent.get("renderer"), "skills": intent.get("skills", [])}
                            if tools else {},
                     label=visual_goal,

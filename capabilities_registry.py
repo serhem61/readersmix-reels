@@ -40,6 +40,8 @@ class Capability:
 
 
 _CAPABILITIES: tuple[Capability, ...] = (
+    Capability("comp.photo", "compositing", "Licensed editorial photograph",
+               ("photo", "shot_starts"), ("stage",), "templates/v4_world.js", requires_asset=True),
     Capability("cam.detail_focus", "camera", "Follow a foreground cutout on entry",
                ("layers", "camera_keys"), ("transform",), "templates/v4_world.js"),
     Capability("data.geometry_build", "data_explainers", "Expose named solid components",
