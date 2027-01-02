@@ -90,6 +90,19 @@
     return nearby;
   }
 
+  // Keep the phrase stable as the highlight advances. Split a final four
+  // into two pairs so that a reel never ends with an orphaned word.
+  function phraseCaptions(words) {
+    const chunks = [];
+    for (let i = 0; i < words.length;) {
+      const slice = words.slice(i, i + (words.length - i === 4 ? 2 : 3));
+      chunks.push({start: slice[0].start, end: slice[slice.length-1].end,
+        text: slice.map(w => w.text || w.word).join(" "), words: slice});
+      i += slice.length;
+    }
+    return chunks;
+  }
+
   function buildCaptionsFromConfig(cfg, totalDur) {
     if (Array.isArray(cfg.captions) && cfg.captions.length) {
       return cfg.captions.map((c) => {
@@ -104,21 +117,6 @@
           words: wList,
         };
       }).filter((c) => c.text && c.end > c.start);
-    }
-    // Synthesize captions from TTS words or scene narration
-    const ttsWords = wordTimeline(cfg);
-    if (ttsWords.length) {
-      const chunks = [];
-      for (let i = 0; i < ttsWords.length; i += 4) {
-        const slice = ttsWords.slice(i, i + 4);
-        chunks.push({
-          start: Number(slice[0].start || 0),
-          end: Number(slice[slice.length - 1].end || 0),
-          text: slice.map((w) => w.word || w.text || "").join(" ").trim(),
-          words: slice,
-        });
-      }
-      return chunks.filter((c) => c.text);
     }
     const beats = (cfg._v4_storyboard && cfg._v4_storyboard.beats) || [];
     return beats.map((b) => ({
@@ -403,8 +401,8 @@
       beats.length ? Number(beats[beats.length - 1].end || 0) : 0
     );
     const endT = beats.length ? Number(beats[beats.length - 1].start || Math.max(0, totalDur - 2.5)) : Math.max(0, totalDur - 2.5);
-    const captions = buildCaptionsFromConfig(cfg, totalDur);
     const ttsWords = wordTimeline(cfg);
+    const captions = ttsWords.length ? phraseCaptions(ttsWords) : buildCaptionsFromConfig(cfg, totalDur);
     const headlineTimings = beats.map((beat) => headlineTiming(beat, ttsWords));
 
     const stage = document.getElementById("v4-stage");
@@ -677,9 +675,7 @@
       kineticEl.style.transform = `translate3d(0, ${kY.toFixed(1)}px, 0)`;
 
       // 4. Clean Word-Synced Bottom Captions
-      const word = photo && ttsWords[spokenIndex(ttsWords, t, 0)];
-      const activeCap = word ? {text:word.text || word.word, words:[word]} :
-        photo && ttsWords.length ? null : captions[spokenIndex(captions, t, 0.04)];
+      const activeCap = captions[spokenIndex(captions, t, 0.04)];
       // Do not display a stale caption during genuine gaps in speech.
       if (activeCap && activeCap.text) {
         captionPill.style.visibility = "visible";

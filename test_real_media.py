@@ -123,8 +123,31 @@ class RealMedia(unittest.TestCase):
         self.assertTrue(visual_preflight.eligible_canvas(
             dict(_use_animation=True, animation=dict(characters=[dict(kind="man",label="مسافر")]))))
 
+    def test_duplicate_payload_and_reused_source(self):
+        cfg = plan()
+        copies = [candidate(0), candidate(1), dict(candidate(2), foreign_landing_url=candidate(0)["foreign_landing_url"])]
+        image = Image.new("RGB", (1500,1100), "olive")
+        with tempfile.TemporaryDirectory() as folder, patch("media._get_photo", return_value=(image,"a"*64)), \
+                patch("media._photo_search", return_value=copies):
+            media.plan_photographs(cfg, Path(folder))
+            beats = cfg["_v4_storyboard"]["beats"]
+            self.assertEqual(sum("photo" in beat for beat in beats), 1)
+            self.assertFalse(qc.release_blockers(qc.photo_checks(cfg)))
+            beats[1]["art_direction"]["shot_assets"] = ["b"*64, "a"*64]
+            self.assertIn("photo reuse across scenes", qc.release_blockers(qc.photo_checks(cfg)))
+
+    def test_queries_follow_spoken_subject(self):
+        def query(text):
+            return media._scene_queries({"text_span":text}, {"image_queries":["same topic"]},
+                                        "Town","Region","Country")[0]
+        self.assertIn("oasis", query("واحة النخيل"))
+        self.assertIn("mountains", query("بين الجبال"))
+        self.assertIn("bridge", query("الجسر الروماني"))
+
     def test_licensed_images_on_pro_stage(self):
         cfg = plan()
+        cfg["_tts"]["words"] = [dict(text=w, start=i*.5, end=(i+1)*.5)
+                                 for i,w in enumerate("هنا تظهر قلاع عريقة على شاطئ البحر".split())]
         def fetch(url):
             return Image.new("RGB",(1500,1100),"olive"), hashlib.sha256(url.encode()).hexdigest()
         with tempfile.TemporaryDirectory() as folder, patch("media._get_photo",side_effect=fetch), \
@@ -154,6 +177,15 @@ class RealMedia(unittest.TestCase):
                         if t==0:
                             self.assertEqual(pg.locator(".v4-cword.active").text_content(),"هنا")
                     self.assertEqual(pg.locator("#v4-stage").get_attribute("data-detail"),"1")
+                    for t, count, spoken in [(1.6,2,"عريقة"), (3.1,2,"البحر"), (.6,3,"تظهر")]:
+                        pg.evaluate("t=>setT(t)", t)
+                        words = pg.locator(".v4-cword")
+                        self.assertEqual(words.count(), count)
+                        self.assertEqual(pg.locator(".v4-cword.active").text_content(),spoken)
+                        self.assertEqual(words.first.evaluate("e=>getComputedStyle(e).direction"),"rtl")
+                        self.assertEqual(pg.locator(".v4-cword.active").evaluate("e=>getComputedStyle(e).color"),"rgb(127, 227, 90)")
+                        rects = [w.bounding_box() for w in words.all()]
+                        self.assertTrue(all(b["x"]+b["width"] <= a["x"]+.1 for a,b in zip(rects,rects[1:])))
                     self.assertFalse(errors)
                 finally:
                     b.close()

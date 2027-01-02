@@ -306,8 +306,32 @@ def production_checks(frames_gray, cfg, layout_data=None, fps=5):
                                    ("unsupported on-screen quantities", unsupported))]
 
 
+def photo_checks(cfg):
+    owners, repeats = {}, []
+    for index, beat in enumerate(cfg.get("_v4_storyboard", {}).get("beats", [])):
+        scene = beat.get("scene_index", index)
+        shots = set(beat.get("art_direction", {}).get("shot_assets", []))
+        digests = {}
+        for field in ("photo", "alternate_photo"):
+            photo = beat.get(field) or {}
+            if photo.get("id"):
+                digests[photo["id"]] = photo.get("credit", {}).get("sha256") or photo["id"]
+        for shot in shots or digests:
+            digest = digests.get(shot, shot)
+            previous = owners.setdefault(digest, scene)
+            if previous != scene:
+                repeats.append(f"{digest[:12]} in scenes {previous} and {scene}")
+    checks = [("photo reuse across scenes", "FAIL" if repeats else "PASS",
+               ", ".join(repeats) or "clear")] if owners else []
+    if cfg.get("place_query") and cfg.get("_photo_requests", 0) >= 3:
+        count = len(owners.keys() & cfg.get("_job_photos", {}).keys())
+        checks.append(("distinct geographic photographs", "PASS" if count >= 3 else "FAIL",
+                       f"{count} unique photos, minimum 3"))
+    return checks
+
+
 def release_blockers(results, factual=False):
-    checks = {"repeated statement walls", "blank frame samples", "frozen intervals", "adjacent direction repeats",
+    checks = {"photo reuse across scenes", "repeated statement walls", "blank frame samples", "frozen intervals", "adjacent direction repeats",
               "unsupported on-screen quantities", "all text inside safe area",
               "text inside 1080x1920 canvas", "captions inside safe area"}
     if factual:
@@ -325,11 +349,7 @@ def check(p, cfg, layout_data=None):
     ok = lambda n, c, d: res.append((n, "PASS" if c else "FAIL", d))
     wn = lambda n, c, d: res.append((n, "PASS" if c else "WARN", d))
 
-    if cfg.get("place_query") and cfg.get("_photo_requests", 0) >= 3:
-        photos = {shot for beat in cfg["_v4_storyboard"]["beats"]
-                  for shot in beat.get("art_direction", {}).get("shot_assets", [])
-                  if shot in cfg.get("_job_photos", {})}
-        ok("distinct geographic photographs", len(photos) >= 3, f"{len(photos)} unique photos, minimum 3")
+    res.extend(photo_checks(cfg))
 
     ok(
         "format",
