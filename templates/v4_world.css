@@ -420,6 +420,7 @@ body[data-style="animated_characters"] #v4-camera { display: none; }
   mask-image:linear-gradient(transparent,black 14%,black 92%,transparent);
   pointer-events:none;
 }
+.paper-world[data-art] [data-mask]:not([data-mask="alpha"]) img.toned,
 .paper-world[data-art="archival_collage"] [data-mask]:not([data-mask="alpha"]) img,
 .paper-world[data-art] [data-mask="print"]:not([data-mask="alpha"]) img {
   filter:none;

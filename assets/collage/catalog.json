@@ -419,6 +419,7 @@
     "height": 1411
   },
   "cutouts/editorial/hubble_deep_field.jpg": {
+    "motion": "panorama",
     "source": "https://raw.githubusercontent.com/scikit-image/scikit-image/441fe68b95a86d4ae2a351311a0c39a4232b6521/skimage/data/hubble_deep_field.jpg",
     "creator": "NASA, ESA, G. Illingworth, D. Magee, P. Oesch, R. Bouwens and the HUDF09 Team",
     "license": "Public Domain",

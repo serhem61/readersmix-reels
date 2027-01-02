@@ -308,8 +308,10 @@ def from_reel_config(cfg: dict[str, Any], *, project_id: str | None = None) -> P
                 params=dict(layer),
                 shadow=0.9,
                 asset_id=aid,
-                keyframes=[Keyframe(t=t, prop="scale", value=v, easing="cubic_out")
-                           for t, v in layer["keys"]] if layer else [
+                keyframes=([Keyframe(t=t, prop="scale", value=v, easing="cubic_out")
+                            for t, v in layer["keys"]] +
+                           [Keyframe(t=t, prop="pan_x_px", value=v, easing="linear")
+                            for t, v in layer.get("pan", [])]) if layer else [
                     Keyframe(t=at, prop="scale", value=0.88, easing="back_out"),
                     Keyframe(t=min(b_end, at + 0.34), prop="scale", value=float(piece.get("scale", 1.0)), easing="cubic_out"),
                 ],

@@ -130,9 +130,10 @@ def _frame_plan(beat, ad, entries):
     photo = beat["collage"][0]["id"].startswith(("photos/", "cutouts/editorial/"))
     style = ad["style"]
     centered = ad["layout"] in ("hero_center", "depth_orbit")
-    field = beat["collage"][0]["id"].endswith("/hubble_deep_field.jpg")
-    zoom = (1, 1) if field else {"pull_out": (1.055, 1), "push_in": (1, 1.055)}.get(move, (1, 1))
-    pan = 0 if field else {"pan_rtl": 32, "parallax_drift": 18}.get(move, 0)
+    # Dense photographs use one integer pan, avoiding two nested resamplings.
+    panorama = entries.get(beat["collage"][0]["id"], {}).get("motion") == "panorama"
+    zoom = (1, 1) if panorama else {"pull_out": (1.055, 1), "push_in": (1, 1.055)}.get(move, (1, 1))
+    pan = 0 if panorama else {"pan_rtl": 32, "parallax_drift": 18}.get(move, 0)
     ad["camera_keys"] = [[start, -pan, zoom[0]], [end, pan, zoom[1]]]
     ad["heading"] = {"align": "center" if centered else "right",
                      "top": 316 if centered else 338}
@@ -147,9 +148,13 @@ def _frame_plan(beat, ad, entries):
         y = 194 if i else (58 if portrait else 36 if photo else 14)
         turn = -12 if i else (0 if photo or centered else 7)
         depth = 1.2 if i else .65
+        if panorama and not i:
+            ad["layers"].append(dict(width=size, x=0, y=-20, rotation=0, depth=depth,
+                mask="panorama", keys=[[start, 1.0], [end, 1.0]], pan=[[start, 42], [end, -42]]))
+            continue
         ad["layers"].append(dict(width=size, x=x, y=y, rotation=turn, depth=depth,
             mask="print" if engraving else "portrait" if portrait and photo and not i else
-                 "panorama" if field and not i else "orbit" if photo and style == "clean_explainer" and not i else
+                 "orbit" if photo and style == "clean_explainer" and not i else
                  "paper" if photo and not i else "alpha",
             keys=[[at, .74 if i else .96], [round(min(end, at+.34), 3), 1.0]]))
 

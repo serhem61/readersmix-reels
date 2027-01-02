@@ -74,6 +74,7 @@
     if (!ctx || !("filter" in ctx)) return img;
     if (photo) {
       ctx.imageSmoothingQuality = "high";
+      ctx.filter = "grayscale(1) contrast(1.1)";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     } else {
       ctx.filter = "grayscale(1) contrast(1.16) drop-shadow(4px 0 #EAF3E6) " +
@@ -87,7 +88,7 @@
     print.src = URL.createObjectURL(blob);
     try { await print.decode(); }
     catch (err) { URL.revokeObjectURL(print.src); throw err; }
-    if (!photo) print.className = "printed";
+    print.className = photo ? "toned" : "printed";
     return print;
   }
 
@@ -170,7 +171,9 @@
         const [[at, from], [end, to]] = layer.keys;
         const u = clamp((t-at)/Math.max(.001,end-at));
         const scale = from+(to-from)*(1-(1-u)**3);
-        const x = Math.round(layer.x + layer.depth * (travel-.5) * (i ? -58 : 26));
+        const x = Math.round(layer.pan
+          ? layer.pan[0][1] + (layer.pan[1][1]-layer.pan[0][1])*u
+          : layer.x + layer.depth * (travel-.5) * (i ? -58 : 26));
         const y = layer.y + (i ? 48*(1-u) : 0);
         if (i) node.firstElementChild.style.animationDelay = (-340*u) + "ms";
         node.style.opacity = i ? clamp((t-at)/.08) : 1;

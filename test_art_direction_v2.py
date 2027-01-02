@@ -49,3 +49,18 @@ class ArtDirectionTests(unittest.TestCase):
             for i, text in enumerate(("صاروخ في السماء", "ينطلق الصاروخ"))])
         director.plan_storyboard(cfg)
         self.assertEqual(cfg["_v4_storyboard"]["beats"][1]["art_direction"]["transition"], "match_cut")
+
+    def test_panorama_motion_comes_from_catalog_and_is_exported(self):
+        from unittest.mock import patch
+
+        entries = collage.catalog()
+        entries["photos/rocket.jpg"]["motion"] = "panorama"
+        with patch("collage.catalog", return_value=entries):
+            cfg = sample("صاروخ في المدار")
+            scene = production_model.from_reel_config(cfg).scenes[0]
+        layer = scene.tracks[0].clips[0].layers[1]
+        self.assertEqual(layer.mask, "panorama")
+        self.assertEqual(scene.camera["zoom_start"], scene.camera["zoom_end"])
+        keys = [k for k in layer.keyframes if k.prop == "pan_x_px"]
+        self.assertEqual([k.t for k in keys], [scene.start, scene.end])
+        self.assertGreater(keys[0].value, keys[-1].value)
