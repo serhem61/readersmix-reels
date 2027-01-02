@@ -1,7 +1,9 @@
-"""Unit tests for Readers Mix visual style packs, auto-selection, randomness, validation, and writer integration."""
+"""Legacy Android style compatibility and V2 production routing."""
+import copy
 import shutil
 import unittest
 
+import director
 import media
 import styles
 import validate
@@ -9,67 +11,46 @@ import writer
 from PIL import Image
 
 
-class TestStylePacks(unittest.TestCase):
-    def test_at_least_six_distinct_style_packs(self):
-        self.assertGreaterEqual(len(styles.STYLE_PACKS), 6)
-        self.assertEqual(len(styles.STYLE_ORDER), len(styles.STYLE_PACKS))
-        display_fonts = {p["display_font"] for p in styles.STYLE_PACKS.values()}
-        bgs = {p["bg"] for p in styles.STYLE_PACKS.values()}
-        hooks = {p["hook_variant"] for p in styles.STYLE_PACKS.values()}
-        ctas = {p["cta_variant"] for p in styles.STYLE_PACKS.values()}
-        self.assertEqual(len(display_fonts), len(styles.STYLE_PACKS))
-        # Brand lock: every style shares the same brand background (variation is design, not hue)
-        self.assertEqual(bgs, {styles.BRAND_COLORS["bg_deep"]})
-        self.assertEqual(len(hooks), len(styles.STYLE_PACKS))
-        self.assertEqual(len(ctas), len(styles.STYLE_PACKS))
-        for sid, pack in styles.STYLE_PACKS.items():
-            self.assertIn(pack["suggested_music"], validate.MUSIC_MODES)
-            self.assertTrue(pack["name_ar"].strip())
-            self.assertEqual([a["accent"] for a in pack["accents"]], [styles.BRAND_COLORS["green"]])
-            self.assertGreaterEqual(len(pack["scene_layouts"]), 3)
+class TestUnifiedDirection(unittest.TestCase):
+    def test_android_values_cannot_select_a_pack(self):
+        self.assertEqual(len(styles.LEGACY_STYLE_IDS), 7)
+        self.assertEqual(styles.VALID_STYLES, {"auto"})
+        for value in styles.STYLE_ALIASES | {None, "bold-kinetic"}:
+            self.assertEqual(styles.normalize_style(value), "auto", value)
+        self.assertFalse(hasattr(styles, "STYLE_PACKS"))
+        self.assertFalse(hasattr(styles, "select_style"))
 
-    def test_normalize_style_aliases(self):
-        self.assertEqual(styles.normalize_style(None), "auto")
-        self.assertEqual(styles.normalize_style("تلقائي"), "auto")
-        self.assertEqual(styles.normalize_style("سينمائي داكن"), "cinematic_dark")
-        self.assertEqual(styles.normalize_style("bold-kinetic"), "bold_kinetic")
-        self.assertEqual(styles.normalize_style("تحريري هادئ"), "minimal_editorial")
-        self.assertEqual(styles.normalize_style("قصصي مقسّم"), "split_story")
-        self.assertEqual(styles.normalize_style("بطاقات ودفتر"), "notebook_card")
-        self.assertEqual(styles.normalize_style("أخبار وتقنية"), "news_tech")
+    def test_writer_never_requests_a_legacy_template(self):
+        for sid in styles.LEGACY_STYLE_IDS:
+            self.assertNotIn(sid, writer.SYSTEM_PROMPT)
+            prompt = writer.build_user_prompt("الفضاء", "auto", "short", style=sid)
+            self.assertEqual(prompt, writer.build_user_prompt("الفضاء", "auto", "short"))
 
-    def test_auto_select_style_by_topic_and_goal(self):
-        self.assertEqual(
-            styles.select_style(topic="أسرار علم النفس والفراسة الغامضة", goal="auto"),
-            "cinematic_dark",
-        )
-        self.assertEqual(
-            styles.select_style(topic="5 نصائح وعادات لرفع الإنتاجية والانضباط", goal="tips"),
-            "bold_kinetic",
-        )
-        self.assertEqual(
-            styles.select_style(topic="ملخص كتاب وحكمة فلسفية في الهدوء", goal="book"),
-            "minimal_editorial",
-        )
-        self.assertEqual(
-            styles.select_style(topic="مقارنة: الفرق بين الناجح والفاشل قبل وبعد", goal="comparison"),
-            "split_story",
-        )
-        self.assertEqual(
-            styles.select_style(topic="كيف تتعلم وتذاكر أي مهارة بملخص منظم", goal="educational"),
-            "notebook_card",
-        )
-        self.assertEqual(
-            styles.select_style(topic="خرافة الذكاء الاصطناعي ومستقبل التقنية", goal="myth"),
-            "news_tech",
-        )
-        # Explicit request overrides auto heuristics
-        self.assertEqual(
-            styles.select_style(topic="أسرار علم النفس", requested="minimal_editorial"),
-            "minimal_editorial",
-        )
+    def test_all_android_overrides_produce_the_same_semantic_plan(self):
+        base = {"name": "compat", "template": "pro", "dur": 12, "music": "none",
+                "scenes": [{"type": "image" if i < 3 else "cta", "narr": text,
+                            "start": i*3, "end": (i+1)*3}
+                           for i, text in enumerate(("هل تتذكر ما تقرأ؟", "البندول يتأرجح",
+                                                     "العصفور يطير", "تابعنا"))]}
+        plans = []
+        for sid in ("auto", *styles.LEGACY_STYLE_IDS):
+            with self.subTest(sid=sid):
+                cfg = dict(copy.deepcopy(base), style=sid, requested_style=sid,
+                           resolved_style=sid, _style_pack={"id":sid})
+                self.assertFalse(validate.validate_config(cfg)[0])
+                st = styles.resolve_style_runtime(cfg)
+                self.assertEqual([cfg[k] for k in ("style","requested_style","resolved_style")], ["auto"]*3)
+                self.assertNotIn("_style_pack", cfg)
+                self.assertEqual(st["id"], "auto")
+                self.assertEqual(cfg["music"], "none")
+                beats = director.plan_storyboard(cfg)["beats"]
+                self.assertEqual([b["teaching_intent"]["renderer"] for b in beats[:3]],
+                                 ["collage", "svg_composer", "canvas"])
+                plans.append(beats)
+        for beats in plans[1:]:
+            self.assertEqual(beats, plans[0])
 
-    def test_controlled_randomness_and_scene_layout_variation(self):
+    def test_semantic_layout_variation(self):
         base_scenes = [
             {"type": "hook", "title": "عنوان", "narr": "نص"},
             {"type": "image", "title": "مشهد 1", "narr": "نص"},
@@ -90,17 +71,6 @@ class TestStylePacks(unittest.TestCase):
         layouts = st_a["scene_layouts"]
         for i in range(1, len(layouts)):
             self.assertNotEqual(layouts[i], layouts[i - 1])
-
-        # Brand lock: accent never varies; design variation (caption anim / transitions) still does
-        seen_accents, seen_caps, seen_trs = set(), set(), set()
-        for k in range(12):
-            cfg_k = {"name": f"r-{k}", "template": "pro", "style": "bold_kinetic", "style_seed": f"seed-{k}", "scenes": [dict(s) for s in base_scenes]}
-            st_k = styles.resolve_style_runtime(cfg_k, download_fonts=False)
-            seen_accents.add(st_k["accent"])
-            seen_caps.add(st_k["caption_anim"])
-            seen_trs.add(tuple(st_k["transitions"]))
-        self.assertEqual(seen_accents, {"#7FE35A"})
-        self.assertGreaterEqual(len(seen_caps) + len(seen_trs), 3)
 
     def test_validate_config_accepts_valid_and_rejects_invalid_style(self):
         good_cfg = {
@@ -130,14 +100,14 @@ class TestStylePacks(unittest.TestCase):
                 {"type": "cta", "title": "ما رأيك؟", "highlight": "رأيك", "cta_text": "تابعنا", "narr": "تابع ريدرز ميكس"},
             ],
         }
-        # Auto selects news_tech and pairs music="auto" -> tension
+        # Automatic audio follows the goal independently of the old visual setting.
         cfg_auto = writer.normalize_config(
             raw, topic="خرافة الذكاء الاصطناعي", job_id="t1", voice="pro", music="auto", style="auto", goal="myth"
         )
-        self.assertEqual(cfg_auto["style"], "news_tech")
+        self.assertEqual(cfg_auto["style"], "auto")
         self.assertEqual(cfg_auto["music"], "tension")
 
-        # Explicit style overrides LLM & heuristic
+        # Even conflicting legacy inputs are routed to the same director.
         cfg_exp = writer.normalize_config(
             dict(raw, style="bold_kinetic"),
             topic="خرافة الذكاء الاصطناعي",
@@ -147,24 +117,20 @@ class TestStylePacks(unittest.TestCase):
             style="minimal_editorial",
             goal="myth",
         )
-        self.assertEqual(cfg_exp["style"], "minimal_editorial")
-        self.assertEqual(cfg_exp["music"], "ambient")
+        self.assertEqual(cfg_exp["style"], "auto")
+        self.assertEqual(cfg_exp["music"], cfg_auto["music"])
 
     def test_media_grade_profiles_all_styles(self):
         im = Image.new("RGB", (400, 400), (110, 130, 145))
-        for sid, pack in styles.STYLE_PACKS.items():
+        for sid in styles.LEGACY_STYLE_IDS:
+            pack = styles.resolve_style_runtime({"style":sid, "scenes":[]})
             graded = media._grade_image(im, target_w=120, target_h=213, seed_text=sid, grade_mode=pack["media_grade"])
             self.assertEqual(graded.size, (120, 213))
 
 
     def test_animated_characters_style_and_fallback(self):
-        self.assertIn("animated_characters", styles.STYLE_PACKS)
-        self.assertEqual(styles.normalize_style("رسوم متحركة"), "animated_characters")
-        self.assertEqual(styles.normalize_style("cartoon"), "animated_characters")
-        self.assertEqual(
-            styles.select_style(topic="أنا وأهدافي في بداية كل سنة موقف مضحك", goal="auto"),
-            "animated_characters",
-        )
+        self.assertEqual(styles.normalize_style("رسوم متحركة"), "auto")
+        self.assertEqual(styles.normalize_style("cartoon"), "auto")
         # Missing/malformed animation falls back to a valid animated mini-scene
         fb = styles.normalize_scene_animation({"type": "hook", "title": "تجربة"}, scene_idx=0)
         self.assertIn(fb["bg"], styles.VALID_ANIM_BGS)
@@ -193,12 +159,12 @@ class TestStylePacks(unittest.TestCase):
 
 
     def test_brand_palette_locked_for_all_seven_styles(self):
-        self.assertEqual(len(styles.STYLE_PACKS), 7)
+        self.assertEqual(len(styles.LEGACY_STYLE_IDS), 7)
         self.assertEqual(styles.BRAND_COLORS["green"], "#7FE35A")
         self.assertEqual(styles.BRAND_COLORS["bg_deep"], "#050805")
         self.assertEqual(styles.BRAND_COLORS["bg_mid"], "#0B1A0E")
         self.assertEqual(styles.BRAND_COLORS["chalk"], "#EAF3E6")
-        for sid in styles.STYLE_ORDER:
+        for sid in styles.LEGACY_STYLE_IDS:
             cfg = {"name": "brand-" + sid, "template": "pro", "style": sid, "style_seed": "x",
                    "scenes": [{"type": "hook", "title": "عنوان", "narr": "نص"}]}
             st = styles.resolve_style_runtime(cfg, download_fonts=False)
@@ -287,7 +253,8 @@ class TestStylePacks(unittest.TestCase):
             {"type": "image", "title": "فكرة", "narr": "فكرة", "animation": {"bg": "room", "characters": [{"id": "c1", "kind": "mascot"}, {"id": "c2", "kind": "cat"}]}},
         ]}
         styles.resolve_style_runtime(anim, download_fonts=False)
-        for sc in anim["scenes"]:
+        self.assertNotIn("animation", anim["scenes"][0])
+        for sc in anim["scenes"][1:]:
             kinds = [c["kind"] for c in sc["animation"]["characters"]]
             self.assertNotIn("mascot", kinds)
         self.assertIn("cat", [c["kind"] for c in anim["scenes"][1]["animation"]["characters"]])

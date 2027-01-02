@@ -283,8 +283,6 @@ html, body {
   height: 1920px;
   z-index: 15;
 }
-body[data-style="animated_characters"] #anim-canvas { display: block; }
-body[data-style="animated_characters"] #v4-camera { display: none; }
 
 /* Non-destructive masks on pinned photographic originals. */
 .paper-cutout[data-piece^="cutouts/editorial/"] {

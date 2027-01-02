@@ -42,7 +42,7 @@ class CreativeBrainTests(unittest.TestCase):
             self.assertEqual(b["teaching_intent"]["end"],b["end"])
         cfg["style"]="cinematic_dark"
         styles.resolve_style_runtime(cfg,download_fonts=False)
-        self.assertFalse(scenes[0]["_use_animation"])
+        self.assertEqual([s["_use_animation"] for s in scenes], [True, False, False])
 
     def test_bird_flight_landing_and_measured_foreground(self):
         from playwright.sync_api import sync_playwright

@@ -198,7 +198,7 @@ def select_composition(text: str, role: str, duration: float) -> str | None:
     evidence = tokens.intersection({"توثق", "توثيق", "تسجل", "تروي", "تسرد", "document", "record"})
     if history and documents and evidence:
         return "historical_records"
-    if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","swing","swings","oscillates"}:
+    if tokens & {"بندول","pendulum"} and tokens & {"يتارجح","تارجح","تذبذب","يتذبذب","حركه","swing","swings","oscillates","motion"}:
         return "pendulum_motion"
     if tokens & {"مكعب","cube"} and tokens & {"يدور","دوران","rotate","rotates","rotation"}:
         return "cube_rotation"

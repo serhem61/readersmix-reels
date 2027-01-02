@@ -128,7 +128,7 @@ def plan_collage(cfg, beats):
     from editorial_scene import SPECIAL, physical_demonstration
     from timeline_audit import timeline_words
 
-    if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
+    if cfg.get("template") != "pro":
         return
     entries = collage.catalog()
     words = timeline_words(cfg.get("_tts"))
@@ -217,7 +217,7 @@ def plan_collage(cfg, beats):
 # override the topic without changing the user's explicit renderer.
 _ART_DOMAINS = {
     "archival_collage": "تاريخ تاريخيه تاريخي حضاره حضارات ثقافه تراث قديم قديمه قرون قرن ملوك مجتمع قصه مصر نيل اثار امبراطوريه ارشيف history heritage culture",
-    "clean_explainer": "تقنيه ذكاء اصطناعي علم علوم فضاء مجرات كوكب صاروخ مجره علميه فيزياء احياء ذره مجهر خليه حاسوب طاقه تلسكوب شبكيه تجارب science technology space",
+    "clean_explainer": "تقنيه ذكاء اصطناعي علم علوم فضاء مجرات كوكب صاروخ مجره علميه فيزياء بندول تذبذب جاذبيه مكعب هندسه احياء ذره مجهر خليه حاسوب طاقه تلسكوب شبكيه تجارب science technology space",
     "editorial_light": "قراءه قرات كتاب كتب تقرا اقرا ذاكره تذكر تتذكر تطوير نفسيه نفس عادات عاده تعلم تركيز فكره افكار عاطفه تامل reading learning",
     "bold_poster": "حقيقه حقائق مقوله اقتباس حكمه سر سريع نصيحه quote fact",
 }
@@ -225,7 +225,7 @@ _ART_DOMAINS = {
 
 def route_art(cfg, beats):
 
-    if cfg.get("template") != "pro" or cfg.get("requested_style", cfg.get("style", "auto")) != "auto":
+    if cfg.get("template") != "pro":
         return None
     domains = {name: set(words.split()) for name, words in _ART_DOMAINS.items()}
 

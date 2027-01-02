@@ -26,7 +26,7 @@
     <div id="v4-slot-curr" class="v4-metaphor-slot"></div>
   </div>
 
-  <!-- Optional animated_characters 2D canvas mode (kept intact, zero mascot) -->
+  <!-- Per-scene canvas layer -->
   <canvas id="anim-canvas" width="1080" height="1920"></canvas>
 
   <!-- Layer 2: Foreground atmospheric bokeh + vignette (1.45x parallax) -->
@@ -68,15 +68,14 @@
 (function () {
   "use strict";
   const CFG = window.CFG || { scenes: [] };
-  const styleId = (CFG.resolved_style || (CFG._style_pack && CFG._style_pack.id) || CFG.style || "dark_cinematic");
-  document.body.setAttribute("data-style", styleId);
+  document.body.setAttribute("data-style", "auto");
   document.body.setAttribute("data-engine", "v4");
 
   function boot() {
     const world = window.V4World.initWorld(CFG);
 
-    // Preserve animated_characters canvas rendering cleanly without any mascot
-    if (window.AnimEngine && (styleId === "animated_characters" || (CFG.scenes || []).some(s => s._use_animation === true))) {
+    // The director opts individual beats into canvas.
+    if (window.AnimEngine && (CFG.scenes || []).some(s => s._use_animation === true)) {
       const animCanvas = document.getElementById("anim-canvas");
       const animCtx = animCanvas ? animCanvas.getContext("2d") : null;
       const baseSetT = window.setT;
@@ -104,8 +103,7 @@
         const tc = Math.max(0, Math.min(world.totalDur, Number(t) || 0));
         const sc = scenes.find((s, i) => tc >= Number(s.start || 0) &&
           (tc < Number(s.end || world.totalDur) || i === scenes.length - 1));
-        const hasAnimation = sc && sc._use_animation !== false &&
-          (sc._use_animation === true || styleId === "animated_characters") &&
+        const hasAnimation = sc && sc._use_animation === true &&
           sc.animation && Array.isArray(sc.animation.characters) &&
           sc.animation.characters.length > 0;
         // Keep the semantic renderer as a safe fallback for missing/invalid animation.

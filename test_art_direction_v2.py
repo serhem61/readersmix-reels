@@ -32,7 +32,7 @@ class ArtDirectionTests(unittest.TestCase):
         for line in ("البندول يتأرجح", "رائد في التجارة", "بدون كتب"):
             self.assertFalse(collage.payload(sample(line)))
         cfg = sample("نقرأ الكتاب", "cinematic_dark")
-        self.assertIsNone(cfg["_v4_storyboard"]["visual_style"])
+        self.assertEqual(cfg["_v4_storyboard"]["visual_style"], "editorial_light")
 
     def test_arabic_punctuation_preserves_match_and_spoken_cue(self):
         cfg = sample("هل تتذكر ما تقرأ؟")
@@ -49,6 +49,14 @@ class ArtDirectionTests(unittest.TestCase):
             for i, text in enumerate(("صاروخ في السماء", "ينطلق الصاروخ"))])
         director.plan_storyboard(cfg)
         self.assertEqual(cfg["_v4_storyboard"]["beats"][1]["art_direction"]["transition"], "match_cut")
+
+    def test_legacy_style_preserves_physical_motion(self):
+        for text in ("يتذبذب البندول", "حركة البندول"):
+            beat = sample(text, "notebook_card")["_v4_storyboard"]["beats"][0]
+            self.assertEqual(beat["visual_style"], "clean_explainer")
+            self.assertEqual(beat["composition_id"], "pendulum_motion")
+        negative = sample("لا يتذبذب البندول")["_v4_storyboard"]["beats"][0]
+        self.assertNotEqual(negative["composition_id"], "pendulum_motion")
 
     def test_panorama_motion_comes_from_catalog_and_is_exported(self):
         from unittest.mock import patch

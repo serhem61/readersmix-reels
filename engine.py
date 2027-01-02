@@ -287,7 +287,7 @@ def render(cfg, out, workers=None):
             step = max(1, int(round(0.5 * cap_fps)))
             for fi in range(0, int(round(cfg["endT"] * cap_fps)), step):
                 sample_frames.add(fi)
-            if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+            if cfg.get("template") == "pro":
                 # Include the closing CTA and the final frame in the v3 safe-area checks.
                 sample_frames.update(range(0, total_frames, step))
                 sample_frames.add(total_frames - 1)
@@ -317,7 +317,7 @@ def render(cfg, out, workers=None):
         step = max(1, int(round(0.5 * cap_fps)))
         for fi in range(0, int(round(end_t * cap_fps)), step):
             sample_frames.add(fi)
-        if cfg.get("template") == "pro" and cfg.get("resolved_style") != "animated_characters":
+        if cfg.get("template") == "pro":
             # Include the closing CTA and the final frame in the v3 safe-area checks.
             sample_frames.update(range(0, total_frames, step))
             sample_frames.add(total_frames - 1)

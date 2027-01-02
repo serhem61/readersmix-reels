@@ -48,8 +48,9 @@ class CollageTests(unittest.TestCase):
             media.write_attribution(cfg["_attributions"], path)
             for phrase in ("Rachel Michetti", "Microsoft Corporation", "Daniel Eden", "zoomIn.css"):
                 self.assertIn(phrase, path.read_text())
-        for case in (sample(style="cinematic_dark"), sample("الهاتف يشتت قراءة الكتاب"),
-                     sample("بدون قهوة"), sample("فكرة", "animated_characters")):
+        self.assertEqual(collage.payload(sample(style="cinematic_dark")), collage.payload(cfg))
+        self.assertIn("cutouts/light-bulb.png", collage.payload(sample("فكرة", "animated_characters")))
+        for case in (sample("الهاتف يشتت قراءة الكتاب"), sample("بدون قهوة")):
             self.assertFalse(collage.payload(case))
         with patch.object(collage, "load", side_effect=OSError):
             self.assertFalse(collage.payload(sample()))
