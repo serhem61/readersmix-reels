@@ -113,6 +113,8 @@ class RealMedia(unittest.TestCase):
         self.assertFalse(cfg.get("_job_photos"))
         failed = [("frame visually filled","FAIL","23.8%")]
         self.assertTrue(qc.release_blockers(failed, factual=True))
+        checks = [("frame visually filled","PASS","50%"), ("distinct geographic photographs","FAIL","1")]
+        self.assertEqual(qc.release_blockers(checks, factual=True), ["distinct geographic photographs"])
         self.assertFalse(qc.release_blockers(failed, factual=False))
         results = qc.evaluate_layout_qc({"samples": [{"t":0, "stage_coverage":.35}]})
         coverage = next(check for check in results if check[0]=="frame visually filled")

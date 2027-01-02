@@ -313,7 +313,7 @@ def release_blockers(results, factual=False):
     if factual:
         if not any(name == "frame visually filled" for name, _, _ in results):
             return ["missing frame coverage"]
-        checks.add("frame visually filled")
+        checks.update({"frame visually filled", "distinct geographic photographs"})
     return [name for name, status, _ in results if status == "FAIL" and name in checks]
 
 
@@ -324,6 +324,12 @@ def check(p, cfg, layout_data=None):
     res = []
     ok = lambda n, c, d: res.append((n, "PASS" if c else "FAIL", d))
     wn = lambda n, c, d: res.append((n, "PASS" if c else "WARN", d))
+
+    if cfg.get("place_query") and cfg.get("_photo_requests", 0) >= 3:
+        photos = {shot for beat in cfg["_v4_storyboard"]["beats"]
+                  for shot in beat.get("art_direction", {}).get("shot_assets", [])
+                  if shot in cfg.get("_job_photos", {})}
+        ok("distinct geographic photographs", len(photos) >= 3, f"{len(photos)} unique photos, minimum 3")
 
     ok(
         "format",

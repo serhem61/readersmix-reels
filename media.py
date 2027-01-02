@@ -239,12 +239,13 @@ def _download_image(url):
     return im
 
 
-def _search_openverse(query):
+def _search_openverse(query, *, page=1):
     params = urllib.parse.urlencode({
         "q": query,
         "license": "cc0,by,pdm",
         "category": "photograph",
         "page_size": 20,
+        "page": page,
     })
     url = f"https://api.openverse.org/v1/images/?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -694,10 +695,10 @@ def _terms(text):
 _SUBJECTS = {
     "bridge": "bridge bridges pont viaduct viaduc جسر جسور",
     "canyon": "gorge gorges canyon ravine valley cliff cliffs vallée vallee وادي مضيق",
-    "mountains": "mountain mountains montagne montagnes massif rock rocky rocks rochers جبل جبال",
+    "mountains": "mountain mountains montagne montagnes massif rock rocky rocks rochers mountainrange peaks cliffs hills mont monts جبل جبال",
     "oasis": "oasis oases palm palms palmier palmiers palmeraie نخيل واحة",
     "river": "river stream oued wadi rivière riviere نهر",
-    "desert": "desert désert sahara dunes sand صحراء",
+    "desert": "desert désert sahara saharan dunes dune erg sand صحراء",
     "ruins": "ruins ruines archaeological archaeology آثار",
     "coast": "coast coastal beach shore plage ساحل",
     "forest": "forest woods forêt غابة",
@@ -736,6 +737,8 @@ def _photo_choices(queries, results, place, region, country=""):
             local = bool(_terms(place) and _terms(place) <= words and not c.get("nearby"))
             regional = bool(c.get("nearby") or _terms(region) and _terms(region) <= words)
             national = bool(_terms(country) and _terms(country) <= words)
+            if country.endswith("a") and not national:
+                national = country.casefold()+"n" in words
             depicted = _subjects(text)
             # Provider tags may describe habitat or origin, not the subject
             # of the photograph (e.g. a zoo animal tagged with a country).
@@ -838,6 +841,7 @@ def plan_photographs(cfg, directory):
                         queries.append(_DETAILS[concept])
             requests.append((beat, queries))
     cfg["_job_photos"] = {}
+    cfg["_photo_requests"] = len(requests)
     if not requests:
         return
     # Prioritize shared location queries, and bound search and download attempts.
@@ -851,6 +855,8 @@ def plan_photographs(cfg, directory):
                 terms.append(f"{country} {concept}")
         if any(_subjects(qs[0]) & {"mountains","desert","oasis","canyon"} for _,qs in requests):
             terms.extend([f"{country} mountains", f"{country} landscape"])
+        if any(_subjects(q) & {"desert","oasis"} for q in terms):
+            terms.extend([f"{country} desert", f"{country} dunes", f"{country} palm trees"])
         terms = list(dict.fromkeys(terms))[:24]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = dict(zip(terms, pool.map(_photo_search, terms)))
@@ -873,7 +879,7 @@ def plan_photographs(cfg, directory):
         for concept in [c for c in concepts if c in categories][:4]:
             try:
                 title = f"{categories[concept]} of {country}"
-                matches = _search_wikimedia(f'incategory:"{title}"')
+                matches = _search_wikimedia(f'deepcat:"{title}"')
                 results.setdefault(f"{country} {concept}", []).extend(
                     dict(c, tags=c["tags"] + [{"name": title}]) for _,_,c in matches if _photo_credit(c))
             except (OSError, ValueError, TypeError, KeyError):
@@ -886,6 +892,25 @@ def plan_photographs(cfg, directory):
         # Share verified regional landscape candidates between scenes.
         for _, qs in requests:
             qs.extend(q for q in terms if q.startswith(country + " ") and q not in qs)
+        # Narrow license eligibility at search time as well as verifying the
+        # individual record. Otherwise ShareAlike files can fill the first page.
+        landscape_terms = [q for q in terms if q.startswith(country + " ") and
+                           _subjects(q) & {"mountains","desert","oasis","canyon","river"}]
+        if landscape_terms and len({c["url"] for _, qs in requests for _, c, _ in
+                                    _photo_choices(qs, results, place, region, country)}) < 6:
+            def expand(term):
+                found = []
+                for provider in (lambda: _search_wikimedia(term+" filelicense:cc-by"),
+                                 lambda: _search_openverse(term, page=2)):
+                    try:
+                        found.extend(c for _,_,c in provider() if _photo_credit(c))
+                    except (OSError, ValueError, TypeError, KeyError):
+                        continue
+                return found
+            extra = list(dict.fromkeys([place, region or place] + landscape_terms[:4]))
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                for term, hits in zip(extra, pool.map(expand, extra)):
+                    results.setdefault(term, []).extend(hits)
     directory.mkdir(parents=True, exist_ok=True)
     used, seen, attempted, sources, titles = {}, set(), set(), set(), set()
     deadline = time.monotonic()+45
@@ -939,7 +964,7 @@ def plan_photographs(cfg, directory):
             if pick:
                 beat["alternate_photo"] = pick
             continue
-        if not pick:
+        if not pick and not place:
             pick = next((used[c["url"]] for _, c, _ in choices if c["url"] in used), None)
         if not pick:
             continue
