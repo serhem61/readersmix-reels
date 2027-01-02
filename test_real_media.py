@@ -136,6 +136,24 @@ class RealMedia(unittest.TestCase):
             beats[1]["art_direction"]["shot_assets"] = ["b"*64, "a"*64]
             self.assertIn("photo reuse across scenes", qc.release_blockers(qc.photo_checks(cfg)))
 
+    def test_context_only_after_subject_allocation(self):
+        cfg = plan()
+        cfg["place_query"] = "Town"
+        cfg["scenes"][1]["image_queries"] = ["Town oasis"]
+        photos = [dict(candidate(i), title=f"Palm leaves {letter}") for i,letter in enumerate("ABC")]
+        def search(q):
+            return photos if q == "palm leaves" else []
+        def fetch(url):
+            return Image.new("RGB",(1200,1024)), hashlib.sha256(url.encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as folder, patch("media._get_photo",side_effect=fetch), \
+                patch("media._photo_search",side_effect=search), patch("media._search_wikimedia",return_value=[]):
+            media.plan_photographs(cfg, Path(folder))
+            beats = cfg["_v4_storyboard"]["beats"]
+            self.assertEqual(beats[1]["photo"]["credit"]["source_url"],photos[0]["foreign_landing_url"])
+            self.assertEqual(len({b["photo"]["id"] for b in beats}),3)
+            self.assertTrue(all(b["photo"]["scope"]=="detail" for b in beats))
+            self.assertFalse(qc.release_blockers(qc.photo_checks(cfg)))
+
     def test_queries_follow_spoken_subject(self):
         def query(text):
             return media._scene_queries({"text_span":text}, {"image_queries":["same topic"]},

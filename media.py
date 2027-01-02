@@ -956,13 +956,21 @@ def plan_photographs(cfg, directory):
 
     ordered = sorted(requests, key=best_match, reverse=True)
     extras = [(beat, qs) for beat,qs in ordered if place and len(beat["art_direction"]["shot_starts"]) > 1]
-    for rank, (beat, qs) in enumerate(ordered + extras):
-        alternate = rank >= len(ordered)
+    # Give every scene first refusal on its own subject. Only then let an
+    # uncovered scene use a different, labelled detail from the same story.
+    context = list(dict.fromkeys(q for group in details.values() for q in group))
+    missing = ordered if context and len(ordered) > 1 else []
+    for rank, (beat, qs) in enumerate(ordered + missing + extras):
+        alternate = rank >= len(ordered) + len(missing)
+        supporting = not alternate and rank >= len(ordered)
+        if supporting and "photo" in beat:
+            continue
         if alternate and ("photo" not in beat or len(used_sha256) >= 10):
             continue
-        choices = _photo_choices(qs, results, place, region, country)
+        choices = [] if supporting else _photo_choices(qs, results, place, region, country)
+        detail_queries = context if supporting else details.get(beat["beat_index"], [])
         if not alternate:
-            for query in details.get(beat["beat_index"], []):
+            for query in detail_queries:
                 for c in results.get(query, []):
                     title = _terms(c["title"])
                     if (all(_stem_match(word, title) for word in _terms(query)) and not title.intersection(
@@ -999,7 +1007,7 @@ def plan_photographs(cfg, directory):
             used_sha256.add(digest)
             titles.add(identity)
             used_urls.update(urls + [c["foreign_landing_url"]])
-            query = next((q for q in details.get(beat["beat_index"], [])
+            query = next((q for q in detail_queries
                           if c in results.get(q, [])), qs[0]) if regional == "detail" else qs[0]
             credit = dict(_photo_credit(c), query=query, sha256=digest,
                           width=img.width, height=img.height, changes="Crop, paper texture and color grade")
