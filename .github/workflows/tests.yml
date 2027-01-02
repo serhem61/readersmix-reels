@@ -99,7 +99,9 @@ jobs:
           log="$RUNNER_TEMP/reel-tests.log"
           status=0
           python -m unittest discover -s . -p "test_*.py" -v 2>&1 | tee "$log" || status=$?
-          awk '/^(FAIL|ERROR): test_|^Ran [0-9]+ tests|^FAILED [(]|^OK/ {print "::notice::" $0}' "$log"
+          awk '/^(FAIL|ERROR): test_/ {trace=1}
+               /^Ran [0-9]+ tests|^FAILED [(]|^OK$|^(FAIL|ERROR): test_/ {print "::notice::" $0}
+               trace && /^[a-zA-Z_.]+Error:/ {print "::notice::" substr($0,1,180); trace=0}' "$log"
           exit "$status"
         # Tests that need ffmpeg skip themselves when it is absent, so a missing
         # binary does not turn into FileNotFoundError failures. This workflow
